@@ -1,0 +1,46 @@
+# Local runtimes, Python and IDE files
+_runtime/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.idea/
+.vscode/
+
+# User state and generated reports
+Ayarlar/
+Raporlar/
+Oturumlar/
+Yedekler/
+V24_Korunan/
+work/
+outputs/
+*.log
+*.jsonl
+*.csv
+*.tmp
+*.bak
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Generated installers and user media
+build/
+dist/
+*.spec
+*.zip
+*.7z
+*.exe
+*.mkv
+*.mp4
+*.avi
+*.m4v
+*.mov
+*.webm
+*.wmv
+*.srt
