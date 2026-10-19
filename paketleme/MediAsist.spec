@@ -6,7 +6,7 @@ a=Analysis(
     [str(root/'uygulama'/'Baslat.py')],
     pathex=[str(root/'uygulama')],
     binaries=[],
-    datas=[(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk')],
+    datas=[(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.')],
     hiddenimports=['PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
     hookspath=[],hooksconfig={},runtime_hooks=[],excludes=[],noarchive=False,
 )
