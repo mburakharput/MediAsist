@@ -16,6 +16,16 @@ from KolayAdlandirici import series_years
 
 
 class NamingRegressions(unittest.TestCase):
+    def test_frozen_resources_and_user_state_are_separate(self):
+        import runpy
+        executable=ROOT/'test-portable'/'MediAsist.exe'
+        resources=executable.parent/'_internal'
+        with patch.object(sys,'frozen',True,create=True), patch.object(sys,'_MEIPASS',str(resources),create=True), patch.object(sys,'executable',str(executable)):
+            paths=runpy.run_path(str(ROOT/'uygulama'/'Yollar.py'))
+        self.assertEqual(paths['ANA_KLASOR'],executable.parent.resolve())
+        self.assertEqual(paths['KAYNAK_KLASORU'],resources)
+        self.assertEqual(paths['RAPOR_KLASORU'],executable.parent.resolve()/'Raporlar')
+
     def test_episode_without_season_and_explicit_season(self):
         data = metadata(Path('Africa.2013.E01.Kalahari.720p.10bit.BluRay.x265-budgetbits.mkv'), 'Dizi')
         self.assertEqual((data['title'], data['year'], data['season'], data['number'], data['episode_title']),
