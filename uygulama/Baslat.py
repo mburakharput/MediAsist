@@ -5,5 +5,9 @@ if runtime.is_dir(): sys.path.insert(0,str(runtime))
 try:
     from ModernArayuz import main
 except ImportError as exc:
-    raise SystemExit('Arayüz bileşeni bulunamadı. ZIP dosyasının tamamını çıkarın. '+str(exc))
-if __name__=='__main__': sys.exit(main())
+    raise SystemExit('Arayüz bileşenleri yüklenemedi. MediAsist klasörünün tamamını birlikte tutun. '+str(exc))
+if __name__=='__main__':
+    if '--dogrula' in sys.argv:
+        from PaketDogrulama import run
+        sys.exit(run())
+    sys.exit(main())

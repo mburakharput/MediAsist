@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from Profiller import FIELDS, DEFAULTS, FOLDERS, META, LABELS, metadata, target_for, validate, execute, save_profiles
 from EsAltyazi import companion_jobs
 
-BASE = Path(__file__).resolve().parent.parent
+from Yollar import ANA_KLASOR as BASE, KAYNAK_KLASORU as ASSETS
 PROFILE_FILE = BASE / 'Ayarlar' / 'profiller.json'
 STYLE = '''
 QWidget { font-family: "Segoe UI"; font-size: 13px; color: #17324d; }
@@ -520,10 +520,10 @@ class StudioPage(W.QWidget):
 class MainWindow(W.QMainWindow):
     def __init__(self):
         super().__init__(); self.setAcceptDrops(True); self.setWindowTitle('MediAsist · Akıllı Medya Arşiv ve İşlem Asistanı'); self.resize(1500,1000); self.setMinimumSize(1150,780)
-        self.setWindowIcon(G.QIcon(str(BASE/'tasarim'/'MediAsist-logo.png'))); self._task=None
+        self.setWindowIcon(G.QIcon(str(ASSETS/'tasarim'/'MediAsist-logo.png'))); self._task=None
         central=W.QWidget(); self.setCentralWidget(central); outer=W.QHBoxLayout(central); outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
         sidebar=W.QFrame(); sidebar.setObjectName('sidebar'); sidebar.setFixedWidth(230); sl=W.QVBoxLayout(sidebar); sl.setContentsMargins(15,24,15,22); sl.setSpacing(8)
-        logo=label(''); logo.setPixmap(G.QPixmap(str(BASE/'tasarim'/'MediAsist-logo.png')).scaled(200,85,C.Qt.AspectRatioMode.KeepAspectRatio,C.Qt.TransformationMode.SmoothTransformation)); logo.setFixedHeight(90); sl.addWidget(logo); sl.addSpacing(20); sl.addWidget(label('   ÇALIŞMA ALANI','muted')); sl.addSpacing(10)
+        logo=label(''); logo.setPixmap(G.QPixmap(str(ASSETS/'tasarim'/'MediAsist-logo.png')).scaled(200,85,C.Qt.AspectRatioMode.KeepAspectRatio,C.Qt.TransformationMode.SmoothTransformation)); logo.setFixedHeight(90); sl.addWidget(logo); sl.addSpacing(20); sl.addWidget(label('   ÇALIŞMA ALANI','muted')); sl.addSpacing(10)
         self.nav={}
         for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
@@ -655,7 +655,7 @@ def configure_app(app):
     for filename in ['segoeui.ttf','segoeuib.ttf','seguisb.ttf','segoeuii.ttf','seguisym.ttf']:
         if (fonts/filename).is_file(): G.QFontDatabase.addApplicationFont(str(fonts/filename))
     app.setFont(G.QFont('Segoe UI',10))
-    app.setStyle('Fusion'); app.setStyleSheet(STYLE.replace('CHECK_ICON',(BASE/'tasarim'/'check.svg').as_posix()).replace('DOWN_ICON',(BASE/'tasarim'/'down.svg').as_posix()))
+    app.setStyle('Fusion'); app.setStyleSheet(STYLE.replace('CHECK_ICON',(ASSETS/'tasarim'/'check.svg').as_posix()).replace('DOWN_ICON',(ASSETS/'tasarim'/'down.svg').as_posix()))
 
 def main():
     app=W.QApplication.instance() or W.QApplication(sys.argv)
