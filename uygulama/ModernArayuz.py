@@ -527,7 +527,7 @@ class MainWindow(W.QMainWindow):
         self.nav={}
         for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
-        sl.addStretch(); sl.addSpacing(10); sl.addWidget(label('  ●  Tüm araçlar bu pencerede','eyebrow')); outer.addWidget(sidebar)
+        sl.addStretch(); sl.addSpacing(10);self.install_button=button('Kurulum durumu',self.show_installation_status);sl.addWidget(self.install_button); sl.addWidget(label('  ●  Tüm araçlar bu pencerede','eyebrow')); outer.addWidget(sidebar)
         workspace=W.QWidget(); workspace.setObjectName('workspace'); wl=W.QVBoxLayout(workspace); wl.setContentsMargins(0,0,0,0); wl.setSpacing(0)
         top=W.QFrame(); top.setObjectName('topbar'); top.setFixedHeight(72); tl=W.QHBoxLayout(top); tl.setContentsMargins(32,0,32,0)
         self.crumb=label('Çalışma alanı / İsimlendirme','muted'); tl.addWidget(self.crumb); tl.addStretch(); self.stop_button=button('Durdur',self.stop_task); self.stop_button.hide(); tl.addWidget(self.stop_button); tl.addWidget(label('MEDİASİST  ·  MODERN MASAÜSTÜ','eyebrow')); wl.addWidget(top)
@@ -546,6 +546,10 @@ class MainWindow(W.QMainWindow):
             if not hasattr(self,'page_wrappers'): self.page_wrappers={}
             self.page_wrappers[name]=scroll
         self.navigate('İsimlendirme'); self.statusBar().showMessage('Hazır · Değişiklikler son onaydan sonra uygulanır.')
+
+    def show_installation_status(self):
+        from ModernModuller import show_installation_status
+        show_installation_status(self)
 
     def navigate(self,name):
         self.current_menu=name

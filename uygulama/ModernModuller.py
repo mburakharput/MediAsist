@@ -16,6 +16,60 @@ class Task(C.QThread):
         try: self.result.emit(self.function(self.cancel,self.progress.emit))
         except Exception as exc: self.error.emit(str(exc).replace('BASLAT.cmd','MediAsist.cmd'))
 
+def installation_checks():
+    """Read-only availability checks; do not start Word or install anything."""
+    import sys
+    import struct
+    import shutil
+    import importlib.util
+    rows=[]
+    rows.append(('Windows / Python', 'Hazır' if sys.platform=='win32' and struct.calcsize('P')==8 and sys.version_info>=(3,10) else 'Kontrol gerekli',
+                 'Uygulamayı çalıştırma', 'Windows ve 64 bit Python 3.10 veya üstü kullanın.', sys.executable))
+    for name,usage,help_text in [
+        ('ffprobe','Video bilgilerini okuma','FFmpeg kurun; ffprobe komutunu PATH üzerinden erişilebilir yapın.'),
+        ('mkvmerge','MKV tarama ve parça düzenleme','MKVToolNix kurun; mkvmerge komutunu PATH üzerinden erişilebilir yapın.'),
+        ('mkvpropedit','MKV iç başlıklarını eşitleme','MKVToolNix kurun; mkvpropedit komutunu PATH üzerinden erişilebilir yapın.')]:
+        path=shutil.which(name)
+        if not path and name in ('mkvmerge','mkvpropedit'):
+            path=next((str(folder/(name+'.exe')) for folder in [Path(r'C:\Program Files\MKVToolNix'),Path(r'C:\Program Files (x86)\MKVToolNix')] if (folder/(name+'.exe')).is_file()),None)
+        rows.append((name,'Bulundu' if path else 'Bulunamadı',usage,'Hazır' if path else help_text,path or ''))
+    try:bridge=importlib.util.find_spec('win32com.client') is not None
+    except (ImportError,ValueError):bridge=False
+    rows.append(('Word bağlantı paketi','Bulundu' if bridge else 'Eksik','Word ile Türkçe denetim',
+                 'Bağlantı testiyle doğrulayın.' if bridge else 'Bu Python için: python -m pip install pywin32',''))
+    registered=False
+    if sys.platform=='win32':
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,r'Word.Application\CLSID'):registered=True
+        except OSError:pass
+    rows.append(('Microsoft Word / Türkçe sözlük','Bağlantı testi gerekli' if registered else 'Word kaydı bulunamadı',
+                 'Word ile Türkçe denetim','Masaüstü Word ve Türkçe yazım sözlüğünü Word bağlantısını dene ile doğrulayın.',''))
+    try:video=importlib.util.find_spec('PySide6.QtMultimedia') is not None
+    except (ImportError,ValueError):video=False
+    rows.append(('Video önizleme','Bileşen bulundu' if video else 'Bileşen eksik','Altyazı videosunu oynatma',
+                 'Oynatma, seçtiğiniz videoyla doğrulanır.' if video else 'Proje klasöründe: python -m pip install -r requirements.txt',''))
+    return rows
+
+def show_installation_status(owner):
+    dialog=W.QDialog(owner);dialog.setWindowTitle('Kurulum durumu');dialog.resize(1050,620)
+    layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
+    layout.addWidget(label('Kurulum durumu','section'))
+    layout.addWidget(label('Bulundu bilgisi aracın erişilebilir olduğunu gösterir. Word ve video oynatma ayrıca denenir.','muted',True))
+    view=table(['Bileşen','Durum','Kullanıldığı yer','Yapılacak']);view.setWordWrap(True);layout.addWidget(view,1)
+    def refresh():
+        rows=installation_checks();view.setRowCount(len(rows))
+        for i,row in enumerate(rows):
+            for j,text in enumerate(row[:4]):
+                item=W.QTableWidgetItem(text);item.setToolTip(row[4] or text);view.setItem(i,j,item)
+        view.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch);view.resizeRowsToContents()
+    refresh()
+    bar=W.QHBoxLayout();bar.addWidget(button('Yeniden kontrol et',refresh))
+    def word_test():
+        dialog.accept();owner.open_review();owner.review.diagnose()
+    bar.addWidget(button('Word bağlantısını dene',word_test));bar.addStretch();bar.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(bar)
+    dialog.exec()
+
 class ArchivePage(W.QWidget):
     """Folder-only workflow. Original media and companion filenames survive."""
     def __init__(self,owner):
