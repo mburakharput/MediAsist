@@ -33,6 +33,7 @@ outputs/
 build/
 dist/
 *.spec
+!paketleme/*.spec
 *.zip
 *.7z
 *.exe

@@ -18,6 +18,12 @@ python -B uygulama/Baslat.py
 
 Word ile yazım denetimi için masaüstü Microsoft Word ve Türkçe yazım sözlüğü; video teknik bilgisi için `ffprobe`; MKV işlemleri için MKVToolNix (`mkvmerge`, `mkvpropedit`) gerekir. Bu araçlar PATH üzerinden bulunmalıdır. Dizi eşleştirme ve yayın yıllarını alma internet bağlantısı kullanır. Diğer yerel editör araçları için API anahtarı gerekmez.
 
+## Python gerektirmeyen Windows sürümü
+
+Taşınabilir pakette **MediAsist.exe** dosyasını açın. Yanındaki `_internal` klasörünü birlikte tutun. Bu biçim Python ve arayüz bileşenlerini içerir; Word, ffprobe ve MKVToolNix gereksinimleri sürer.
+
+Kaynak koddan taşınabilir paket oluşturmak için [paketleme/README.md](paketleme/README.md) yönergelerini kullanın. Derlenen dosyalar Git deposuna eklenmez.
+
 ## Çalışma alanları
 
 - **İsimlendirme:** bileşen seçimi ve sırası, canlı hedef önizlemesi, profil kaydı, toplu bilgi düzenleme, aynı adlı diziler için kanal/tarihle seçim. `E01` biçimi sezon belirtilmediğinde `S01E01` olarak okunur. Kodekler `x265.HEVC` / `x264.AVC`, ses kanalı `2CH` / `6CH` şeklinde yazılır. Yayıncı öncesi ayırıcı varsayılan olarak `-`, isteğe bağlı olarak `.` veya bileşen ayırıcısıdır.
