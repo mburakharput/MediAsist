@@ -1,0 +1,1 @@
+# MediAsist automated checks.
