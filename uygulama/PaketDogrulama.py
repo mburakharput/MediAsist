@@ -16,6 +16,8 @@ def run():
         from ModernArayuz import MainWindow,configure_app,ASSETS,BASE
         from Profiller import metadata,target_for,DEFAULTS
         import OnarmaOnizleme
+        from IncelemeOturumu import RULESET
+        assert len(RULESET)==64
         import pythoncom,pywintypes,win32com.client
         app=W.QApplication.instance() or W.QApplication([]);configure_app(app)
         window=MainWindow();result['pages']=list(window.pages)
@@ -25,7 +27,7 @@ def run():
         data=metadata(Path('Africa.2013.E01.Kalahari.720p.10bit.BluRay.2CH.x265-budgetbits.mkv'),'Dizi')
         target=target_for(Path('video.mkv'),data,dict(DEFAULTS['Dizi'],folder='Klasörleme yok'),'Dizi')
         assert 'S01E01' in target.name and '2CH.x265.HEVC-budgetbits' in target.name
-        result.update(resources=str(ASSETS),state_root=str(BASE),sample_name=target.name,word_bridge=True)
+        result.update(resources=str(ASSETS),state_root=str(BASE),sample_name=target.name,word_bridge=True,review_rules=True)
         if options.video:
             from VideoOnizleme import VideoPanel
             panel=VideoPanel(window.studio);window.studio.preview_split.addWidget(panel);window.studio.video_panel=panel

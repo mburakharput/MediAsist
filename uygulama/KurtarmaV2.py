@@ -1,3 +1,4 @@
+from Yollar import RAPOR_KLASORU
 """Dizi Adlandirici - salt-okunur kurtarma adayi denetimi.
 
 Mevcut Kurtarma.py dosyasini degistirmez. Yalnizca kalintilari okur;
@@ -121,7 +122,7 @@ def scan(folder):
 
 def save_report(folder, findings):
     # Kullanici arsivini degistirme; raporu kodun yanina yaz.
-    output_dir = Path(__file__).resolve().parent / "Raporlar"
+    output_dir = RAPOR_KLASORU
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     report = output_dir / f"Kurtarma_V2_Raporu_{timestamp}.csv"

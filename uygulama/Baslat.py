@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 runtime=Path(__file__).resolve().parent.parent/'_runtime'
-if runtime.is_dir(): sys.path.insert(0,str(runtime))
+if not getattr(sys,'frozen',False) and runtime.is_dir(): sys.path.insert(0,str(runtime))
 try:
     from ModernArayuz import main
 except ImportError as exc:

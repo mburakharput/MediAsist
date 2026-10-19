@@ -1,3 +1,4 @@
+from Yollar import RAPOR_KLASORU
 
 import csv
 import json
@@ -61,7 +62,7 @@ def scan(folder):
 
 def save_report(folder, findings):
     # Raporu video arşivinin dışında sakla.
-    report_dir = Path(__file__).resolve().parent / "Raporlar"
+    report_dir = RAPOR_KLASORU
     report_dir.mkdir(exist_ok=True)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
