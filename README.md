@@ -28,6 +28,8 @@ Word ile yazım denetimi için masaüstü Microsoft Word ve Türkçe yazım söz
 
 Dosya ve klasör birlikte eklenebilir; alt klasör taraması kapatılabilir. İşlemler kutucukla işaretli satırları kullanır. Bilgileri düzenle, yalnız değiştirilen alanları tüm işaretlilere uygular. Başarıyla adlandırılan/taşınan dosyalar ilgili işlem listesinden otomatik kalkar.
 
+Sol alttaki **Kurulum durumu** düğmesi Python, ffprobe, MKVToolNix, Word bağlantısı ve video önizleme bileşenlerinin erişimini gösterir. Word bağlantısını dene, mevcut Türkçe sözlük testini açar. Eksik bileşen için yapılacak işlem tabloda görünür.
+
 ## Dosya güvenliği
 
 Adlandırma ve taşıma son hedef önizlemesinden sonra uygulanır; mevcut hedeflerin üzerine yazılmaz. İşlemler günlüklenir, hata halinde tamamlanan taşımalar geri alınmaya çalışılır. SRT kayıtları kaynak dosyayı koruyan yeni sürümler oluşturur. Video önizleme videoya yazmaz. Yıl bilgisi veya dizi kimliği belirsizse otomatik tahmin yapılmaz.
@@ -45,7 +47,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 
 Word bağlantısı ve bazı kurtarma yayınlama adımları otomatik testlerde taklit bağımlılıklarla sınanır; gerçek Word/Windows entegrasyonu ayrıca kontrol edilmelidir. Küçük, çalışma için üretilen medya üzerinde gerçek MKV/ffprobe ve uygulama içi video önizleme doğrulanmıştır; bu doğrulama tüm kullanıcı medyalarının sorunsuz oynayacağını garanti etmez.
 
-Yarın devam edilecek noktalar: [DEVAM.md](DEVAM.md).
+Devam edilecek noktalar: [DEVAM.md](DEVAM.md).
 
 ## Veri kaynakları
 

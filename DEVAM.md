@@ -6,11 +6,18 @@ Kullanılan uygulama masaüstündeki MediAsist klasörüdür. Bu depo o klasörd
 
 Son tamamlananlar: E01 için S01 varsayımı; mini dizi / tek sezon / belgesel klasör profili; otomatik dizi/sezon yılı alma; aynı adlı dizileri kanal/tarihle ayırma; codec, ses kanalı ve yayıncı biçimleri; toplu bilgi düzenleme; işlem sonrası liste temizliği; klasörün içine tekrar klasör açılmasının düzeltilmesi ve açık hedef seçimi; uygulama içi video önizleme.
 
-## 20 Ekim'de devam
+## Güncel ilerleme
+
+- GitHub'daki daha yeni Profiller.py değişiklikleri korundu: köşeli parantezli yayıncılar ve eksik teknik bilgilerin ffprobe ile tamamlanması.
+- Depodaki eksik başlatıcı, bağımlılık listesi, logo/simgeler, açıklamalar ve otomatik testler tamamlandı.
+- E01, codec/kanal/yayıncı, tek yıllı klasör, otomatik yıllar, hedef klasör ve liste temizliği için kalıcı regresyon testleri eklendi.
+- Kurulum durumu ekranı eklendi: Python/Windows, ffprobe, MKVToolNix, Word bağlantısı ve video bileşenlerini gösterir.
+
+## Sıradaki işler
 
 1. Kullanıcının gerçek kullanımında son arşiv akışını doğrula: kaynak klasörün yanında hedef, ayrı hedef seçimi, mini dizi ve çok sezonlu profil, altyazı eşleri ve çakışma. Dosyaya yazmadan önce hedef önizlemesini incele.
-2. Son eklenen özelliklerin çalışma sırasında kullanılan kontrol senaryolarını kalıcı testlere taşı: sezonu yazılmamış bölüm adları, yayıncı ayırıcıları ve tekrar okuma, tek yıllı klasör, TVmaze tarihleri, kaynak/hedef klasör ayrımı ve başarılı satırların temizlenmesi.
-3. Kurulum deneyimini iyileştir: Word/Türkçe sözlük, ffprobe ve MKVToolNix erişimini anlaşılır şekilde göster. Yeni bilgisayarda yalnız kaynak + requirements kurulumunu kontrol et.
+2. Kalıcı test kapsamını yeni kullanım örnekleriyle genişlet: sezonu yazılmamış bölüm adları, yayıncı ayırıcıları ve tekrar okuma, tek yıllı klasör, TVmaze tarihleri, kaynak/hedef klasör ayrımı ve başarılı satırların temizlenmesi.
+3. Yeni bilgisayarda yalnız kaynak + requirements kurulumunu kontrol et; Kurulum durumu ekranının yol gösterdiğini doğrula.
 4. Gerçek Word COM bağlantısını kullanıcının Windows oturumunda doğrula; otomatik testte taklit edilen bölümün gerçek durumunu kaydet.
 5. İhtiyaç varsa bağımsız çalıştırılabilir uygulama/kurulum paketi hazırla. Mevcut giriş noktası MediAsist.cmd; Python ayrı gereksinimdir.
 
