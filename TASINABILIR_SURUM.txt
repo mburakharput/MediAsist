@@ -1,0 +1,12 @@
+MediAsist — taşınabilir Windows sürümü
+
+MediAsist.exe dosyasını çift tıklayarak açın. Bu sürüm için Python kurmak gerekmez.
+MediAsist.exe ile _internal klasörünü birlikte tutun.
+
+Ayarlar, Raporlar ve Oturumlar gerektiğinde uygulamanın yanında oluşturulur.
+Word denetimi masaüstü Microsoft Word ve Türkçe sözlük gerektirir.
+Teknik medya analizi ffprobe, MKV düzenleme MKVToolNix gerektirir.
+Video önizleme bileşenleri bu klasöre dahildir.
+
+Uygulamadaki Kurulum durumu düğmesi yardımcı programları kontrol eder.
+Kaynak projesi: https://github.com/mburakharput/MediAsist (gizli depo)

@@ -1,0 +1,86 @@
+"""Portable preferences, application-wide theme and compact window sizing."""
+import json,os,re
+from pathlib import Path
+from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
+from Yollar import ANA_KLASOR,KAYNAK_KLASORU
+SETTINGS_FILE=ANA_KLASOR/'Ayarlar'/'uygulama.json'
+DEFAULTS=dict(theme='Açık',window='Kompakt',start_page='İsimlendirme',recursive=True,poster_auto=False,subtitle_tags=True,last_width=1180,last_height=760,last_maximized=False)
+PAGES=['İsimlendirme','Arşiv Düzenleyici','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']
+
+def clean(values):
+    result=dict(DEFAULTS)
+    if not isinstance(values,dict):return result
+    for k,choices in [('theme',['Açık','Koyu']),('window',['Kompakt','Geniş','Son boyutu hatırla']),('start_page',PAGES)]:
+        if values.get(k) in choices:result[k]=values[k]
+    for k in ['recursive','poster_auto','subtitle_tags','last_maximized']:
+        if isinstance(values.get(k),bool):result[k]=values[k]
+    for k,low,high in [('last_width',960,4000),('last_height',620,2500)]:
+        if isinstance(values.get(k),int) and not isinstance(values[k],bool):result[k]=min(high,max(low,values[k]))
+    return result
+
+def load(path=None):
+    try:return clean(json.loads(Path(path or SETTINGS_FILE).read_text(encoding='utf8')))
+    except (OSError,ValueError,TypeError):return dict(DEFAULTS)
+
+def save(values,path=None):
+    path=Path(path or SETTINGS_FILE);path.parent.mkdir(parents=True,exist_ok=True);temp=path.with_suffix('.tmp')
+    with temp.open('w',encoding='utf8') as f:json.dump(clean(values),f,ensure_ascii=False,indent=2);f.flush();os.fsync(f.fileno())
+    temp.replace(path)
+
+COLORS={'#17324d':'#dbe6f0','#f5f8fb':'#0c1623','#e4ebf1':'#2b3d50','#edfafa':'#16343e','#c9eeee':'#28535b','#102e49':'#e3eff8','#7c8d9e':'#a3b4c5','#009eae':'#43d0da','#e0e8ee':'#2d4358','#4d677d':'#c0d0df','#eef8fa':'#1c3547','#b6dfe5':'#3a6e7d','#daeff3':'#254758','#657c90':'#b3c3d3','#e6f8fa':'#123c47','#0098ab':'#54d4df','#f0f7fa':'#1c3042','#dde6ed':'#304559','#bcecf1':'#245563','#c9d8e2':'#426073','#e5edf2':'#2b3e52','#12465d':'#c3ecf0','#b9e7ec':'#39717b','#f5fafc':'#1b3043','#e9f7fa':'#183e4d','#edf2f6':'#243749','#f8fafc':'#17283a','#7b8d9e':'#acbecf','#e6edf2':'#2b3d50','#f0f5f8':'#102132','#a8c5d2':'#496879','#70a9bc':'#6999ad','#e4edf2':'#2b4054','#7d8e9d':'#a6b8c9','#edf3f7':'#192b3c','#6b8195':'#a6bccf','#e0f6f8':'#16414b','#008fa5':'#63d7e2','#e0e9ef':'#2b4054','#176278':'#7cdae5'}
+def dark_style(style):
+    style=re.sub(r'#[0-9a-fA-F]{6}',lambda m:COLORS.get(m[0].lower(),m[0]),style)
+    return re.sub(r'background:\s*white', 'background: #142437',style)
+
+def apply_theme(theme):
+    from ModernArayuz import STYLE
+    app=W.QApplication.instance()
+    if app is None:return
+    if app.property('mediasist_theme')==theme and app.styleSheet():return
+    palette=app.style().standardPalette()
+    if theme=='Koyu':
+        for role,value in [('Window','#0c1623'),('WindowText','#dbe6f0'),('Base','#142437'),('AlternateBase','#192b3c'),('Text','#dbe6f0'),('Button','#142437'),('ButtonText','#dbe6f0'),('Highlight','#245563'),('HighlightedText','#e8f9fc'),('ToolTipBase','#142437'),('ToolTipText','#e8f9fc'),('PlaceholderText','#8c9fb0')]:palette.setColor(getattr(G.QPalette.ColorRole,role),G.QColor(value))
+        palette.setColor(G.QPalette.ColorGroup.Disabled,G.QPalette.ColorRole.Text,G.QColor('#65798a'))
+    app.setPalette(palette)
+    style=dark_style(STYLE) if theme=='Koyu' else STYLE
+    style=style.replace('CHECK_ICON',(KAYNAK_KLASORU/'tasarim/check.svg').as_posix()).replace('DOWN_ICON',(KAYNAK_KLASORU/'tasarim/down.svg').as_posix())
+    app.setStyleSheet(style+'\nQLabel#previewName {color: '+('#7cdae5' if theme=='Koyu' else '#176278')+';font-size:15px;font-weight:600;}')
+    app.setProperty('mediasist_theme',theme)
+
+def startup_size(settings,area):
+    width,height=(1360,860) if settings['window']=='Geniş' else (1180,760)
+    if settings['window']=='Son boyutu hatırla':width,height=settings['last_width'],settings['last_height']
+    return min(width,area.width()),min(height,max(400,area.height()-32))
+
+def apply_preferences(window,values):
+    window.preferences=clean(values);window.media_recursive=window.preferences['recursive'];window.archive.poster_auto.setChecked(window.preferences['poster_auto']);window.pairing.tags.setChecked(window.preferences['subtitle_tags']);apply_theme(window.preferences['theme'])
+
+def show_settings(owner):
+    from ModernArayuz import label,button,card
+    dialog=W.QDialog(owner);dialog.setWindowTitle('MediAsist · Ayarlar');dialog.resize(760,690)
+    available=owner.screen().availableGeometry();dialog.resize(min(760,available.width()-40),min(740,available.height()-70))
+    outer=W.QVBoxLayout(dialog);outer.setContentsMargins(22,22,22,22);outer.addWidget(label('Ayarlar','title'))
+    scroll=W.QScrollArea();scroll.setWidgetResizable(True);body=W.QWidget();layout=W.QVBoxLayout(body);layout.setContentsMargins(0,0,8,0);scroll.setWidget(body);outer.addWidget(scroll,1)
+    values=owner.preferences;controls={}
+    f,fl=card();fl.addWidget(label('Görünüm ve açılış','section'));form=W.QFormLayout();form.setRowWrapPolicy(W.QFormLayout.RowWrapPolicy.WrapLongRows)
+    for key,title,choices in [('theme','Arayüz teması',['Açık','Koyu']),('window','Açılış pencere boyutu',['Kompakt','Geniş','Son boyutu hatırla']),('start_page','Açılış menüsü',PAGES)]:
+        control=W.QComboBox();control.addItems(choices);control.setCurrentText(values[key]);controls[key]=control;form.addRow(title,control)
+    fl.addLayout(form);fl.addWidget(label('Kompakt açılış: 1180 × 760. Küçük ekranlarda kullanılabilir alana sığar. Pencereyi her zaman büyütebilirsiniz.','muted',True));layout.addWidget(f)
+    f,fl=card();fl.addWidget(label('Dosyalar ve posterler','section'))
+    for key,text in [('recursive','Klasör eklerken alt klasörlerdeki videoları da tara'),('poster_auto','Arşive ekleyince TMDB poster aramasını aç'),('subtitle_tags','Eşleştirmede dil / forced / SDH etiketlerini koru')]:
+        control=W.QCheckBox(text);control.setChecked(values[key]);controls[key]=control;fl.addWidget(control)
+    fl.addWidget(label('Bu tercihler işlem onayı ve çakışma kontrollerini değiştirmez.','muted',True));layout.addWidget(f)
+    f,fl=card();fl.addWidget(label('TMDB bağlantısı','section'))
+    from PosterEkrani import KEYFILE
+    from PosterMotoru import load_token,save_token
+    token=W.QLineEdit(load_token(KEYFILE));initial_token=token.text();token.setEchoMode(W.QLineEdit.EchoMode.Password);token.setPlaceholderText('API anahtarı veya okuma erişim belirteci');fl.addWidget(token)
+    fl.addWidget(label('Değiştirilen anahtar bu Windows hesabı için şifrelenerek saklanır. Boş bırakarak mevcut anahtarı koruyabilirsiniz.','muted',True));layout.addWidget(f)
+    f,fl=card();fl.addWidget(label('Uygulama ve araçlar','section'));fl.addWidget(button('Kurulum durumunu kontrol et',owner.show_installation_status));fl.addWidget(label('Yerel ayarlar: '+str(SETTINGS_FILE.parent),'muted',True));layout.addWidget(f);layout.addStretch()
+    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Vazgeç',dialog.reject));bar.addWidget(button('Kaydet ve uygula',dialog.accept,'primary'));outer.addLayout(bar)
+    if dialog.exec()!=W.QDialog.DialogCode.Accepted:return
+    updated=dict(values)
+    for key,control in controls.items():updated[key]=control.isChecked() if isinstance(control,W.QCheckBox) else control.currentText()
+    try:
+        if token.text().strip() and token.text()!=initial_token:save_token(KEYFILE,token.text().strip())
+        save(updated);apply_preferences(owner,updated);owner.statusBar().showMessage('Ayarlar kaydedildi. Tema uygulandı; açılış tercihleri sonraki açılışta kullanılır.',10000)
+    except Exception as exc:W.QMessageBox.warning(owner,'Ayarlar kaydedilemedi',str(exc))
