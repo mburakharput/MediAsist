@@ -9,8 +9,10 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / '_runtime'), str(ROOT / 'uygulama')]
+import _isolation
 import ModernArayuz as UI
 import ModernModuller as Modules
+import UygulamaAyarlari as Settings
 from Profiller import metadata, target_for, DEFAULTS, SINGLE_FOLDER, release_group
 from KolayAdlandirici import series_years
 
@@ -76,8 +78,8 @@ class ArchiveRegressions(unittest.TestCase):
         with patch('shutil.which', return_value=None), patch('pathlib.Path.is_file', return_value=False):
             rows={row[0]:row for row in Modules.installation_checks()}
         for name in ('ffprobe','mkvmerge','mkvpropedit'):
-            self.assertEqual(rows[name][1],'Bulunamadı')
-            self.assertIn('kurun',rows[name][3])
+            self.assertEqual(rows[name][1],'Paket eksik')
+            self.assertIn('yeniden açın',rows[name][3])
         self.assertNotEqual(rows['Microsoft Word / Türkçe sözlük'][1],'Hazır')
 
     def test_installation_dialog_is_accessible_without_starting_word(self):
@@ -87,6 +89,14 @@ class ArchiveRegressions(unittest.TestCase):
                 window.install_button.click();shown.assert_called_once()
         finally:
             window.close();window.deleteLater();self.app.processEvents()
+
+    def test_saved_archive_root_is_cleaned_and_preserved(self):
+        root=str(ROOT/'library')
+        cleaned=Settings.clean({'archive_root':root})
+        self.assertEqual(cleaned['archive_root'],root)
+        self.assertEqual(Settings.clean({'archive_root':None})['archive_root'],'')
+        self.assertFalse(Settings.clean({})['mkv_log'])
+        self.assertTrue(Settings.clean({'mkv_log':True})['mkv_log'])
 
     def test_sibling_target_cancel_collision_and_success_cleanup(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tests') as directory:
@@ -99,14 +109,14 @@ class ArchiveRegressions(unittest.TestCase):
                 page.add_paths([source], input_folders=[source_folder]); page.folder.setCurrentText(SINGLE_FOLDER)
                 target = base / 'Africa (2013)' / source.name
                 self.assertEqual(page.rows[0]['target'], target)
-                with patch.object(window, 'show_plan', return_value=False): page.apply()
+                with patch.object(window, 'show_plan', return_value=False): page.apply();_isolation.drain(window)
                 self.assertEqual(len(page.rows), 1); self.assertTrue(source.is_file())
                 target.parent.mkdir(); target.write_bytes(b'existing')
-                with patch.object(UI.W.QMessageBox, 'warning'): page.apply()
+                with patch.object(UI.W.QMessageBox, 'warning'): page.apply();_isolation.drain(window)
                 self.assertEqual(target.read_bytes(), b'existing'); self.assertEqual(len(page.rows), 1)
                 target.unlink()
                 with patch.object(window, 'show_plan', return_value=True), patch.object(Modules, 'BASE', base):
-                    page.apply()
+                    page.apply();_isolation.drain(window)
                 self.assertEqual(page.rows, []); self.assertFalse(source.exists())
                 self.assertEqual(target.read_bytes(), b'video'); self.assertTrue(source_folder.exists())
             finally:

@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
 from ModernArayuz import label,button
 
-EXTENSIONS={'.mkv','.mp4','.avi','.m4v','.ts','.wmv'}
+EXTENSIONS={'.mkv','.mp4','.avi','.m4v','.ts','.wmv','.mov','.webm'}
 
 def collect_videos(inputs,recursive=True,cancel=None,progress=None):
     videos=[];warnings=[];seen_files=set();seen_dirs=set()
@@ -47,18 +47,18 @@ def collect_videos(inputs,recursive=True,cancel=None,progress=None):
 
 class MediaPicker(W.QDialog):
     def __init__(self,owner):
-        super().__init__(owner);self.setWindowTitle('Video dosyası veya klasör ekle');self.resize(960,680);self.paths=[]
+        super().__init__(owner);self.setWindowTitle('Dosya, klasör veya ZIP / RAR ekle');self.resize(960,680);self.paths=[]
         outer=W.QVBoxLayout(self);outer.setContentsMargins(24,24,24,24);outer.setSpacing(14)
         outer.addWidget(label('Dosya ve klasör seçin','section'));outer.addWidget(label('Birden fazla dosya ve klasörü Ctrl / Shift ile birlikte seçebilirsiniz. Klasöre çift tıklayarak içine girin.','muted',True))
         bar=W.QHBoxLayout();bar.addWidget(button('Üst klasör',self.up));self.address=W.QLineEdit();self.address.returnPressed.connect(lambda:self.navigate(self.address.text()));bar.addWidget(self.address,1);bar.addWidget(button('Git',lambda:self.navigate(self.address.text())));outer.addLayout(bar)
         model_type=getattr(W,'QFileSystemModel',None) or G.QFileSystemModel
         self.model=model_type(self);self.model.setFilter(C.QDir.Filter.AllDirs|C.QDir.Filter.Files|C.QDir.Filter.NoDotAndDotDot)
-        self.model.setNameFilters(['*'+suffix for suffix in sorted(EXTENSIONS)]);self.model.setNameFilterDisables(False)
+        self.model.setNameFilters(['*'+suffix for suffix in sorted(EXTENSIONS|{'.zip','.rar','.srt','.ass','.ssa','.vtt','.sub','.idx'})]+['*.r??']);self.model.setNameFilterDisables(False)
         self.tree=W.QTreeView();self.tree.setModel(self.model);self.tree.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows);self.tree.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection);self.tree.setExpandsOnDoubleClick(False);self.tree.doubleClicked.connect(self.activate)
         self.tree.setStyleSheet('QTreeView { background:white; border:1px solid #e1eaf0; border-radius:10px; } QTreeView::item { padding:6px; } QTreeView::item:selected { background:#e0f6f8; color:#143c54; }')
         self.tree.header().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.tree.setColumnWidth(1,100);self.tree.setColumnWidth(2,130);self.tree.setColumnWidth(3,150);outer.addWidget(self.tree,1)
         self.recursive=W.QCheckBox('Seçilen klasörlerin alt klasörlerini de tara');self.recursive.setChecked(getattr(owner,'media_recursive',True));outer.addWidget(self.recursive)
-        self.note=label('Yalnız desteklenen video dosyaları eklenir. Aynı dosya iki kez eklenmez.','muted',True);outer.addWidget(self.note)
+        self.note=label('ZIP / RAR asılları korunur. Seçilen çalışma alanına uygun dosyalar listelenir.','muted',True);outer.addWidget(self.note)
         actions=W.QHBoxLayout();actions.addWidget(button('Bu klasörü ekle',self.choose_current));actions.addStretch();actions.addWidget(button('Vazgeç',self.reject));actions.addWidget(button('Seçilenleri ekle',self.choose_selected,'primary'));outer.addLayout(actions)
         default=getattr(owner,'last_media_folder','') or C.QStandardPaths.writableLocation(C.QStandardPaths.StandardLocation.DesktopLocation)
         self.navigate(default if Path(default).is_dir() else str(Path.cwd()))
@@ -70,7 +70,7 @@ class MediaPicker(W.QDialog):
     def activate(self,index):
         path=Path(self.model.filePath(index))
         if path.is_dir():self.navigate(path)
-        elif path.suffix.lower() in EXTENSIONS:self.paths=[path];self.accept()
+        elif __import__('IceriAktarma').is_archive(path) or path.suffix.lower() in EXTENSIONS|{'.zip','.rar','.srt','.ass','.ssa','.vtt','.sub','.idx'}:self.paths=[path];self.accept()
     def selected_inputs(self):return [Path(self.model.filePath(index)) for index in self.tree.selectionModel().selectedRows(0)]
     def choose_selected(self):
         paths=self.selected_inputs()

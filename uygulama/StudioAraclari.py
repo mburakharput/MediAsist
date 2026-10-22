@@ -9,7 +9,7 @@ def wire_studio(page):
     commands=[('İki noktadan senkronla',lambda:sync_dialog(page)),('FPS dönüştür',lambda:fps_dialog(page)),('Satırları düzenle',lambda:wrap_dialog(page)),('Bul / değiştir',lambda:replace_dialog(page)),('Zamanlanmış metin ekle',lambda:insert_dialog(page))]
     for i,(text,fn) in enumerate(commands):
         control=button(text,fn);layout.addWidget(control,i//3,i%3);page.advanced_buttons[text]=control
-    page.layout().insertLayout(1,layout)
+    page.editor_layout.insertLayout(1,layout)
 
 def ready(page):
     if not page.cues:

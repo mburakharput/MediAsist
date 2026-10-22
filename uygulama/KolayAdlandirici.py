@@ -10,7 +10,7 @@ import urllib.error
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
 
-EXTENSIONS = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".wmv"}
+EXTENSIONS = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".wmv", ".mov", ".webm"}
 
 EPISODE = re.compile(
     r"^(.*?)\s*[.\s_-]+(?:S(\d{1,2}))?E(\d{1,3})(?!\d)(.*)$",
@@ -28,7 +28,9 @@ TECH = re.compile(
 )
 
 def normalize(value):
-    return re.sub(r"[^a-z0-9]", "", value.casefold())
+    import unicodedata
+    value=unicodedata.normalize('NFKC',str(value)).casefold().replace('ı','i')
+    return re.sub(r'[^\w]','',value,flags=re.UNICODE)
 
 def safe_title(value):
     value = re.sub(r'[<>:"/\\|?*]', "", value)
@@ -38,9 +40,17 @@ class EpisodeLookupError(ValueError):
     def __init__(self,message,candidates=None):
         super().__init__(message);self.candidates=candidates or []
 
+_TVMAZE_CACHE={}
+
 def fetch_tvmaze(url):
+    import time,copy
+    now=time.monotonic();cached=_TVMAZE_CACHE.get(url)
+    if cached and now-cached[0]<900:return copy.deepcopy(cached[1])
     request=urllib.request.Request(url,headers={'User-Agent':'MediAsist/1.0'})
-    with urllib.request.urlopen(request,timeout=15) as response:return json.load(response)
+    with urllib.request.urlopen(request,timeout=15) as response:data=json.load(response)
+    if len(_TVMAZE_CACHE)>512:_TVMAZE_CACHE.clear()
+    _TVMAZE_CACHE[url]=(now,copy.deepcopy(data))
+    return data
 
 def search_series(name):
     results=fetch_tvmaze('https://api.tvmaze.com/search/shows?q='+urllib.parse.quote(name))

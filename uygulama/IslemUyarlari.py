@@ -50,18 +50,31 @@ def inspect_word_files(paths,cancel,progress,detailed=False):
     from WordBaglanti import word_session
     from WordDenetim import inspect_file,save_report,save_timing_report,InspectionCancelled
     from OnarmaOnizleme import Review
-    install_manual_rules(); reviews=[]; rows=[]; timings=[]
-    with word_session() as (word,details):
-        for i,path in enumerate(paths):
-            if cancel.is_set(): break
-            progress(f'Word denetimi {i+1}/{len(paths)}: {Path(path).name}')
-            review=Review.load(path); metrics={}
-            try: _,found=inspect_file(word,review.path,progress=progress,cancelled=cancel.is_set,metrics=metrics,detailed_grammar=detailed,review=review)
-            except InspectionCancelled: break
-            review.add_rows(found); reviews.append(review); rows.extend(found); timings.append(metrics)
-    report=save_report(rows) if reviews else None
-    if timings: save_timing_report(timings)
-    return dict(reviews=reviews,report=report,cancelled=cancel.is_set())
+    install_manual_rules(); reviews=[]; rows=[]; timings=[]; errors=[]
+    try:
+        with word_session() as (word,details):
+            for i,path in enumerate(paths):
+                if cancel.is_set(): break
+                progress(f'Word denetimi {i+1}/{len(paths)}: {Path(path).name}')
+                metrics={}
+                try:
+                    review=Review.load(path)
+                    _,found=inspect_file(word,review.path,progress=progress,cancelled=cancel.is_set,metrics=metrics,detailed_grammar=detailed,review=review)
+                except InspectionCancelled: break
+                except Exception as exc:
+                    errors.append(str(path)+': '+str(exc));continue
+                review.add_rows(found); reviews.append(review); rows.extend(found); timings.append(metrics)
+    except Exception as exc:
+        if not reviews:raise
+        errors.append('Word oturumu: '+str(exc))
+    report=None
+    if reviews:
+        try:report=save_report(rows)
+        except Exception as exc:errors.append('Rapor kaydedilemedi: '+str(exc))
+    if timings:
+        try:save_timing_report(timings)
+        except Exception as exc:errors.append('Süre raporu kaydedilemedi: '+str(exc))
+    return dict(reviews=reviews,report=report,cancelled=cancel.is_set(),errors=errors)
 
 def mkv_scan(folder,cancel,progress):
     import MKVIslem as engine
@@ -69,9 +82,18 @@ def mkv_scan(folder,cancel,progress):
     from Kurtarma import scan
     folder=Path(folder)
     residue=scan(folder)
+    residue=[r for r in residue if r.get('kind')!='backup' or not Path(r.get('original','')).is_file()]
     if residue: raise ValueError(f'{len(residue)} kurtarma kalıntısı var. Önce Kurtarma Merkezi’ni kullanın.')
     executable=engine.find_mkvmerge(); result=[]
     files=sorted(p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in engine.EXTENSIONS and '.temp.' not in p.name.casefold() and '.failed.' not in p.name.casefold())
+    return mkv_scan_paths(files,cancel,progress)
+
+def mkv_scan_paths(files,cancel,progress):
+    import MKVIslem as engine
+    install_mkv_rules()
+    try:executable=engine.find_mkvmerge()
+    except FileNotFoundError as exc:return [dict(path=Path(path),state=str(exc)) for path in files]
+    result=[]
     for i,path in enumerate(files):
         if cancel.is_set(): break
         progress(f'Video taraması {i+1}/{len(files)}: {path.name}')
@@ -80,13 +102,38 @@ def mkv_scan(folder,cancel,progress):
             data=engine.inspect(executable,path); kept,removed,unclear,default_id=engine.plan(data)
             defaults=[t for t in data.get('tracks',[]) if t.get('type')=='subtitles' and t.get('properties',{}).get('default_track',False)]
             default_ok=(default_id is None and not defaults) or (default_id is not None and len(defaults)==1 and defaults[0]['id']==default_id)
-            state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if path.suffix.lower()=='.mkv' and not removed and default_ok else 'Hazır'
+            from SesIzAdlari import audio_name_changes
+            state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if path.suffix.lower()=='.mkv' and not removed and default_ok and not audio_name_changes(data) else 'Hazır'
             job.update(data=data,kept=kept,removed=removed,unclear=unclear,default_id=default_id,state=state)
         except Exception as exc: job['state']='Hata: '+str(exc)
         result.append(job)
     return result
 
-def mkv_clean(jobs,cancel,progress):
+def mkv_archive_target(job):
+    origin=job.get('origin')
+    if not origin:return Path(job['path']).with_suffix('.mkv')
+    from RarArsiv import archive_stem
+    archive=Path(origin['zip'])
+    relative=Path(origin.get('relative',Path(job['path']).name))
+    if relative.is_absolute() or '..' in relative.parts:raise ValueError('Arşiv içindeki hedef yolu güvenli değil.')
+    return Path(origin['base'])/archive_stem(archive)/relative.with_suffix('.mkv')
+
+def publish_mkv_log(source_folder,target_folder):
+    source=Path(source_folder)/'DiziAdlandirici_islem.log'
+    if not source.is_file():return
+    target=Path(target_folder)/source.name
+    target.parent.mkdir(parents=True,exist_ok=True)
+    if target.exists():
+        with source.open('rb') as reader,target.open('ab') as writer:
+            writer.write(reader.read());writer.flush()
+            import os
+            os.fsync(writer.fileno())
+        source.unlink()
+    else:
+        from Profiller import move_file
+        move_file(source,target)
+
+def mkv_clean(jobs,cancel,progress,log_enabled=True,keep_backup=True):
     import MKVIslem as engine
     install_mkv_rules()
     from Kurtarma import scan
@@ -96,8 +143,25 @@ def mkv_clean(jobs,cancel,progress):
         if job.get('state')!='Hazır': continue
         progress(f'MKV işlemi {i+1}/{len(jobs)}: {job["path"].name}')
         try:
-            if scan(job['path'].parent): raise ValueError('İşlem kalıntısı bulundu; önce kurtarma taraması yapın.')
-            engine.process(executable,job['path'],job['data'],job['kept'],job['removed'],job['default_id'])
+            residue=scan(job['path'].parent)
+            if any(r.get('kind')!='backup' or not Path(r.get('original','')).is_file() for r in residue):raise ValueError('İşlem kalıntısı bulundu; önce kurtarma taraması yapın.')
+            target=mkv_archive_target(job)
+            if job.get('origin') and target.exists():raise FileExistsError(f'Hedef zaten mevcut: {target}')
+            source=Path(job['path'])
+            backups_before=set(source.parent.glob(f'.{source.name}.*.backup')) if job.get('origin') else set()
+            options=dict(log_enabled=log_enabled,normalize_audio_names=True)
+            if not keep_backup and not job.get('origin'):options['keep_backup']=False
+            if 'audio_kept' in job:options['audio_kept']=job['audio_kept']
+            if job.get('embed_subtitle'):options['embed_subtitle']=job['embed_subtitle']
+            output=engine.process(executable,source,job['data'],job['kept'],job['removed'],job['default_id'],**options)
+            if job.get('origin'):
+                backups=set(source.parent.glob(f'.{source.name}.*.backup'))-backups_before
+                if len(backups)!=1:raise RuntimeError('İçe aktarma yedeği belirlenemedi; staging korunuyor.')
+                from Profiller import move_file
+                target.parent.mkdir(parents=True,exist_ok=True)
+                move_file(output,target)
+                if log_enabled:publish_mkv_log(source.parent,target.parent)
+                next(iter(backups)).unlink()
             state='Tamamlandı'
         except Exception as exc: state='Hata: '+str(exc)
         results.append((str(job['path']),state))

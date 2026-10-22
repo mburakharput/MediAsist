@@ -1,6 +1,6 @@
 from pathlib import Path
 from PySide6 import QtCore as C, QtWidgets as W
-from ModernArayuz import label,button,card,table
+from ModernArayuz import label,button,card,table,ActionGrid
 from AltyaziEsleme import VIDEO,SUB,plan
 from Profiller import execute,validate
 from Yollar import RAPOR_KLASORU
@@ -18,7 +18,8 @@ class PairPage(W.QWidget):
         f,fl=card();fl.addWidget(label('Videolar','section'));self.media=W.QListWidget();fl.addWidget(self.media);split.addWidget(f)
         f,fl=card();fl.addWidget(label('Altyazılar ve canlı ad önizlemesi','section'));self.grid=table(['SEÇ','ALTYAZI','EŞLEŞEN VİDEO','YENİ AD','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(0,45);self.grid.setColumnWidth(4,210);fl.addWidget(self.grid);split.addWidget(f);split.setSizes([300,900]);outer.addWidget(split,1)
         self.tags=W.QCheckBox('Dil / forced / SDH etiketlerini koru (ör. .tr.forced.srt)');self.tags.setChecked(True);self.tags.toggled.connect(self.refresh);outer.addWidget(self.tags)
-        bar=W.QHBoxLayout();bar.addWidget(button('Seçili satırı elle eşleştir',self.manual_pair));bar.addWidget(button('Otomatik eşleştirmeye dön',self.automatic));bar.addWidget(button('Tümünü seç / kaldır',self.toggle));bar.addStretch();bar.addWidget(button('Önizlemeyi onayla ve adlandır',self.apply,'primary'));outer.addLayout(bar)
+        matchbar=ActionGrid([button('Seçili satırı elle eşleştir',self.manual_pair),button('Otomatik eşleştirmeye dön',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli altyazıları eşleşen videoların adına göre adlandırır. Önce son işlem planını gösterir.')]);fl.addLayout(matchbar)
+        outer.addWidget(label('Videoların adı korunur; altyazılar videonun adını alır.','muted',True))
         self.note=label('Dosyaları veya klasörleri bu alana sürükleyebilirsiniz. Belirsiz eşleşmeler uygulanmaz.','muted',True);outer.addWidget(self.note)
     def add_files(self,video):
         ext=VIDEO if video else SUB
@@ -26,7 +27,7 @@ class PairPage(W.QWidget):
         self.add_paths(paths)
     def add_folder(self):
         path=W.QFileDialog.getExistingDirectory(self,'Video ve altyazı klasörü')
-        if path:self.add_paths([path])
+        if path:self.owner.add_media_inputs([path],'Altyazı Stüdyosu')
     def add_paths(self,paths):
         try:
             found=[]
@@ -47,7 +48,7 @@ class PairPage(W.QWidget):
     def dragEnterEvent(self,event):
         if event.mimeData().hasUrls():event.acceptProposedAction()
     def dropEvent(self,event):
-        self.add_paths([u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]);event.acceptProposedAction()
+        self.owner.add_media_inputs([u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()],'Altyazı Stüdyosu');event.acceptProposedAction()
     def clear(self):self.videos=[];self.subtitles=[];self.manual={};self.refresh()
     def automatic(self):self.manual={};self.refresh()
     def refresh(self):
@@ -78,6 +79,8 @@ class PairPage(W.QWidget):
         if errors:W.QMessageBox.warning(self,'Çakışma',chr(10).join(errors));return
         if not self.owner.show_plan('Altyazı adlandırma · '+str(len(jobs))+' dosya',jobs,True):return
         try:
-            journal=execute(jobs,RAPOR_KLASORU)
-            done={s for s,t in jobs};self.subtitles=[p for p in self.subtitles if p not in done];self.refresh();self.owner.statusBar().showMessage(f'{len(jobs)} altyazı tamamlandı. Günlük: {journal}',15000)
+            def done(result):
+                completed={s for s,t in result['moved']}
+                self.subtitles=[p for p in self.subtitles if p not in completed];self.refresh()
+            self.owner.run_file_jobs(jobs,done)
         except Exception as exc:W.QMessageBox.warning(self,'İşlem durduruldu',str(exc));self.refresh()

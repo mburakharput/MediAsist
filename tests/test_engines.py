@@ -1,4 +1,5 @@
 import sys
+import errno
 import tempfile
 import unittest
 import json
@@ -73,6 +74,39 @@ class ProfilesTest(unittest.TestCase):
             self.assertEqual(b.read_bytes(),b'original'); self.assertFalse(a.exists())
             self.assertEqual([json.loads(s)['state'] for s in journal.read_text(encoding='utf8').splitlines()], ['planned','done'])
 
+    def test_cross_volume_move_copies_verifies_and_removes_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); source=base/'source'/'a.mkv'; target=base/'archive'/'a.mkv'
+            source.parent.mkdir(); source.write_bytes(b'large media payload')
+            original=Path.rename
+            def cross_volume(self,destination):
+                if self==source and Path(destination)==target:raise OSError(errno.EXDEV,'different volume')
+                return original(self,destination)
+            with patch.object(Path,'rename',cross_volume):
+                journal=execute([(source,target)],base/'logs')
+            self.assertFalse(source.exists());self.assertEqual(target.read_bytes(),b'large media payload')
+            self.assertEqual([json.loads(line)['state'] for line in journal.read_text(encoding='utf8').splitlines()],['planned','done'])
+            self.assertEqual(list(target.parent.iterdir()),[target])
+
+    def test_cross_volume_move_rolls_back_if_later_job_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); first=base/'source'/'a.mkv'; moved=base/'archive'/'a.mkv'
+            second=base/'source'/'b.mkv'; blocked=base/'archive'/'b.mkv'
+            first.parent.mkdir();first.write_bytes(b'A');second.write_bytes(b'B')
+            original=Path.rename
+            def fail_operations(self,destination):
+                destination=Path(destination)
+                if (self==first and destination==moved) or (self==moved and destination==first):
+                    raise OSError(errno.EXDEV,'different volume')
+                if self==second and destination==blocked:raise OSError('simulated failure')
+                return original(self,destination)
+            with patch.object(Path,'rename',fail_operations):
+                with self.assertRaisesRegex(OSError,'simulated failure'):
+                    execute([(first,moved),(second,blocked)],base/'logs')
+            self.assertEqual(first.read_bytes(),b'A');self.assertEqual(second.read_bytes(),b'B')
+            self.assertFalse(moved.exists());self.assertFalse(blocked.exists())
+            self.assertEqual(list(moved.parent.iterdir()),[])
+
     def test_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp); a=base/'a'; b=base/'b'; c=base/'c'; d=base/'d'
@@ -104,5 +138,57 @@ class ProfilesTest(unittest.TestCase):
             execute([(video,target)]+subs,base/'logs')
             self.assertTrue((base/'archive'/'New.S01E01.tr.forced.srt').is_file())
             self.assertTrue((base/'Show.S01E02.tr.srt').is_file())
+
+    def test_archive_audit_reports_missing_orphan_and_matched_subtitles(self):
+        from AltyaziEsleme import audit_archive
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);matched=base/'Show.S01E01.Pilot.mkv';missing=base/'Show.S01E02.Next.mkv'
+            matched.write_bytes(b'video');missing.write_bytes(b'video')
+            (base/'Show.S01E01.Pilot.tr.srt').write_text('subtitle',encoding='utf8')
+            (base/'Stray.tr.srt').write_text('subtitle',encoding='utf8')
+            result=audit_archive(base)
+            self.assertEqual(result['video_count'],2);self.assertEqual(result['subtitle_count'],2)
+            self.assertEqual({row['category'] for row in result['findings']},{'Altyazı eksik','Eşleşmeyen altyazı'})
+            self.assertEqual({row['path'].name for row in result['findings']},{missing.name,'Stray.tr.srt'})
+            self.assertEqual(matched.read_bytes(),b'video')
+
+    def test_archive_analysis_finds_missing_aired_episode_and_uses_cache(self):
+        from ArsivAnalizi import analyze_archive
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);cache=base/'settings'/'cache.json'
+            for name in ['Example.Show.S01E01.Pilot.1080p.mkv','Example.Show.S01E03.Final.1080p.mkv']:
+                (base/name).write_bytes(b'video')
+            show=dict(match_status='Eşleşti',show_id=1,imdb_id='tt1234567',matched_title='Example Show',
+                      country='United States',genres=['Drama'],tvmaze_rating=8.0,
+                      episodes=[dict(season=1,number=number,airdate=f'2020-01-0{number}') for number in (1,2,3)]+
+                               [dict(season=1,number=4,airdate='2999-01-01')])
+            with patch('ArsivAnalizi._tvmaze_record',return_value=show) as tvmaze, \
+                 patch('ArsivAnalizi._omdb_record',return_value=dict(imdb_status='Hazır',imdb_rating='8.4',imdb_votes='10,000')) as omdb:
+                first=analyze_archive(base,cache_path=cache,omdb_key='test-key')
+                second=analyze_archive(base,cache_path=cache,omdb_key='test-key')
+            self.assertEqual(tvmaze.call_count,1);self.assertEqual(omdb.call_count,1)
+            self.assertEqual(first['rows'][0]['missing_text'],'S01E02')
+            self.assertEqual(first['rows'][0]['imdb_rating'],'8.4')
+            self.assertEqual(second['rows'][0]['missing_text'],'S01E02')
+
+    def test_archive_analysis_requires_and_remembers_ambiguous_show_choice(self):
+        import ArsivAnalizi as analysis
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);cache=base/'settings'/'cache.json'
+            (base/'Same.Show.S01E01.Pilot.mkv').write_bytes(b'video')
+            candidates=[dict(id=11,name='Same Show',premiered='2010-01-01'),dict(id=22,name='Same Show',premiered='2020-01-01')]
+            with patch('ArsivAnalizi._request_json',return_value=[dict(show=item) for item in candidates]):
+                unresolved=analysis._tvmaze_record('Same Show','')
+            self.assertEqual(unresolved['match_status'],'Eşleşme gerekli')
+            self.assertEqual([item['id'] for item in unresolved['candidates']],[11,22])
+            key='Dizi|sameshow|';analysis.select_show(cache,key,22)
+            chosen=dict(id=22,name='Same Show',premiered='2020-01-01',externals={'imdb':'tt1234567'},
+                        network={'country':{'name':'United States'}},rating={'average':8.2})
+            with patch('ArsivAnalizi._request_json',side_effect=[chosen,[dict(season=1,number=1,airdate='2020-01-01')]]) as request:
+                result=analysis.analyze_archive(base,cache_path=cache)
+            self.assertIn('/shows/22',request.call_args_list[0].args[0])
+            self.assertIn('/shows/22/episodes?',request.call_args_list[1].args[0])
+            self.assertEqual(result['rows'][0]['country'],'United States')
+            self.assertEqual(result['rows'][0]['completeness'],'1/1 bölüm')
 
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -14,7 +14,7 @@ BASE = Path(__file__).resolve().parent
 
 def ruleset_id():
     digest = hashlib.sha256()
-    for name in ('OnarmaOnizleme.py', 'Sozluk/tdk_dogrulanmis_sapka.json', 'Sozluk/tdk_sozcuk_dizini.json'):
+    for name in ('OnarmaOnizleme.py', 'IslemUyarlari.py', 'SrtBicimi.py', 'Sozluk/tdk_dogrulanmis_sapka.json', 'Sozluk/tdk_sozcuk_dizini.json'):
         digest.update((BASE/name).read_bytes())
     return digest.hexdigest()
 

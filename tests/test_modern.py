@@ -9,6 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'uygulama'))
 if (ROOT/'_runtime').is_dir(): sys.path.insert(0,str(ROOT/'_runtime'))
 tempfile.tempdir=str(Path(__file__).resolve().parent)
+import _isolation
 import ModernArayuz as UI
 from AltyaziMotoru import read_srt,save_srt,millis,stamp,issues
 
@@ -49,6 +50,8 @@ class ModernUITests(unittest.TestCase):
         self.window.studio.history=[]; self.window.close(); self.window.deleteLater(); self.app.processEvents(); self.settings.stop(); self.temp.cleanup()
 
     def test_all_navigation_buttons(self):
+        self.assertFalse(self.window.windowIcon().isNull())
+        self.assertTrue((UI.ASSETS/'tasarim'/'MediAsist.ico').is_file())
         for name,button in self.window.nav.items():
             button.click(); self.app.processEvents()
             page=self.window.pages[name]
@@ -70,7 +73,7 @@ class ModernUITests(unittest.TestCase):
         page=self.window.naming; page.folder.setCurrentText('Klasörleme yok'); page.separator.setCurrentText(' - '); page.subtitles.setChecked(True)
         page.add_paths([source]); self.assertEqual(len(page.rows),1); self.assertEqual(page.rows[0]['error'],'')
         selected,jobs=page.jobs(); self.assertEqual(len(jobs),2)
-        with patch.object(self.window,'show_plan',return_value=True),patch.object(UI,'BASE',self.root): page.apply()
+        with patch.object(self.window,'show_plan',return_value=True),patch.object(UI,'BASE',self.root): page.apply();_isolation.drain(self.window)
         self.assertFalse(source.exists()); self.assertFalse(subtitle.exists()); self.assertEqual(page.rows,[])
         self.assertTrue(jobs[0][1].is_file());self.assertEqual(jobs[0][1].read_bytes(),b'video');self.assertEqual(jobs[1][1].read_bytes(),b'subtitle')
 

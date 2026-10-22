@@ -1,0 +1,3 @@
+# Preserve exact source bytes recorded in paketleme/surum.json.
+uygulama/** -text
+paketleme/surum.json -text

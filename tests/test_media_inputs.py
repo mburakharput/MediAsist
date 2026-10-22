@@ -10,6 +10,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'_runtime'),str(ROOT/'uygulama')]
 tempfile.tempdir=str(Path(__file__).resolve().parent)
+import _isolation
 import ModernArayuz as UI
 import ModernModuller as Modules
 from MedyaSecimi import collect_videos,MediaPicker
@@ -47,7 +48,9 @@ class MediaUITests(unittest.TestCase):
     def test_folder_drop_nested_and_repeat_does_not_duplicate(self):
         self.window.navigate('İsimlendirme');self.window.handle_dropped_paths([self.folder]);self.drain();self.assertEqual(len(self.window.naming.rows),2)
         self.window.handle_dropped_paths([self.folder,self.first]);self.drain();self.assertEqual(len(self.window.naming.rows),2)
-        self.window.navigate('Arşiv Düzenleyici');self.window.media_recursive=False;self.window.handle_dropped_paths([self.folder]);self.drain();self.assertEqual(len(self.window.archive.rows),1)
+        self.window.navigate('Arşiv Düzenleyici');self.window.media_recursive=False
+        with patch('IceriAktarmaEkrani.enrich',return_value={}):self.window.handle_dropped_paths([self.folder]);self.drain()
+        self.assertEqual(len(self.window.archive.rows),1)
     def test_both_add_buttons_use_mixed_picker(self):
         with patch('MedyaSecimi.choose_media') as picker:
             self.window.naming.add();picker.assert_called_with(self.window,'İsimlendirme')

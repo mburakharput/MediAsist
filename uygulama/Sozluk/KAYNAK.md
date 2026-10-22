@@ -23,8 +23,8 @@ Bu sonuç, erişilen resmî JavaScript sürümündeki madde listesinin tamamıd�
 ## Denetlenebilir dosyalar
 
 - tdk_sozcuk_dizini.json: resmî arayüzdeki 81.051 madde; yardımcı sözcük/I-l/ad kontrolleri artık bu listeyi kullanır.
-- tdk_tarama_manifest.json: kaynak, sürüm özeti, kaynak özeti, tam â listesi, korunan adlar ve erişim sınırları.
-- tdk_a_maddeler.txt: 891 â içeren maddenin okunabilir tam listesi.
+- Kaynak/sürüm özeti bu KAYNAK.md içinde kayıtlıdır; önceki tarama manifesti bu dağıtımda bulunmaz.
+- Önceki bağımsız â maddeleri metin listesi bu dağıtımda bulunmaz; çalışma verisi aşağıdaki iki JSON dosyasıdır.
 - tdk_dogrulanmis_sapka.json: programın kullandığı 853 eşleme; her eşlemenin kararı ve kaynak bağlantısı.
 
 Zemberek artık programın sözcük veya şapka kaynağı değildir. Eski Zemberek dosyaları yeni dağıtım paketine alınmaz. Reklâm resmî listede bulunmaz, reklam bulunur. Bu nedenle reklam → reklâm önerisi hiçbir kaynak üzerinden uygulanmaz; reklâm gibi kaynakta var olan ve şapkasız karşılığı kesin bulunan yazımlar da düzeltilebilir.

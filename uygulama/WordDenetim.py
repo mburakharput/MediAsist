@@ -23,13 +23,8 @@ class InspectionCancelled(RuntimeError):
 
 
 def read_srt(path):
-    data = path.read_bytes()
-    for enc in ('utf-8-sig', 'utf-8', 'cp1254'):
-        try:
-            return data.decode(enc)
-        except UnicodeDecodeError:
-            pass
-    raise ValueError('SRT kodlaması okunamadı: ' + str(path))
+    from SrtBicimi import decode
+    return decode(path.read_bytes())[0]
 
 
 def parse_srt(path):

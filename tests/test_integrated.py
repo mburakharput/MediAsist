@@ -11,9 +11,11 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'_runtime'),str(ROOT/'uygulama')]
 tempfile.tempdir=str(Path(__file__).resolve().parent)
+import _isolation
 import ModernArayuz as UI
 import ModernModuller as Modules
 import IslemUyarlari as Adapter
+import UygulamaAyarlari as Settings
 
 def simulated_exclusive_publish(source,target):
     # This sandbox denies hardlinks. Simulate only the publication primitive;
@@ -82,7 +84,7 @@ class IntegratedUITests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
         self.errors=[]
-        self.patches=[patch.object(UI,'PROFILE_FILE',self.root/'profiles.json'),patch.object(UI,'BASE',self.root),patch.object(Modules,'BASE',self.root),patch.object(UI.W.QMessageBox,'warning',side_effect=lambda owner,title,text:self.errors.append((title,text)))]
+        self.patches=[patch.object(UI,'PROFILE_FILE',self.root/'profiles.json'),patch.object(UI,'BASE',self.root),patch.object(Modules,'BASE',self.root),patch.object(Settings,'SETTINGS_FILE',self.root/'preferences.json'),patch.object(UI.W.QMessageBox,'warning',side_effect=lambda owner,title,text:self.errors.append((title,text)))]
         for p in self.patches:p.start()
         self.window=UI.MainWindow();self.window.show();self.app.processEvents()
     def tearDown(self):
@@ -101,7 +103,7 @@ class IntegratedUITests(unittest.TestCase):
         sub=source.with_name(source.stem+'.tr.srt');sub.write_bytes(b'subtitle')
         archive=self.window.archive;archive.add_paths([source]);archive.folder.setCurrentText('Standart Sezon Düzeni');archive.subtitles.setChecked(True);archive.refresh()
         target=archive.rows[0]['target'];self.assertEqual(target.name,source.name);self.assertEqual(target.parent,self.root/'Show'/'Season 01')
-        with patch.object(self.window,'show_plan',return_value=True):archive.apply()
+        with patch.object(self.window,'show_plan',return_value=True):archive.apply();_isolation.drain(self.window)
         self.assertTrue(target.is_file());self.assertFalse(source.exists());self.assertEqual(target.read_bytes(),b'video')
         self.assertTrue((target.parent/sub.name).is_file())
     def test_global_worker_chaining_and_stop(self):
@@ -113,10 +115,16 @@ class IntegratedUITests(unittest.TestCase):
             cancel.wait(2);return cancel.is_set()
         self.window.run_task(cancellable,results.append);self.window.stop_task();self.drain();self.assertIs(results[-1],True)
     def test_drop_routes_to_correct_modern_menu(self):
-        video=self.root/'Show.S01E01.mkv';video.write_bytes(b'video');sub=self.root/'example.srt';sub.write_bytes(b'subtitle')
-        self.window.navigate('Arşiv Düzenleyici');self.window.handle_dropped_paths([video]);self.assertEqual(len(self.window.archive.rows),1);self.assertEqual(len(self.window.naming.rows),0)
-        with patch.object(self.window.review,'begin_word') as word:
-            self.window.handle_dropped_paths([sub]);word.assert_called_once_with([sub]);self.assertEqual(self.window.current_menu,'Altyazı Stüdyosu')
+        video=self.root/'Show.S01E01.mkv';video.write_bytes(b'video')
+        sub=self.root/'example.srt';sub.write_text('1\n00:00:01,000 --> 00:00:02,000\nMerhaba.\n',encoding='utf8')
+        self.window.navigate('Arşiv Düzenleyici')
+        with patch('IceriAktarmaEkrani.enrich',return_value={}):
+            self.window.handle_dropped_paths([video]);self.drain()
+        self.assertEqual(len(self.window.archive.rows),1);self.assertEqual(len(self.window.naming.rows),0)
+        self.window.navigate('Altyazı Stüdyosu');self.window.studio_tabs.setCurrentWidget(self.window.studio)
+        self.window.handle_dropped_paths([sub]);self.drain()
+        self.assertEqual(self.window.studio.inputs,[sub]);self.assertEqual(self.window.studio.path,sub)
+
     def test_analyze_starts_immediately_with_visible_commands(self):
         page=self.window.naming;source=self.root/'Show.S01E01.720p.mkv';source.write_bytes(b'video');page.add_paths([source])
         self.window.navigate('İsimlendirme');self.app.processEvents()
@@ -145,6 +153,14 @@ class IntegratedUITests(unittest.TestCase):
         self.assertNotIn('Genel Bakış',self.window.nav)
         self.assertNotIn('Genel Bakış',self.window.pages)
         self.assertEqual(self.window.current_menu,'İsimlendirme')
+
+    def test_saved_archive_root_auto_scans_once_per_session(self):
+        self.window.preferences['archive_root']=str(self.root)
+        with patch.object(self.window.archive,'start_analysis') as start:
+            self.window.navigate('Arşiv Düzenleyici');self.app.processEvents()
+            self.window.navigate('İsimlendirme');self.app.processEvents()
+            self.window.navigate('Arşiv Düzenleyici');self.app.processEvents()
+        start.assert_called_once_with(str(self.root))
 
     def test_same_year_candidates_choose_once_for_all_episodes(self):
         from KolayAdlandirici import EpisodeLookupError
@@ -220,8 +236,9 @@ class IntegratedUITests(unittest.TestCase):
         job=dict(path=path,state='Hazır',data={'tracks':[]},kept=[],removed=[{}],default_id=None)
         with patch.object(Modules,'mkv_scan',return_value=[job]) as scan:
             self.window.mkv.scan_path(self.root);self.drain();scan.assert_called_once();self.assertEqual(self.window.mkv.grid.rowCount(),1)
-        with patch.object(self.window,'show_plan',return_value=True),patch.object(self.window,'confirm',return_value=True),patch.object(Modules,'mkv_clean',return_value=[(str(path),'Tamamlandı')]) as clean:
-            self.window.mkv.clean();self.drain();clean.assert_called_once();self.assertEqual(self.window.mkv.jobs[0]['state'],'Tamamlandı')
+        with patch.object(self.window,'show_plan',return_value=True),patch.object(self.window,'confirm',return_value=True),patch.object(UI.W.QMessageBox,'exec',return_value=UI.W.QMessageBox.StandardButton.Yes),patch.object(Modules,'mkv_clean',return_value=[(str(path),'Tamamlandı')]) as clean:
+            self.window.mkv.clean();clean.assert_not_called();self.assertIsNotNone(self.window.mkv.confirmation.pending)
+            self.window.mkv.confirmation.commit();self.drain();clean.assert_called_once();self.assertEqual(self.window.mkv.jobs[0]['state'],'Tamamlandı')
     def test_recovery_native_preview_restore(self):
         import KurtarmaGuvenli as recovery
         backup=self.root/'.video.mkv.012345abcdef.backup';backup.write_bytes(b'video')

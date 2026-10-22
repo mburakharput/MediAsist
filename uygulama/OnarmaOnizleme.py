@@ -197,16 +197,8 @@ class Review:
     def load(cls, path):
         path = Path(path).resolve()
         raw = path.read_bytes()
-        for encoding in ('utf-8-sig', 'utf-8', 'cp1254'):
-            try:
-                content = raw.decode(encoding)
-                break
-            except UnicodeDecodeError:
-                continue
-        else:
-            raise ValueError('SRT kodlaması okunamadı')
-        if encoding == 'utf-8-sig' and not raw.startswith(b'\xef\xbb\xbf'):
-            encoding = 'utf-8'
+        from SrtBicimi import decode
+        content,encoding=decode(raw)
         cues = []
         seen = set()
         for chunk in re.finditer(r'[^\r\n]+(?:\r?\n(?!\r?\n)[^\r\n]+)*', content):
@@ -447,6 +439,8 @@ class Review:
             cue = self.cues[i]
             result = result[:cue.start] + self.cue_text(i) + result[cue.end:]
         # İmza/reklam bloklarında metin boş kalır; bütün numara/zaman satırları aynen korunur.
+        from SrtBicimi import remove_empty_blocks
+        result=remove_empty_blocks(result)
         payload = result.encode(self.encoding)
         report_data = {'kaynak': str(self.path), 'sha256': hashlib.sha256(self.raw).hexdigest(),
                        'not': 'Temizlenen blokların numara ve zaman satırları korunur, metin boşaltılır.',

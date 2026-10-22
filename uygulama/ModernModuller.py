@@ -22,40 +22,48 @@ def installation_checks():
     import struct
     import shutil
     import importlib.util
-    rows=[]
-    rows.append(('Windows / Python', 'Hazır' if sys.platform=='win32' and struct.calcsize('P')==8 and sys.version_info>=(3,10) else 'Kontrol gerekli',
-                 'Uygulamayı çalıştırma', 'Windows ve 64 bit Python 3.10 veya üstü kullanın.', sys.executable))
-    for name,usage,help_text in [
-        ('ffprobe','Video bilgilerini okuma','FFmpeg kurun; ffprobe komutunu PATH üzerinden erişilebilir yapın.'),
-        ('mkvmerge','MKV tarama ve parça düzenleme','MKVToolNix kurun; mkvmerge komutunu PATH üzerinden erişilebilir yapın.'),
-        ('mkvpropedit','MKV iç başlıklarını eşitleme','MKVToolNix kurun; mkvpropedit komutunu PATH üzerinden erişilebilir yapın.')]:
-        path=shutil.which(name)
-        if not path and name in ('mkvmerge','mkvpropedit'):
-            path=next((str(folder/(name+'.exe')) for folder in [Path(r'C:\Program Files\MKVToolNix'),Path(r'C:\Program Files (x86)\MKVToolNix')] if (folder/(name+'.exe')).is_file()),None)
-        rows.append((name,'Bulundu' if path else 'Bulunamadı',usage,'Hazır' if path else help_text,path or ''))
+    from BilesenYollari import find_tool,origin
+    frozen=bool(getattr(sys,'frozen',False));rows=[]
+    rows.append(('Çalışma ortamı','Pakete dahil' if frozen else 'Geliştirme ortamı','Uygulamayı çalıştırma','Python kurulması gerekmez.' if frozen else 'Kaynak koddan çalıştırılıyor.',sys.executable))
+    for name,usage in [('ffmpeg','Ses çözümleme ve otomatik senkron'),('ffprobe','Video bilgilerini okuma'),('mkvmerge','MKV ses/altyazı düzenleme ve gömme'),('mkvpropedit','MKV iç başlıklarını eşitleme'),('mkvextract','MKV içindeki parçaları çıkarma'),('7z','ZIP/RAR arşivlerini açma')]:
+        path=find_tool(name)
+        rows.append((name,origin(name) if path else 'Paket eksik',usage,'Ek kurulum gerekmez.' if path else 'MediaSist paketini eksiksiz yeniden açın.',path or ''))
+    try:
+        from OnarmaOnizleme import COMMON_WORDS,ACCENT_POOL
+        local_ready=bool(COMMON_WORDS and ACCENT_POOL)
+    except Exception:local_ready=False
+    rows.append(('Dahili Türkçe denetim','Hazır' if local_ready else 'Paket eksik','Word olmadan yerel yazım ve SRT inceleme','İnternet ve Word gerekmez.' if local_ready else 'Sözlük dosyalarını içeren MediaSist paketini yeniden açın.',''))
     try:bridge=importlib.util.find_spec('win32com.client') is not None
     except (ImportError,ValueError):bridge=False
-    rows.append(('Word bağlantı paketi','Bulundu' if bridge else 'Eksik','Word ile Türkçe denetim',
-                 'Bağlantı testiyle doğrulayın.' if bridge else 'Bu Python için: python -m pip install pywin32',''))
+    rows.append(('Word bağlantı paketi','Pakete dahil' if bridge and frozen else 'Hazır' if bridge else 'İsteğe bağlı','Word ile Türkçe denetim',
+                 'Word varsa ek denetim kullanılabilir.' if bridge else 'Dahili Türkçe denetim kullanılabilir.',''))
     registered=False
     if sys.platform=='win32':
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,r'Word.Application\CLSID'):registered=True
         except OSError:pass
-    rows.append(('Microsoft Word / Türkçe sözlük','Bağlantı testi gerekli' if registered else 'Word kaydı bulunamadı',
-                 'Word ile Türkçe denetim','Masaüstü Word ve Türkçe yazım sözlüğünü Word bağlantısını dene ile doğrulayın.',''))
+    rows.append(('Microsoft Word / Türkçe sözlük','İsteğe bağlı · test edilebilir' if registered else 'İsteğe bağlı · kurulu değil',
+                 'Word ile Türkçe denetim','Ek Word denetimi içindir; temel Türkçe denetim Word olmadan çalışır.',''))
     try:video=importlib.util.find_spec('PySide6.QtMultimedia') is not None
     except (ImportError,ValueError):video=False
     rows.append(('Video önizleme','Bileşen bulundu' if video else 'Bileşen eksik','Altyazı videosunu oynatma',
-                 'Oynatma, seçtiğiniz videoyla doğrulanır.' if video else 'Proje klasöründe: python -m pip install -r requirements.txt',''))
+                 'Oynatma, seçtiğiniz videoyla doğrulanır.' if video else 'MediaSist paketini eksiksiz yeniden açın.',''))
+    try:
+        from OtomatikSenkron import tools as sync_tools
+        sync_tools();sync_status='Hazır';sync_help='Yerel ses analizi ve güvenli SRT çıktısı.'
+    except Exception as exc:sync_status='Kontrol gerekli';sync_help=str(exc)
+    rows.append(('Otomatik senkron',sync_status,'Toplu altyazı ses uyumu kontrolü',sync_help,''))
+    from RarArsiv import tools
+    rar_tools=tools();full=rar_tools['unrar'] or rar_tools['sevenzip'];fallback=rar_tools['bsdtar']
+    rows.append(('RAR açıcı','Hazır' if full else 'Sınırlı destek' if fallback else 'Bulunamadı','RAR içindeki bölüm/altyazıları okuma','Hazır' if full else 'RAR bileşenini içeren MediaSist paketini yeniden açın.',full or fallback or ''))
     return rows
 
 def show_installation_status(owner):
-    dialog=W.QDialog(owner);dialog.setWindowTitle('Kurulum durumu');dialog.resize(1050,620)
+    dialog=W.QDialog(owner);dialog.setWindowTitle('Bileşenler ve sağlık kontrolü');dialog.resize(1050,620)
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
-    layout.addWidget(label('Kurulum durumu','section'))
-    layout.addWidget(label('Bulundu bilgisi aracın erişilebilir olduğunu gösterir. Word ve video oynatma ayrıca denenir.','muted',True))
+    layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
+    layout.addWidget(label('Medya araçları ve temel Türkçe denetim MediaSist ile birlikte gelir. Word ek denetim için isteğe bağlıdır.','muted',True))
     view=table(['Bileşen','Durum','Kullanıldığı yer','Yapılacak']);view.setWordWrap(True);layout.addWidget(view,1)
     def refresh():
         rows=installation_checks();view.setRowCount(len(rows))
@@ -67,21 +75,30 @@ def show_installation_status(owner):
     bar=W.QHBoxLayout();bar.addWidget(button('Yeniden kontrol et',refresh))
     def word_test():
         dialog.accept();owner.open_review();owner.review.diagnose()
-    bar.addWidget(button('Word bağlantısını dene',word_test));bar.addStretch();bar.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(bar)
+    bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();bar.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(bar)
     dialog.exec()
 
 class ArchivePage(W.QWidget):
     """Folder-only workflow. Original media and companion filenames survive."""
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.rows=[];self.updating=False;self.extras={};self.destination_root=None
+        self._auto_analysis_root=''
         layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(20)
-        head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya adlarını koruyarak dizi ve sezon klasörlerinizi düzenleyin.','muted'));head.addLayout(titles);head.addStretch();head.addWidget(button('Klasörden video ekle',self.add_folder));head.addWidget(button('+ Dosya ekle',self.add,'primary'));layout.addLayout(head)
+        head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.choose_analysis_root,'primary')
+        self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
+        head.addWidget(self.archive_check_button)
+        self.subtitle_check_button=button('Altyazıları kontrol et',self.audit)
+        self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
+        head.addWidget(self.subtitle_check_button);layout.addLayout(head)
         body=W.QHBoxLayout();body.setSpacing(20);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(18);body.addLayout(left,1)
-        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();bar.addWidget(button('Tümünü seç / kaldır',self.toggle_all));fl.addLayout(bar)
-        self.grid=table(['','DOSYA ADI · KORUNUR','HEDEF KLASÖR','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
-        actions=W.QHBoxLayout();actions.addWidget(button('Dizi / sezon bilgisi',self.edit_selected));actions.addWidget(button('İşaretlileri listeden çıkar',self.remove));actions.addStretch();fl.addLayout(actions)
+        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('+ Dosya / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
+        file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addWidget(button('Klasörden video ekle',self.add_folder));file_toolbar.addStretch();fl.addLayout(file_toolbar)
+        self.grid=table(['','KAYNAK DOSYA','HEDEF KLASÖR','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
+        from ModernArayuz import ActionGrid
+        actions=ActionGrid([button('Dizi / sezon bilgisi',self.edit_selected),button('İşaretlileri listeden çıkar',self.remove),button('Tümünü seç / kaldır',self.toggle_all),self.apply_button]);fl.addLayout(actions)
         f,fl=card('preview');left.addWidget(f,2);fl.addWidget(label('CANLI KLASÖR AĞACI','eyebrow'));self.tree=W.QTreeWidget();self.tree.setHeaderHidden(True);self.tree.setStyleSheet('QTreeWidget {background:transparent;border:none;} QTreeWidget::item {padding:5px;}');fl.addWidget(self.tree,1)
-        right,rl=card();right.setFixedWidth(280);self.profile_panel=right;self.content_split=body;body.addWidget(right);rl.setSpacing(10);rl.addWidget(label('Klasörleme profili','section'))
+        fl.addWidget(label('Hedefi klasör ağacından kontrol edin.','muted',True))
+        profile_body,rl=card();right=W.QScrollArea();right.setWidgetResizable(True);right.setWidget(profile_body);right.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Ignored);right.setMinimumHeight(220);right.setFixedWidth(320);self.profile_width=320;self.profile_panel=right;self.content_split=body;body.addWidget(right);rl.setSpacing(10);rl.addWidget(label('Klasörleme profili','section'))
         from Profiller import FOLDERS
         self.folder=combo(FOLDERS,self.refresh);self.folder.setCurrentText('Özel Arşiv Formatım');rl.addWidget(self.folder)
         self.folder_help=label('','muted',True);rl.addWidget(self.folder_help)
@@ -100,8 +117,24 @@ class ArchivePage(W.QWidget):
         from PosterEkrani import open_posters
         rl.addWidget(button('Poster / klasör simgesi',lambda:open_posters(self)))
         self.subtitles=W.QCheckBox('Eş altyazıları da taşı');rl.addWidget(self.subtitles);rl.addStretch()
-        rl.addWidget(label('Dosya adları değişmez.\nHedefi klasör ağacından kontrol edin.','muted',True));rl.addWidget(button('Taşıma önizlemesi / onay',self.apply,'primary'))
+        rl.addWidget(label('ZIP / RAR ve otomatik içe aktarmada bölüm adları eklenir. Hedefi klasör ağacından kontrol edin.','muted',True))
         self.notice=label('Yayın yılları tahmin edilmez. Dosyaya çift tıklayarak dizi/sezon bilgilerini doğrulayın.','muted',True);layout.addWidget(self.notice);self.refresh()
+
+    def add_imported(self,paths,details,origins,inputs):
+        from IceriAktarma import name_data
+        from Profiller import SINGLE_FOLDER
+        known={str(r['path']).casefold() for r in self.rows}
+        folders=[Path(p).resolve() for p in inputs if Path(p).is_dir()]
+        for path in paths:
+            path=Path(path).resolve()
+            if str(path).casefold() in known:continue
+            info=details.get(str(path),{});data=info.get('data') or name_data(path)
+            roots=[p for p in folders if path.is_relative_to(p)]
+            base=Path(origins[str(path)]['base']) if str(path) in origins else min(roots,key=lambda p:len(p.parts)).parent if roots else path.parent
+            folder=SINGLE_FOLDER if info.get('single') else self.folder.currentText()
+            row=dict(path=path,base=base,data=data,checked=True,auto_import=True,auto_folder=folder,category=info.get('category','Kimlik doğrulanmalı'),import_error=info.get('error',''),zip_source=origins.get(str(path),{}).get('zip',''))
+            self.rows.append(row);known.add(str(path).casefold())
+        self.subtitles.setChecked(True);self.refresh()
 
     def current(self):
         return dict(self.extras,fields=['title'],separator=' ',folder=self.folder.currentText())
@@ -118,7 +151,102 @@ class ArchivePage(W.QWidget):
     def add_folder(self):
         folder=W.QFileDialog.getExistingDirectory(self,'Video klasörü')
         if not folder:return
+        from UygulamaAyarlari import SETTINGS_FILE,save
+        self.owner.preferences['archive_root']=str(Path(folder).resolve())
+        save(self.owner.preferences,SETTINGS_FILE)
         self.owner.add_media_inputs([folder],'Arşiv Düzenleyici',getattr(self.owner,'media_recursive',True))
+    def audit(self):
+        folder=W.QFileDialog.getExistingDirectory(self,'Denetlenecek arşiv klasörü')
+        if not folder:return
+        from AltyaziEsleme import audit_archive
+        self.owner.run_task(lambda cancel,progress:audit_archive(folder,cancel,progress),lambda result:self.show_audit(folder,result))
+    def choose_analysis_root(self):
+        from UygulamaAyarlari import SETTINGS_FILE,save
+        initial=self.owner.preferences.get('archive_root','')
+        folder=W.QFileDialog.getExistingDirectory(self,'Arşiv kökü seç',initial if Path(initial).is_dir() else str(Path.home()))
+        if not folder:return
+        self.owner.preferences['archive_root']=str(Path(folder).resolve())
+        save(self.owner.preferences,SETTINGS_FILE)
+        if self.start_analysis(folder):self._auto_analysis_root=self.owner.preferences['archive_root']
+    def auto_analyze_saved_root(self):
+        root=str(self.owner.preferences.get('archive_root') or '')
+        if root and Path(root).is_dir() and root.casefold()!=self._auto_analysis_root.casefold():
+            if self.start_analysis(root):self._auto_analysis_root=root
+    def start_analysis(self,folder,refresh=False):
+        from ArsivAnalizi import CACHE_FILE,OMDB_KEY_FILE,analyze_archive
+        from PosterMotoru import load_token
+        folder=Path(folder).resolve()
+        if not folder.is_dir():
+            self.owner.statusBar().showMessage('Arşiv klasörü bulunamadı; Ayarlar’dan yeni konum seçin.',7000)
+            return
+        key=load_token(OMDB_KEY_FILE)
+        self.owner.statusBar().showMessage('Arşiv analiz ediliyor; bu aşamada hiçbir dosya değiştirilmiyor.',7000)
+        return self.owner.run_task(lambda cancel,progress:analyze_archive(folder,cache_path=CACHE_FILE,omdb_key=key,cancel=cancel,progress=progress,refresh=refresh),lambda result:self.show_analysis(folder,result))
+    def show_analysis(self,folder,result):
+        dialog=W.QDialog(self);dialog.setWindowTitle('Arşiv analizi');dialog.resize(1250,680)
+        layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(12)
+        layout.addWidget(label('Arşiv analizi','section'))
+        series=sum(row['kind']=='Dizi' for row in result['rows']);movies=len(result['rows'])-series
+        status='Tarama durduruldu; sonuçlar kısmi. ' if result['cancelled'] else ''
+        status+=f"{result['video_count']} video · {series} dizi grubu · {movies} film grubu"
+        layout.addWidget(label(status,'muted',True));layout.addWidget(label(str(folder),'muted',True))
+        view=table(['TÜR','YAPIM','YIL','ÜLKE','IMDb','SEZONLAR','BÖLÜM DURUMU','EKSİK BÖLÜMLER'])
+        view.setWordWrap(True);view.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch)
+        view.horizontalHeader().setSectionResizeMode(6,W.QHeaderView.ResizeMode.ResizeToContents);view.horizontalHeader().setSectionResizeMode(7,W.QHeaderView.ResizeMode.Stretch)
+        for column,width in [(0,75),(2,60),(3,110),(4,130),(5,140)]:view.setColumnWidth(column,width)
+        rows=result['rows'];view.setRowCount(len(rows))
+        view.cellDoubleClicked.connect(lambda index,column:self.resolve_analysis_match(dialog,folder,rows[index]))
+        for index,row in enumerate(rows):
+            rating=row['imdb_rating'] or row['imdb_status'] or '—'
+            if row['imdb_rating'] and row['imdb_votes']:rating+=' · '+row['imdb_votes']
+            seasons=', '.join(f'S{season:02}' for season in row['seasons']) or '—'
+            missing=row['missing_text'] or '—'
+            if len(missing)>220:missing=missing[:217]+'…'
+            values=[row['kind'],row['title'],row['year'] or '—',row['country'] or '—',rating,seasons,row['completeness'],missing]
+            for column,value in enumerate(values):
+                item=W.QTableWidgetItem(value)
+                if column==7:item.setToolTip(row['missing_text'] or 'Eksik bölüm yok.')
+                view.setItem(index,column,item)
+        view.resizeRowsToContents();layout.addWidget(view,1)
+        note='Bölüm verisi TVmaze (CC BY-SA); IMDb puanları OMDb’den alınır. Anahtar yoksa puan gösterilmez, bölüm analizi yine çalışır.'
+        if result['imdb_error']:note+=' OMDb: '+result['imdb_error']
+        if any(row['candidates'] for row in rows):note+=' Belirsiz dizi eşleşmesini çözmek için ilgili satıra çift tıklayın.'
+        if result['warnings']:note+=f" {len(result['warnings'])} çevrimiçi uyarı; mevcut önbellek korunmuştur."
+        layout.addWidget(label(note,'muted',True))
+        actions=W.QHBoxLayout();actions.addWidget(button('Önbelleği yenile',lambda:(dialog.accept(),self.start_analysis(folder,True))));actions.addStretch();actions.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(actions);dialog.exec()
+    def resolve_analysis_match(self,dialog,folder,row):
+        candidates=row.get('candidates') or []
+        if not candidates:return
+        options=[]
+        for show in candidates:
+            country=((show.get('network') or {}).get('country') or (show.get('webChannel') or {}).get('country') or {}).get('name','')
+            year=str(show.get('premiered') or '')[:4]
+            options.append(f"{show.get('name','?')} · {year or 'yıl bilinmiyor'} · {country or 'ülke bilinmiyor'} · TVmaze {show.get('id')}")
+        choice,accepted=W.QInputDialog.getItem(self,'Dizi eşleşmesini doğrula',row['title']+' için doğru yapımı seçin:',options,0,False)
+        if not accepted:return
+        selected=candidates[options.index(choice)]
+        from ArsivAnalizi import CACHE_FILE,select_show
+        select_show(CACHE_FILE,row['key'],selected['id'])
+        dialog.accept();self.start_analysis(folder)
+    def show_audit(self,folder,result):
+        dialog=W.QDialog(self);dialog.setWindowTitle('Arşiv denetimi');dialog.resize(1050,620)
+        layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(14)
+        layout.addWidget(label('Arşiv denetimi','section'))
+        status='Tarama durduruldu; bulunanlar kısmi sonuçtur. ' if result['cancelled'] else ''
+        status+=f"{result['video_count']} video · {result['subtitle_count']} altyazı · {len(result['findings'])} bulgu"
+        layout.addWidget(label(status,'muted',True));layout.addWidget(label(str(folder),'muted',True))
+        view=table(['BULGU','DOSYA','AÇIKLAMA']);view.setWordWrap(True)
+        view.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);view.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch)
+        view.setColumnWidth(0,190);findings=result['findings'];view.setRowCount(len(findings))
+        for row,finding in enumerate(findings):
+            values=[finding['category'],finding['path'].name,finding['detail']]
+            for column,value in enumerate(values):
+                item=W.QTableWidgetItem(value);item.setToolTip(str(finding['path']) if column==1 else value);view.setItem(row,column,item)
+        view.resizeRowsToContents();layout.addWidget(view,1)
+        note='Denetim dosya adlarına dayanır; hiçbir dosya değiştirilmedi.'
+        if not findings:note='Bulgu yok. '+note
+        layout.addWidget(label(note,'muted',True))
+        actions=W.QHBoxLayout();actions.addStretch();actions.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(actions);dialog.exec()
     def add_paths(self,paths,input_folders=None):
         from Profiller import metadata
         roots=[Path(folder).resolve() for folder in (input_folders or [])]
@@ -129,7 +257,7 @@ class ArchivePage(W.QWidget):
             try:
                 containing=[root for root in roots if path.is_relative_to(root)]
                 base=min(containing,key=lambda root:len(root.parts)).parent if containing else path.parent
-                self.rows.append(dict(path=path,base=base,data=metadata(path,'Dizi'),checked=True));known.add(str(path).casefold())
+                self.rows.append(dict(path=path,base=base,data=__import__('IceriAktarma').name_data(path,'Dizi'),checked=True));known.add(str(path).casefold())
             except Exception as exc:errors.append(path.name+': '+str(exc))
         self.refresh()
         if errors:W.QMessageBox.warning(self,'Eklenemeyen dosyalar','\n'.join(errors))
@@ -161,11 +289,17 @@ class ArchivePage(W.QWidget):
                     data=dict(row['data']);data['number']=data.get('number') or '0'
                     if single:data['season']=data.get('season') or '1'
                     root=self.destination_root or row['base']
-                    row['target']=target_for(root/row['path'].name,data,self.current(),'Dizi').with_name(row['path'].name)
+                    if row.get('auto_import'):
+                        profile=dict(self.owner.naming.current(),folder=row.get('auto_folder',self.folder.currentText()))
+                        if 'episode' not in profile['fields'] and not all(k in profile['fields'] for k in ('season_code','episode_code')):profile['fields']=['title','episode','episode_title']+[k for k in profile['fields'] if k not in ('title','episode_title','season_code','episode_code')]
+                        if 'episode_title' not in profile['fields']:profile['fields'].insert(profile['fields'].index('episode')+1 if 'episode' in profile['fields'] else 0,'episode_title')
+                        row['target']=target_for(root/row['path'].name,data,profile,'Dizi')
+                        if row.get('import_error'):row['error']=row['import_error']
+                    else:row['target']=target_for(root/row['path'].name,data,self.current(),'Dizi').with_name(row['path'].name)
                     if row['checked']:jobs.append((row['path'],row['target']))
                 except Exception as exc:row['error']=str(exc)
                 check=W.QTableWidgetItem();check.setFlags(C.Qt.ItemFlag.ItemIsEnabled|C.Qt.ItemFlag.ItemIsSelectable|C.Qt.ItemFlag.ItemIsUserCheckable);check.setCheckState(C.Qt.CheckState.Checked if row['checked'] else C.Qt.CheckState.Unchecked);self.grid.setItem(i,0,check)
-                for col,value in [(1,row['path'].name),(2,str(row['target'].parent) if row['target'] else 'Bilgileri tamamlayın'),(3,row['error'] or ('Zaten aynı' if row['path']==row['target'] else 'Hazır'))]:
+                for col,value in [(1,row['path'].name),(2,str(row['target'].parent) if row['target'] else 'Bilgileri tamamlayın'),(3,row['error'] or ('Zaten aynı' if row['path']==row['target'] else row.get('category','Hazır')))]:
                     item=W.QTableWidgetItem(value);item.setToolTip(value+('\nYıl kaynağı: '+row['year_source'] if col==2 and row.get('year_source') else ''));self.grid.setItem(i,col,item)
                 if row['target'] and row['checked']:
                     root=self.destination_root or row['base']
@@ -178,7 +312,7 @@ class ArchivePage(W.QWidget):
                         parent=nodes[key]
             self.tree.expandAll();errors=validate(jobs)
             if not self.rows:W.QTreeWidgetItem(self.tree,['Dosya eklediğinizde klasör ağacı burada görünür.'])
-            if hasattr(self,'notice'):self.notice.setText(errors[0] if errors else 'Dosya adları korunur. Klasör ağacı yalnız önizlemedir; taşıma son onaydan sonra yapılır.')
+            if hasattr(self,'notice'):self.notice.setText(errors[0] if errors else 'Hedef klasör ve bölüm adlarını ağaçta kontrol edin; taşıma son onaydan sonra yapılır.')
             if selected>=0 and selected<len(self.rows):self.grid.selectRow(selected)
         finally:self.updating=False
     def edit_selected(self):
@@ -190,23 +324,26 @@ class ArchivePage(W.QWidget):
         row=self.rows[index];targets=[r for r in self.rows if r['checked']] if bulk else [row];original=dict(row['data']);dialog=W.QDialog(self);dialog.setWindowTitle('Dizi ve sezon bilgileri');layout=W.QFormLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16);controls={}
         layout.addRow(label(f'{len(targets)} işaretli dosya · yalnız değiştirilen alanlar uygulanır' if bulk else row['path'].name,'section',True))
         from Profiller import LABELS,FOLDERS,SINGLE_FOLDER
-        mode=combo(FOLDERS);mode.setCurrentText(self.folder.currentText());layout.addRow('Klasör düzeni',mode)
+        mode=combo(FOLDERS);mode.setCurrentText(row.get('auto_folder',self.folder.currentText()));layout.addRow('Klasör düzeni',mode)
         fieldlabels={}
-        for key in ['title','season','start_year','end_year','season_first','season_last']:
+        for key in (['title','season','number','number_last','episode_title','start_year','end_year','season_first','season_last'] if row.get('auto_import') else ['title','season','start_year','end_year','season_first','season_last']):
             control=W.QLineEdit(row['data'].get(key,'') or (row['data'].get('year','') if key=='start_year' else ''));controls[key]=control;fieldlabels[key]=label(LABELS[key],'muted');layout.addRow(fieldlabels[key],control)
         def mode_changed():
             single=mode.currentText()==SINGLE_FOLDER
             for key in controls:
-                shown=not single or key in ['title','start_year']
+                shown=not single or key in ['title','start_year'] or (row.get('auto_import') and key in ['season','number','number_last','episode_title'])
                 controls[key].setVisible(shown);fieldlabels[key].setVisible(shown)
             fieldlabels['start_year'].setText('Dizi yılı' if single else LABELS['start_year'])
         mode.currentTextChanged.connect(mode_changed);mode_changed()
         layout.addRow(button('Bilgileri uygula',dialog.accept,'primary'))
         if dialog.exec()==W.QDialog.DialogCode.Accepted:
             single=mode.currentText()==SINGLE_FOLDER
-            changes={k:v.text().strip() for k,v in controls.items() if (not single or k in ['title','start_year']) and v.text().strip()!=str(original.get(k,''))}
+            changes={k:v.text().strip() for k,v in controls.items() if (not single or k in ['title','start_year'] or row.get('auto_import')) and v.text().strip()!=str(original.get(k,''))}
             if single and 'start_year' in changes:changes['year']=changes['start_year']
-            for target in targets:target['data'].update(changes)
+            for target in targets:
+                target['data'].update(changes)
+                if changes:target.pop('import_error',None)
+                if target.get('auto_import'):target['auto_folder']=mode.currentText()
             self.folder.setCurrentText(mode.currentText())
             self.refresh()
     def apply_years(self):
@@ -254,12 +391,13 @@ class ArchivePage(W.QWidget):
             selected,jobs=self.jobs();errors=validate(jobs)
             if errors:raise ValueError('\n'.join(errors))
             if not any(s!=t for s,t in jobs):return
-            if not self.owner.show_plan('Klasör taşıma son kontrolü · dosya adları korunur',jobs,True):return
+            if not self.owner.show_plan('Arşiv düzeni · son hedef ve ad kontrolü',jobs,True):return
             completed_ids={id(row) for row in selected if row['path']!=row['target']}
-            journal=execute(jobs,BASE/'Raporlar')
-            self.owner.files_moved(jobs)
-            self.rows=[row for row in self.rows if id(row) not in completed_ids]
-            self.refresh();self.owner.statusBar().showMessage(f'{len(completed_ids)} dosya taşındı ve listeden kaldırıldı. İşlem günlüğü: '+str(journal),12000)
+            def done(result):
+                moved_targets={str(t) for _,t in result['moved']}
+                self.rows=[row for row in self.rows if not (id(row) in completed_ids and str(row['path']) in moved_targets)]
+                self.refresh()
+            self.owner.run_file_jobs(jobs,done)
         except Exception as exc:W.QMessageBox.warning(self,'Taşıma durduruldu',str(exc))
 
 class ReviewPage(W.QWidget):
@@ -267,9 +405,10 @@ class ReviewPage(W.QWidget):
         super().__init__(); self.owner=owner; self.reviews=[]; self.entries=[]; self.session=None; self.visited=[]; self.finished=False; self.displayed=-1; self.baseline=''; self.loading=False; self.session_dirty=False
         install_manual_rules()
         layout=W.QVBoxLayout(self); layout.setContentsMargins(0,12,0,0); layout.setSpacing(14)
-        top=W.QHBoxLayout(); top.addWidget(label('Türkçe yazım ve onarım','section')); top.addStretch(); top.addWidget(button('Word bağlantısını kontrol et',self.diagnose)); top.addWidget(button('SRT seç ve Word ile denetle',self.word,'primary')); layout.addLayout(top)
+        top=W.QHBoxLayout(); top.addWidget(label('Türkçe yazım ve onarım','section')); top.addStretch(); top.addWidget(button('Word bağlantısını kontrol et',self.diagnose)); top.addWidget(button('SRT seç ve yerel denetle',self.local,'primary')); layout.addLayout(top)
+        layout.addWidget(label('Dahili denetim çevrimdışı çalışır; Word gerektirmez. İsterseniz Word ile ek denetim de yapabilirsiniz.','muted',True))
         bar=W.QHBoxLayout()
-        for text,fn in [('Word CSV aç',self.csv),('Yerel SRT incele',self.local),('İncelemeye devam et',self.resume),('İlerlemeyi kaydet',lambda:self.persist(False))]: bar.addWidget(button(text,fn))
+        for text,fn in [('Word CSV aç',self.csv),('Word ile ek denetim',self.word),('İncelemeye devam et',self.resume),('İlerlemeyi kaydet',lambda:self.persist(False))]: bar.addWidget(button(text,fn))
         bar.addStretch(); layout.addLayout(bar)
         self.detailed=W.QCheckBox('Ayrıntılı Word dilbilgisi taraması (daha yavaş)'); layout.addWidget(self.detailed)
         self.grid=table(['DOSYA / BLOK','İFADE','KATEGORİ','KARAR']); self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch); self.grid.setColumnWidth(0,230); self.grid.setColumnWidth(2,260); self.grid.setMinimumHeight(150); self.grid.currentCellChanged.connect(self.select); layout.addWidget(self.grid,1)
@@ -278,9 +417,10 @@ class ReviewPage(W.QWidget):
         self.original=W.QTextEdit(); self.original.setReadOnly(True); self.edited=W.QTextEdit(); self.original.setMaximumHeight(130); self.edited.setMaximumHeight(130); ol.addWidget(self.original); el.addWidget(self.edited); split.addWidget(original); split.addWidget(edited); layout.addLayout(split)
         self.choices=combo([]); self.choices.setEditable(True); self.choices.currentTextChanged.connect(self.preview); layout.addWidget(self.choices)
         self.note=label('Kaynak metin korunur. Kararlar yeni SRT kaydında uygulanır.','muted',True); layout.addWidget(self.note)
-        actions=W.QHBoxLayout()
-        for text,fn in [('← Önceki',lambda:self.move(-1)),('Kabul',lambda:self.decide('Kabul')),('Reddet',lambda:self.decide('Reddet')),('Beklet',lambda:self.decide('Beklet')),('Cümleyi elle onayla',self.manual),('Sonraki →',lambda:self.move(1))]: actions.addWidget(button(text,fn))
-        actions.addStretch(); actions.addWidget(button('Onaylı SRT kaydet',self.export,'primary')); layout.addLayout(actions)
+        actions=W.QGridLayout()
+        for index,(text,fn) in enumerate([('← Önceki',lambda:self.move(-1)),('Kabul',lambda:self.decide('Kabul')),('Reddet',lambda:self.decide('Reddet')),('Beklet',lambda:self.decide('Beklet')),('Cümleyi elle onayla',self.manual),('Sonraki →',lambda:self.move(1))]): actions.addWidget(button(text,fn),index//3,index%3)
+        layout.addLayout(actions)
+        actions.addWidget(button('Onayla ve uygula',self.export,'primary',tooltip='Onaylanmış inceleme kararlarını yeni bir SRT dosyasına kaydeder.'),2,2)
         self.autosave=C.QTimer(self); self.autosave.setSingleShot(True); self.autosave.setInterval(500); self.autosave.timeout.connect(self.persist)
         self.edited.textChanged.connect(self.draft_changed)
 
@@ -437,12 +577,17 @@ class ReviewPage(W.QWidget):
         except Exception as exc:W.QMessageBox.warning(self,'CSV açılamadı',str(exc))
 
     def local(self):
-        paths,_=W.QFileDialog.getOpenFileNames(self,'SRT yerel inceleme','','SRT (*.srt)')
+        paths,_=W.QFileDialog.getOpenFileNames(self,'Dahili Türkçe denetim için SRT seçin','','SRT (*.srt)')
         if not paths:return
-        try:
+        def work(cancel,progress):
             from OnarmaOnizleme import Review
-            reviews=[Review.load(p) for p in paths]; self.replace(reviews)
-        except Exception as exc:W.QMessageBox.warning(self,'İnceleme açılamadı',str(exc))
+            reviews=[]
+            for index,path in enumerate(paths):
+                if cancel.is_set():break
+                progress(f'Dahili Türkçe denetim {index+1}/{len(paths)}: '+Path(path).name)
+                reviews.append(Review.load(path))
+            return reviews
+        self.owner.run_task(work,lambda reviews:self.replace(reviews) if reviews else None)
 
     def diagnose(self):
         def work(cancel,progress):
@@ -461,7 +606,7 @@ class ReviewPage(W.QWidget):
         detailed=self.detailed.isChecked()
         def done(result):
             if result['reviews']:self.replace(result['reviews'])
-            self.note.setText(('Durduruldu; tamamlanan dosyalar alındı. ' if result['cancelled'] else 'Denetim tamamlandı. ')+str(result.get('report') or 'Tamamlanan dosya yok.'))
+            self.note.setText(('Durduruldu; tamamlanan dosyalar alındı. ' if result['cancelled'] else 'Denetim tamamlandı. ')+str(result.get('report') or 'Tamamlanan dosya yok.')+'\n'+'\n'.join(result.get('errors',[])))
         self.owner.run_task(lambda cancel,progress:inspect_word_files(paths,cancel,progress,detailed),done)
 
     def export(self):
@@ -481,11 +626,40 @@ class MKVPage(W.QWidget):
     def __init__(self,owner):
         super().__init__(); self.owner=owner; self.jobs=[]; self.folder=None
         layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(20)
-        layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Türkçe ve İngilizce altyazıları koruyun, SDH/CC ve diğer dilleri çıkarın.','muted'))
-        actions=W.QHBoxLayout(); actions.addWidget(button('Klasör seç ve tara',self.scan,'primary')); actions.addWidget(button('Toplu temizlemeyi başlat',self.clean)); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch();layout.addLayout(actions)
-        f,fl=card(); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,220);fl.addWidget(self.grid);layout.addWidget(f,1)
+        layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Ses ve altyazı parçalarını inceleyin; otomatik kuralı kullanın veya korunacakları kendiniz seçin.','muted'))
+        actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Klasör seç ve tara',self.scan)); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
+        f,fl=card(); fl.addWidget(label('İşlenecek MKV dosyaları','section'));fl.addLayout(actions); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,180);self.grid.setMinimumHeight(130);self.grid.setMaximumHeight(190);fl.addWidget(self.grid);layout.addWidget(f)
+        from MKVParcaSecimi import TrackController
+        self.track_controller=TrackController(self,layout)
+        from MKVOnayPaneli import InlineConfirmation
+        self.confirmation=InlineConfirmation(self,layout)
         self.path=label('Bir arşiv klasörü seçin.','muted',True);layout.addWidget(self.path)
-        layout.addWidget(label('Belirsiz dil içeren dosyalar otomatik işlenmez. Yeni MKV doğrulandıktan sonra yayımlanır; mevcut V24 güvenlik kontrolleri kullanılır.','muted',True))
+        layout.addWidget(label('Belirsiz diller otomatik işlenmez; parça seçiminden elle onaylayabilirsiniz. Başarılı işlemden sonra geçici yedek kaldırılır; kalıcı yedek tercihi Ayarlar’dadır.','muted',True))
+    def clear_list(self):
+        if self.owner._task is not None:
+            self.owner.statusBar().showMessage('Listeyi boşaltmadan önce devam eden işlemi durdurun veya bitmesini bekleyin.',7000);return
+        self.confirmation.cancel();self.show_jobs([]);self.folder=None;self.path.setText('Bir arşiv klasörü seçin.')
+        from IceriAktarma import cleanup_unused_staging
+        cleanup_unused_staging(self.owner)
+        self.owner.statusBar().showMessage('Liste boşaltıldı. Diskteki kaynak dosyalar korunuyor.',7000)
+
+    def add(self):
+        from MedyaSecimi import choose_media
+        choose_media(self.owner,'MKV Merkezi')
+    def add_paths(self,paths,origins=None):
+        from IslemUyarlari import mkv_scan_paths
+        known={str(j['path']).casefold() for j in self.jobs}
+        paths=[Path(p) for p in paths if str(p).casefold() not in known]
+        if not paths:return
+        previous=list(self.jobs)
+        self.show_jobs(previous+[dict(path=p,state='İnceleniyor…') for p in paths])
+        origins={str(Path(path).resolve()).casefold():origin for path,origin in (origins or {}).items()}
+        def done(jobs):
+            for job in jobs:
+                origin=origins.get(str(Path(job['path']).resolve()).casefold())
+                if origin:job['origin']=origin
+            self.show_jobs(previous+jobs)
+        self.owner.run_task(lambda cancel,progress:mkv_scan_paths(paths,cancel,progress),done)
     def scan(self):
         path=W.QFileDialog.getExistingDirectory(self,'Arşiv klasörü')
         if path:self.scan_path(Path(path))
@@ -494,26 +668,24 @@ class MKVPage(W.QWidget):
     def show_jobs(self,jobs):
         self.jobs=jobs;self.grid.setRowCount(len(jobs))
         for i,j in enumerate(jobs):
-            for col,value in enumerate([j['path'].name,str(len(j.get('kept',[]))),str(len(j.get('removed',[]))),'Türkçe' if j.get('default_id') is not None else 'Yok',j['state']]):
+            audio=[t for t in j.get('data',{}).get('tracks',[]) if t.get('type')=='audio'];audio_kept=j.get('audio_kept',audio)
+            keep_text=f"{len(audio_kept)} ses · {len(j.get('kept',[]))+bool(j.get('embed_subtitle'))} altyazı";remove_text=f"{len(audio)-len(audio_kept)} ses · {len(j.get('removed',[]))} altyazı"
+            for col,value in enumerate([j['path'].name,keep_text,remove_text,'Türkçe' if j.get('default_id') is not None else 'Yok',j['state']]):
                 item=W.QTableWidgetItem(value);item.setToolTip(str(j['path']) if col==0 else value);self.grid.setItem(i,col,item)
+        if jobs and self.grid.currentRow()<0:self.grid.setCurrentCell(0,0)
+        self.track_controller.show_current()
     def clean(self):
         ready=[j for j in self.jobs if j['state']=='Hazır']
         if not ready:self.owner.statusBar().showMessage('İşlenecek hazır dosya yok.',6000);return
-        if not self.owner.show_plan('MKV son kontrol · '+str(len(ready))+' dosya',[(j['path'],j['path'].with_suffix('.mkv')) for j in ready],True):return
-        if not self.owner.confirm('MKV içeriği değiştirilecek',f'{len(ready)} dosyada listelenen altyazılar çıkarılacak. Türkçe/İngilizce korunur, Türkçe varsayılan olur. Onaylıyor musunuz?'):return
-        def done(results):
-            states=dict(results)
-            for job in self.jobs:
-                if str(job['path']) in states:job['state']=states[str(job['path'])]
-            self.show_jobs(self.jobs)
-        self.owner.run_task(lambda cancel,progress:mkv_clean(ready,cancel,progress),done)
+        self.confirmation.show(ready)
 
 class RecoveryPage(W.QWidget):
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.findings=[];self.folder=None
         layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(18);layout.addWidget(label('Kurtarma Merkezi','title'));layout.addWidget(label('Kalıntıları inceleyin, yedeği doğrulayın, mevcut dosyalara dokunmadan geri yükleyin.','muted'))
-        bar=W.QHBoxLayout();bar.addWidget(button('Klasör seç ve tara',self.scan,'primary'));bar.addWidget(button('Seçili yedeği önizle / geri yükle',self.restore));bar.addWidget(button('İşlem günlüklerini göster',self.history));bar.addStretch();layout.addLayout(bar)
-        f,fl=card();self.grid=table(['DOSYA','TÜR','BOYUT','KURTARMA DURUMU','MKV YAPISI','V / S / A','AÇIKLAMA']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(3,210);self.grid.setMinimumHeight(200);fl.addWidget(self.grid);layout.addWidget(f,2)
+        bar=W.QHBoxLayout();bar.addWidget(button('Klasör seç ve tara',self.scan,'primary',tooltip='Seçtiğiniz klasördeki yedekleri ve yarım kalmış MKV işlemlerini dosyaları değiştirmeden tarar.'));bar.addWidget(button('Seçili yedeği önizle / geri yükle',self.restore));bar.addStretch()
+        f,fl=card();fl.addWidget(label('Yedekler ve kurtarma sonuçları','section'));fl.addLayout(bar);self.grid=table(['DOSYA','TÜR','BOYUT','KURTARMA DURUMU','MKV YAPISI','V / S / A','AÇIKLAMA']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(3,210);self.grid.setMinimumHeight(200);fl.addWidget(self.grid);layout.addWidget(f,2)
+        logbar=W.QHBoxLayout();logbar.addWidget(label('İşlem geçmişi','section'));logbar.addStretch();logbar.addWidget(button('İşlem günlüklerini göster',self.history));logbar.addWidget(button('Taşımayı / adlandırmayı geri al',self.undo_move));layout.addLayout(logbar)
         self.logs=W.QTextEdit();self.logs.setReadOnly(True);self.logs.setPlaceholderText('Eski ve yeni işlem günlükleri burada gösterilir.');layout.addWidget(self.logs,1)
         self.report=label('Kurtarma taraması salt okunurdur.','muted',True);layout.addWidget(self.report)
     def scan(self):
@@ -523,7 +695,7 @@ class RecoveryPage(W.QWidget):
         self.folder=path;self.findings=[];self.grid.setRowCount(0)
         def work(cancel,progress):
             from KurtarmaV2 import scan,save_report
-            progress('Kurtarma kalıntıları ve MKV yapıları inceleniyor...');findings=scan(path);return findings,save_report(path,findings)
+            progress('Kurtarma kalıntıları ve MKV yapıları inceleniyor...');findings=scan(path,cancel,progress);return findings,save_report(path,findings)
         def done(result):self.show_findings(result[0]);self.report.setText('Tarama raporu: '+str(result[1]))
         self.owner.run_task(work,done)
     def show_findings(self,findings):
@@ -537,16 +709,25 @@ class RecoveryPage(W.QWidget):
         path=self.findings[row]['file']
         def work(cancel,progress):
             from KurtarmaGuvenli import preview
-            progress('Yedek yapısı ve SHA-256 hesaplanıyor...');return preview(path)
+            progress('Yedek yapısı ve SHA-256 hesaplanıyor...');return preview(path,cancel)
         def done(plan):
             text=f"Yedek: {plan['backup']}\nHedef: {plan['destination']}\nBoyut: {plan['size']} bayt\nSHA-256: {plan['sha256']}\n\nYedek korunur; mevcut hedefin üzerine yazılmaz. MKV yapısı okunmuştur, tüm medya oynatılarak doğrulanmamıştır."
             if not self.owner.confirm('Geri yükleme önizlemesi',text):return
             if not self.owner.confirm('Son onay','Yedeğin doğrulanan kopyası hedefe yayımlansın mı?'):return
             def restore_work(cancel,progress):
                 from KurtarmaGuvenli import restore
-                progress('Yedek kopyalanıyor ve SHA-256 doğrulanıyor...');return restore(plan)
+                progress('Yedek kopyalanıyor ve SHA-256 doğrulanıyor...');return restore(plan,cancel)
             self.owner.run_task(restore_work,lambda target:W.QMessageBox.information(self,'Kurtarma tamamlandı','Kopya doğrulandı. Yedek korundu.\n'+str(target)))
         self.owner.run_task(work,done)
+    def undo_move(self):
+        name,_=W.QFileDialog.getOpenFileName(self,'Geri alınacak işlem günlüğü',str(BASE/'Raporlar'),'MediAsist günlüğü (MediAsist_*.jsonl)')
+        if not name:return
+        from GecmisIslem import undo_plan
+        def done(jobs):
+            if not jobs:W.QMessageBox.information(self,'Geri alma','Geri alınacak tamamlanmış taşıma bulunamadı.');return
+            if self.owner.show_plan('Doğrulanmış geçmiş işlemi geri al',jobs,True):self.owner.run_file_jobs(jobs,lambda result:self.history())
+        self.owner.run_task(lambda cancel,progress:undo_plan(name,cancel,progress),done)
+
     def history(self):
         root=self.folder or BASE
         def work(cancel,progress):
@@ -567,9 +748,9 @@ def wire_naming(page):
     for i,(text,fn,role) in enumerate(commands):
         control=button(text,fn,role);bar.addWidget(control,i//4,i%4);page.command_buttons[text]=control;page.toolbar_controls.append(control)
     toggle=button('Tümünü seç / kaldır',lambda:toggle_all(page))
-    page.file_actions.insertWidget(page.file_actions.count()-1,toggle)
+    controls=list(page.file_actions.controls);controls.insert(2,toggle);page.file_actions.set_controls(controls)
     page.command_buttons['Tümünü seç / kaldır']=toggle
-    page.layout().insertLayout(1,bar)
+    page.file_tools_layout.insertLayout(2,bar)
 
 def profile_format(page):
     for row in page.rows:
@@ -813,6 +994,6 @@ def sync_titles(page):
         result=[]
         for path in selected:
             if cancel.is_set():break
-            progress('İç başlık: '+path.name);result.append(path.name+': '+esitle(path))
+            progress('İç başlık: '+path.name);result.append(path.name+': '+esitle(path,log_enabled=page.owner.preferences['mkv_log']))
         return result
     page.owner.run_task(work,lambda result:W.QMessageBox.information(page,'İç başlık sonucu','\n'.join(result)))

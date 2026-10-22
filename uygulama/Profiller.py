@@ -1,10 +1,13 @@
 """MediAsist profile rendering and conservative, journalled file operations."""
 import json
+import errno
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import string
+import uuid
 from collections import Counter
 from pathlib import Path
 from datetime import datetime
@@ -71,7 +74,8 @@ def codec_label(value):
 
 def video_properties(path):
     """Read actual primary video stream; never guess missing bit depth."""
-    executable = shutil.which('ffprobe')
+    from BilesenYollari import find_tool
+    executable = find_tool('ffprobe')
     if not executable or not Path(path).is_file():
         return {}
     try:
@@ -273,30 +277,83 @@ def validate(jobs):
             errors.append(f'Windows için yol çok uzun: {target}')
     return errors
 
-def execute(jobs, journal_dir):
+def file_digest(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as handle:
+        for chunk in iter(lambda: handle.read(4 * 1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def move_file(source, target):
+    source = Path(source)
+    target = Path(target)
+    try:
+        source.rename(target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV and getattr(exc, 'winerror', None) not in {17, 18}:
+            raise
+
+    if target.exists():
+        raise FileExistsError(str(target))
+    temporary = target.with_name('.' + target.name + '.' + uuid.uuid4().hex + '.mediastmp')
+    before = source.stat()
+    copied = hashlib.sha256()
+    try:
+        with source.open('rb') as reader, temporary.open('xb') as writer:
+            for chunk in iter(lambda: reader.read(4 * 1024 * 1024), b''):
+                writer.write(chunk)
+                copied.update(chunk)
+            writer.flush()
+            os.fsync(writer.fileno())
+        shutil.copystat(source, temporary)
+        expected = copied.hexdigest()
+        if file_digest(temporary) != expected:
+            raise OSError('Hedef kopyanın SHA-256 doğrulaması başarısız.')
+        after = source.stat()
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise OSError('Kaynak dosya kopyalama sırasında değişti; kaynak korunuyor.')
+        if file_digest(source) != expected:
+            raise OSError('Kaynak dosya kopyalama sırasında değişti; kaynak korunuyor.')
+        os.rename(temporary, target)
+        try:
+            source.unlink()
+        except Exception:
+            if file_digest(target) == expected:
+                target.unlink()
+            raise
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+def execute(jobs, journal_dir, cancel=None, progress=None):
     errors = validate(jobs)
     if errors:
         raise ValueError('\n'.join(errors))
     journal_dir.mkdir(parents=True, exist_ok=True)
     journal = journal_dir / ('MediAsist_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f') + '.jsonl')
     completed = []
+    fingerprints={}
     with journal.open('x', encoding='utf-8') as log:
         def record(state, source, target):
-            log.write(json.dumps(dict(state=state, source=str(source), target=str(target)), ensure_ascii=False) + '\n')
+            log.write(json.dumps(dict(state=state, source=str(source), target=str(target),sha256=fingerprints.get(str(source),'')), ensure_ascii=False) + '\n')
             log.flush()
             os.fsync(log.fileno())
         try:
-            for source, target in jobs:
+            for index, (source, target) in enumerate(jobs, 1):
+                from GuvenliDosya import check_cancel
+                check_cancel(cancel)
+                if progress: progress(f'Dosya {index}/{len(jobs)}: {source.name}')
                 if source == target:
                     continue
                 if target.exists():
                     raise FileExistsError(str(target))
+                fingerprints[str(source)]=file_digest(source)
                 record('planned', source, target)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                # Windows rename refuses existing destinations; no replace/copy fallback.
                 if os.name != 'nt':
                     raise OSError('Dosya uygulaması yalnız Windows için doğrulandı')
-                source.rename(target)
+                move_file(source, target)
                 completed.append((source, target))
                 record('done', source, target)
         except Exception:
@@ -304,18 +361,15 @@ def execute(jobs, journal_dir):
                 try:
                     if source.exists():
                         raise FileExistsError(str(source))
-                    target.rename(source)
+                    move_file(target, source)
                     record('rolled_back', source, target)
                 except Exception as exc:
-                    record('rollback_failed: ' + str(exc), source, target)
+                    try: record('rollback_failed: ' + str(exc), source, target)
+                    except Exception: pass
             raise
     return journal
 
 def save_profiles(path, profiles):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix('.tmp')
-    with temp.open('w', encoding='utf-8') as out:
-        json.dump(profiles, out, ensure_ascii=False, indent=2)
-        out.flush()
-        os.fsync(out.fileno())
-    temp.replace(path)
+    from GuvenliDosya import atomic_write
+    atomic_write(path,json.dumps(profiles,ensure_ascii=False,indent=2).encode('utf8'))

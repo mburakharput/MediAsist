@@ -14,13 +14,12 @@ def stamp(value):
 
 def read_srt(path):
     raw=Path(path).read_bytes()
-    if raw.startswith((b'\xff\xfe',b'\xfe\xff')): text=raw.decode('utf-16')
-    else:
-        try: text=raw.decode('utf-8-sig')
-        except UnicodeDecodeError: raise ValueError('SRT UTF-8 veya BOM içeren UTF-16 olmalı; kodlama otomatik tahmin edilmedi.')
+    from SrtBicimi import decode
+    text,_=decode(raw)
     text=text.replace('\r\n','\n').replace('\r','\n').strip(); cues=[]
     for block in re.split(r'\n\s*\n',text):
         lines=block.splitlines()
+        if len(lines)==2 and '-->' in lines[1]:continue
         if len(lines)<3 or not lines[0].strip().isdigit() or '-->' not in lines[1]: raise ValueError('Geçersiz SRT bloğu; kaynak dosya değiştirilmedi.')
         time=lines[1].split('-->')
         if len(time)!=2: raise ValueError('Geçersiz zaman satırı')
@@ -58,8 +57,8 @@ def save_srt(source,raw,cues):
     text='\r\n\r\n'.join(f"{i+1}\r\n{stamp(c['start'])} --> {stamp(c['end'])}\r\n{c['text'].replace(chr(13),'').replace(chr(10),chr(13)+chr(10))}" for i,c in enumerate(cues))+'\r\n'
     for version in range(1,100000):
         target=source.with_name(source.stem+f'.MediAsist.v{version}.srt')
-        try: handle=target.open('xb')
-        except FileExistsError: continue
-        with handle: handle.write(text.encode('utf-8-sig')); handle.flush(); os.fsync(handle.fileno())
+        from GuvenliDosya import exclusive_write
+        try:exclusive_write(target,text.encode('utf-8-sig'))
+        except FileExistsError:continue
         return target
     raise ValueError('Yeni sürüm adı bulunamadı')

@@ -90,6 +90,7 @@ def install(folder,data,identity):
     state=dict(version=1,folder_attrs=oldattrs,ini_attrs=iniattrs,backup=backup,identity=identity,icon=ICON)
     import hashlib
     state['ini_hash']=hashlib.sha256(newini).hexdigest();state['icon_hash']=hashlib.sha256(ico).hexdigest()
+    state['backup_hash']=hashlib.sha256(raw).hexdigest() if raw is not None else None
     wrote_ini=False;made_marker=False;made_icon=False;made_backup=False
     try:
         if backup:
@@ -126,7 +127,9 @@ def restore(folder):
     if any(p.is_symlink() for p in [ini,icon,marker]):raise ValueError('Simge dosyası bağlantı; işlem durduruldu.')
     if not ini.is_file() or hashlib.sha256(ini.read_bytes()).hexdigest()!=state['ini_hash']:raise ValueError('desktop.ini sonradan değişmiş; güvenlik için geri alınmadı.')
     if not icon.is_file() or hashlib.sha256(icon.read_bytes()).hexdigest()!=state['icon_hash']:raise ValueError('Simge sonradan değişmiş; güvenlik için geri alınmadı.')
+    if backup and (folder/backup).is_symlink():raise ValueError('Yedek bir bağlantı olamaz.')
     raw=(folder/backup).read_bytes() if backup else None
+    if backup and (not state.get('backup_hash') or hashlib.sha256(raw).hexdigest()!=state['backup_hash']):raise ValueError('Yedek doğrulanamadı; mevcut desktop.ini korundu.')
     attributes(ini,attributes(ini)&~(1|2|4))
     if raw is None:ini.unlink()
     else:ini.write_bytes(raw);attributes(ini,state['ini_attrs'])
@@ -138,7 +141,8 @@ def save_token(path,token):
     import win32crypt
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     encrypted=win32crypt.CryptProtectData(token.encode('utf8'),'MediAsist TMDB',None,None,None,0)
-    path.write_bytes(encrypted)
+    from GuvenliDosya import atomic_write
+    atomic_write(path,encrypted)
 
 def load_token(path):
     try:

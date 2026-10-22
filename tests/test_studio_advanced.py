@@ -10,6 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'_runtime'),str(ROOT/'uygulama')]
 tempfile.tempdir=str(Path(__file__).resolve().parent)
 from AltyaziAraclari import *
+import _isolation
 import ModernArayuz as UI
 import ModernModuller as Modules
 import StudioAraclari as Tools

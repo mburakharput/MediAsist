@@ -10,26 +10,23 @@ from tkinter import Tk, filedialog
 from datetime import datetime
 import traceback
 
-EXTENSIONS = {".mkv", ".mp4", ".m4v", ".ts", ".avi", ".wmv"}
+EXTENSIONS = {".mkv", ".mp4", ".m4v", ".ts", ".avi", ".wmv", ".mov", ".webm"}
 KEEP = {"tr", "tur", "en", "eng"}
 UNKNOWN = {"", "und", "unknown", "mul", "zxx"}
 
 def find_mkvmerge():
-    candidates = [
-        shutil.which("mkvmerge"),
-        r"C:\Program Files\MKVToolNix\mkvmerge.exe",
-        r"C:\Program Files (x86)\MKVToolNix\mkvmerge.exe"
-    ]
-    for item in candidates:
-        if item and Path(item).is_file():
-            return str(item)
-    raise FileNotFoundError("mkvmerge.exe bulunamadı.")
+    from BilesenYollari import find_tool
+    executable=find_tool('mkvmerge')
+    if executable:return executable
+    raise FileNotFoundError("MKV bileşeni eksik; MediaSist paketini yeniden açın.")
 
 def run(args, timeout=3600):
     result = subprocess.run(
         args, capture_output=True, text=True,
         encoding="utf-8", errors="replace",
-        timeout=timeout
+        timeout=timeout,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if result.returncode not in (0, 1):
         raise RuntimeError(
@@ -104,7 +101,7 @@ def track_signature(data):
         if t.get("type") != "subtitles"
     )
 
-def verify(mkvmerge, source_data, output, kept, default_id):
+def verify(mkvmerge, source_data, output, kept, default_id, audio_kept=None, audio_names=None):
     if not output.exists() or output.stat().st_size == 0:
         raise RuntimeError("Çıktı boş veya oluşturulamadı.")
 
@@ -113,7 +110,15 @@ def verify(mkvmerge, source_data, output, kept, default_id):
     if result.get("container", {}).get("type") != "Matroska":
         raise RuntimeError("Çıktı MKV olarak tanınmadı.")
 
-    if track_signature(result) != track_signature(source_data):
+    expected_data=source_data
+    if audio_kept is not None or audio_names:
+        if audio_kept is None:audio_kept=[t for t in source_data.get("tracks",[]) if t.get("type")=="audio"]
+        audio_ids={t['id'] for t in audio_kept}
+        expected_data=dict(source_data,tracks=[t for t in source_data.get('tracks',[]) if t.get('type')!='audio' or t['id'] in audio_ids])
+        expected_audio=sorted((language(t),t.get('codec',''),t.get('properties',{}).get('audio_channels',0),(audio_names or {}).get(t['id'],t.get('properties',{}).get('track_name',''))) for t in audio_kept)
+        actual_audio=sorted((language(t),t.get('codec',''),t.get('properties',{}).get('audio_channels',0),t.get('properties',{}).get('track_name','')) for t in result.get('tracks',[]) if t.get('type')=='audio')
+        if expected_audio!=actual_audio:raise RuntimeError('Seçilen ses parçaları doğrulanamadı.')
+    if track_signature(result) != track_signature(expected_data):
         raise RuntimeError("Video/ses veya diğer parçalar uyuşmuyor.")
 
     actual_subs = [
@@ -160,7 +165,9 @@ def verify(mkvmerge, source_data, output, kept, default_id):
         raise RuntimeError("Chapter bilgileri uyuşmuyor.")
 
 
-def write_log(folder, status, source, detail=""):
+def write_log(folder, status, source, detail="", enabled=True):
+    if not enabled:
+        return
     log_file = folder / "DiziAdlandirici_islem.log"
 
     timestamp = datetime.now().strftime(
@@ -180,6 +187,23 @@ def write_log(folder, status, source, detail=""):
         os.fsync(log.fileno())
 
 
+def safe_log(folder, status, source, detail="", enabled=True):
+    if not enabled:
+        return
+    try:
+        write_log(folder, status, source, detail)
+    except Exception:
+        pass  # Recovery must continue even when the journal volume has failed.
+
+def _write_log(folder, status, source, detail, enabled):
+    if enabled:
+        write_log(folder, status, source, detail)
+
+def _safe_log(folder, status, source, detail, enabled):
+    if enabled:
+        safe_log(folder, status, source, detail)
+
+
 def source_signature(data):
     # Dosyanın analiz sırasında görülen yapısı.
     return json.dumps(
@@ -196,9 +220,13 @@ def source_signature(data):
 
 def process(
     mkvmerge, source, data,
-    kept, removed, default_id
+    kept, removed, default_id, log_enabled=True, audio_kept=None, keep_backup=True, embed_subtitle=None, normalize_audio_names=False
 ):
+    from GuvenliDosya import publish
+    from Profiller import file_digest
     source = Path(source)
+    initial_stat = source.stat()
+    initial_hash = file_digest(source)
     folder = source.parent
     target = source.with_suffix(".mkv")
 
@@ -211,9 +239,9 @@ def process(
     latest_data = inspect(mkvmerge, source)
 
     if source_signature(latest_data) != source_signature(data):
-        write_log(
+        _write_log(
             folder, "ATLANDI", source.name,
-            "Dosya analiz sonrasında değişmiş."
+            "Dosya analiz sonrasında değişmiş.", log_enabled
         )
         raise RuntimeError(
             "Dosya yeniden analiz edilmeli."
@@ -248,7 +276,43 @@ def process(
             "Güvenli işlem için boş disk alanı yetersiz."
         )
 
+    verify_kept=list(kept);verify_default=default_id
+    external=None;external_raw=None;external_identity=None;embedded_temp_created=False
+    embed_temporary=folder/f'.{source.stem}.{token}.embed.srt'
+    if embed_subtitle:
+        from AltyaziMotoru import read_srt
+        external=Path(embed_subtitle['path'])
+        if external.is_symlink() or external.suffix.lower()!='.srt' or external.stat().st_size>20*1024*1024:raise ValueError('Geçersiz harici SRT.')
+        external_raw,_=read_srt(external)
+        import hashlib
+        if hashlib.sha256(external_raw).hexdigest()!=embed_subtitle['hash']:raise ValueError('Harici altyazı planlamadan sonra değişti.')
+        external_identity=(external.stat().st_size,external.stat().st_mtime_ns)
+        external_info=inspect(mkvmerge,external)
+        external_tracks=[t for t in external_info.get('tracks',[]) if t.get('type')=='subtitles']
+        if len(external_tracks)!=1:raise ValueError('Harici altyazıda tek bir metin parçası bulunmalı.')
+        external_track=dict(external_tracks[0],id=-1,properties=dict(external_tracks[0].get('properties',{}),language='tur',language_ietf='tr',default_track=True))
+        verify_kept.append(external_track);verify_default=-1
+        # The external Turkish subtitle takes the sole default flag.
+        default_id=None
+
     args = [mkvmerge, "-o", str(temporary)]
+    if audio_kept is not None:
+        source_audio={t['id']:t for t in data.get('tracks',[]) if t.get('type')=='audio'}
+        selected_ids=[t['id'] for t in audio_kept]
+        if len(set(selected_ids))!=len(selected_ids) or not set(selected_ids)<=set(source_audio):raise ValueError('Geçersiz ses seçimi.')
+        if source_audio and not audio_kept:raise ValueError('En az bir ses parçası korunmalı.')
+        if any(source_audio[t['id']]!=t for t in audio_kept):raise ValueError('Ses parçası bilgileri değişti.')
+        if audio_kept:
+            args += ['--audio-tracks',','.join(map(str,selected_ids))]
+            default_audio=next((t['id'] for t in audio_kept if t.get('properties',{}).get('default_track')),selected_ids[0])
+            for t in audio_kept:args+=['--default-track-flag',f"{t['id']}:{'yes' if t['id']==default_audio else 'no'}"]
+        else:args+=['--no-audio']
+
+    audio_names={}
+    if normalize_audio_names:
+        from SesIzAdlari import audio_name_changes
+        audio_names=audio_name_changes(data,audio_kept)
+        for track_id,name in audio_names.items():args+=['--track-name',f'{track_id}:{name}']
 
     if kept:
         ids = ",".join(
@@ -269,17 +333,25 @@ def process(
 
     args.append(str(source))
 
-    write_log(
+    _write_log(
         folder, "BAŞLADI", source.name,
         f"Geçici: {temporary.name}; "
-        f"Yedek: {backup.name}"
+        f"Yedek: {backup.name}", log_enabled
     )
 
     original_moved = False
     replacement_done = False
 
     try:
+        if external is not None:
+            from SrtBicimi import decode
+            from GuvenliDosya import exclusive_write
+            text,_=decode(external_raw);exclusive_write(embed_temporary,text.encode('utf-8-sig'));embedded_temp_created=True
+            args+=['--sub-charset','0:UTF-8','--language','0:tur','--track-name','0:MediAsist Türkçe','--default-track-flag','0:yes',str(embed_temporary)]
         result = run(args)
+        if external is not None:
+            if (external.stat().st_size,external.stat().st_mtime_ns)!=external_identity or external.read_bytes()!=external_raw:
+                raise RuntimeError('Harici altyazı işlem sırasında değişti; video değiştirilmedi.')
 
         if result.returncode != 0:
             raise RuntimeError(
@@ -288,76 +360,58 @@ def process(
             )
 
         # Oluşturulan dosyanın parça yapısını doğrula.
-        verify(
-            mkvmerge, data, temporary,
-            kept, default_id
-        )
+        if audio_names:
+            verify(mkvmerge,data,temporary,verify_kept,verify_default,audio_kept=audio_kept,audio_names=audio_names)
+        elif audio_kept is None:
+            verify(mkvmerge,data,temporary,verify_kept,verify_default)
+        else:
+            verify(mkvmerge,data,temporary,verify_kept,verify_default,audio_kept=audio_kept)
 
-        # MKV verisini diske yazdırmaya çalış.
-        
-        # Oluşturulan MKV dosyasının okunabildiğini kontrol et.
-        with open(temporary, "rb") as handle:
-            if not handle.read(4):
-                raise RuntimeError(
-                    "Geçici MKV dosyası okunamıyor."
-                )
-
-        write_log(
-            folder, "DOĞRULANDI", source.name,
-            f"Yeni dosya: {temporary.name}"
-        )
-
-
-        write_log(
-            folder, "DOĞRULANDI", source.name,
-            f"Yeni dosya: {temporary.name}"
-        )
+        with open(temporary, "rb+") as handle:
+            os.fsync(handle.fileno())
+        current = source.stat()
+        if (initial_stat.st_size, initial_stat.st_mtime_ns, initial_stat.st_ctime_ns) != (current.st_size, current.st_mtime_ns, current.st_ctime_ns) or file_digest(source) != initial_hash:
+            raise RuntimeError('Kaynak işlem sırasında değişti; yeni çıktı uygulanmadı.')
+        _write_log(folder, "DOĞRULANDI", source.name, temporary.name, log_enabled)
 
         # Orijinal dosyayı geçici yedeğe taşı.
-        os.replace(source, backup)
+        publish(source, backup)
         original_moved = True
+        if file_digest(backup)!=initial_hash:raise RuntimeError('Kaynak yedekleme anında değişti; orijinal geri alınıyor.')
 
-        write_log(
+        _write_log(
             folder, "YEDEKLENDİ", source.name,
-            backup.name
+            backup.name, log_enabled
         )
 
         # Doğrulanmış MKV'yi hedef yerine taşı.
-        os.replace(temporary, target)
+        publish(temporary, target)
         replacement_done = True
 
         # Yerine koyduktan sonra da kontrol et.
-        verify(
-            mkvmerge, data, target,
-            kept, default_id
-        )
+        if audio_names:
+            verify(mkvmerge,data,target,verify_kept,verify_default,audio_kept=audio_kept,audio_names=audio_names)
+        elif audio_kept is None:
+            verify(mkvmerge,data,target,verify_kept,verify_default)
+        else:
+            verify(mkvmerge,data,target,verify_kept,verify_default,audio_kept=audio_kept)
 
-        write_log(
+        _write_log(
             folder, "TAMAMLANDI", source.name,
-            f"Yeni dosya: {target.name}"
+            f"Yeni dosya: {target.name}", log_enabled
         )
 
-        # İşlem tamamlandı. Eski kopyayı temizle.
-        try:
+        if keep_backup:
+            _safe_log(folder, 'YEDEK KORUNDU', source.name, backup.name, log_enabled)
+        else:
+            # Only this transaction's original, after both output verifications.
             backup.unlink()
-
-            write_log(
-                folder, "YEDEK SİLİNDİ", source.name,
-                backup.name
-            )
-        except OSError as exc:
-            write_log(
-                folder, "YEDEK KORUNDU", source.name,
-                str(exc)
-            )
+            _safe_log(folder, 'GEÇİCİ YEDEK KALDIRILDI', source.name, backup.name, log_enabled)
 
         return target
 
     except Exception as exc:
-        write_log(
-            folder, "HATA", source.name,
-            str(exc)
-        )
+        _safe_log(folder, "HATA", source.name, str(exc), log_enabled)
 
         # Orijinal taşındıysa geri getirmeyi dene.
         if original_moved and backup.exists():
@@ -367,20 +421,18 @@ def process(
                     failed = folder / (
                         f".{source.stem}.{token}.failed.mkv"
                     )
-                    os.replace(target, failed)
+                    publish(target, failed)
 
                 if not source.exists():
-                    os.replace(backup, source)
+                    publish(backup, source)
 
-                write_log(
-                    folder, "GERİ ALINDI", source.name
-                )
+                _safe_log(folder, "GERİ ALINDI", source.name, "", log_enabled)
 
             except Exception as restore_error:
-                write_log(
+                _safe_log(
                     folder, "KRİTİK KURTARMA", source.name,
                     f"Yedek: {backup.name}; "
-                    f"Hata: {restore_error}"
+                    f"Hata: {restore_error}", log_enabled
                 )
 
                 raise RuntimeError(
@@ -392,6 +444,9 @@ def process(
         raise
 
     finally:
+        if embedded_temp_created:
+            try:embed_temporary.unlink(missing_ok=True)
+            except OSError:pass
         # Yalnızca oluşturulmuş geçici çıktıyı sil.
         # Yedek dosyalar burada asla silinmez.
         if temporary.exists():

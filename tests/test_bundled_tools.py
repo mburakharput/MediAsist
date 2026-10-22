@@ -1,0 +1,45 @@
+import os,sys,tempfile,unittest,threading,json
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'uygulama'));tempfile.tempdir=str(Path(__file__).resolve().parent)
+import BilesenYollari as B
+
+class ResolverTests(unittest.TestCase):
+    def test_bundle_wins_without_searching_system(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);p=root/'ffmpeg/ffprobe.exe';p.parent.mkdir();p.write_bytes(b'owned')
+            with patch.object(B,'BUNDLED_ROOT',root),patch('shutil.which',side_effect=AssertionError('System tool lookup')):
+                self.assertEqual(B.find_tool('ffprobe'),str(p));self.assertEqual(B.origin('ffprobe'),'Pakete dahil')
+    def test_packaged_mode_missing_tool_never_uses_system(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(B,'BUNDLED_ROOT',Path(tmp)),patch.object(sys,'frozen',True,create=True),patch('shutil.which',side_effect=AssertionError('External dependency')):
+            self.assertIsNone(B.find_tool('ffmpeg'));self.assertEqual(B.origin('ffmpeg'),'Paket eksik')
+    def test_sevenzip_requires_decoder_dll(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(B,'BUNDLED_ROOT',Path(tmp)),patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'):
+            folder=Path(tmp)/'7zip';folder.mkdir();(folder/'7z.exe').write_bytes(b'exe');self.assertIsNone(B.find_tool('7z'))
+            (folder/'7z.dll').write_bytes(b'dll');self.assertEqual(B.find_tool('7z'),str(folder/'7z.exe'))
+    def test_known_names_only_and_relocation(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(B,'BUNDLED_ROOT',Path(tmp)),patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'):
+            self.assertIsNone(B.find_tool('../../foreign'))
+            p=Path(tmp)/'mkvtoolnix/mkvmerge.exe';p.parent.mkdir();p.write_bytes(b'owned')
+            from MKVIslem import find_mkvmerge
+            from KurtarmaV2 import find_mkvmerge as recovery
+            self.assertEqual(find_mkvmerge(),str(p));self.assertEqual(recovery(),str(p))
+    def test_real_private_tools_and_rar_without_external_lookup(self):
+        with patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'),patch('shutil.which',side_effect=AssertionError('System tools must not be needed')):
+            from OtomatikSenkron import tools,command
+            paths=tools();self.assertTrue(all(str(B.BUNDLED_ROOT) in p for p in paths))
+            self.assertIn(b'ffmpeg version',command([paths[0],'-version']))
+            from RarArsiv import extract_rar,tools as rar_tools
+            self.assertIsNone(rar_tools()['unrar']);self.assertIn(str(B.BUNDLED_ROOT),rar_tools()['sevenzip'])
+            with tempfile.TemporaryDirectory() as tmp:
+                _,files=extract_rar(Path(__file__).parent/'fixtures/rar/single.rar',Path(tmp)/'stage')
+                self.assertEqual(len(files),2)
+    def test_word_free_local_review(self):
+        from OnarmaOnizleme import Review
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'local.srt';raw='1\n00:00:01,000 --> 00:00:04,000\nBu aciz bir örnektir.\n'.encode('utf8');p.write_bytes(raw)
+            with patch('win32com.client.Dispatch',side_effect=AssertionError('Word must not start')),patch('win32com.client.DispatchEx',side_effect=AssertionError('Word must not start')):
+                review=Review.load(p);self.assertTrue(any('âciz' in r.choices for r in review.proposals))
+            self.assertEqual(p.read_bytes(),raw)
+
+if __name__=='__main__':unittest.main()

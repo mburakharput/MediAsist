@@ -15,6 +15,8 @@ def kaydet(review, folder=None):
             + result[cue.end:]
         )
 
+    from SrtBicimi import remove_empty_blocks
+    result=remove_empty_blocks(result)
     payload = result.encode(review.encoding)
     directory = Path(folder) if folder is not None else review.path.parent
     version = 1

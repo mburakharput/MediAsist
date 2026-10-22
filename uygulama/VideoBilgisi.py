@@ -30,9 +30,10 @@ def source_type(path):
     return None
 
 def technical_fields(path, rip=None):
-    executable = shutil.which('ffprobe')
+    from BilesenYollari import find_tool
+    executable = find_tool('ffprobe')
     if not executable:
-        raise ValueError('Video bilgilerini okumak için ffprobe bulunamadı. FFmpeg kurulumunu kontrol edin.')
+        raise ValueError('Video bilgi bileşeni eksik; MediaSist paketini yeniden açın.')
     result = subprocess.run([executable,'-v','error','-show_streams','-of','json',str(path)],
         capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60,
         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

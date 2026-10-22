@@ -1,0 +1,21 @@
+# MediaSist 2026.10.22.13
+
+Windows 64 bit için kurulum gerektirmeyen taşınabilir paket.
+
+- Python, FFmpeg/FFprobe, MKVToolNix araçları ve RAR açıcı pakete dahildir.
+- Boşluk ve Türkçe karakter içeren klasörlerde arayüz teması ve SVG simgeleri düzeltildi.
+- MKV ses/altyazı seçimi, aynı adlı Türkçe altyazıyı varsayılan olarak gömme ve ses izlerini dile göre adlandırma.
+- Sayfa içinde Türkçe işlem onayı ve MKV listesini temizleme.
+- ZIP/RAR içeriğini uygulama bölümlerine ekleme.
+- Word gerektirmeyen yerel Türkçe denetim; Word ile ek denetim isteğe bağlıdır.
+- Toplu otomatik altyazı senkronunda güven kontrolleri; yeni SRT çıktısı oluşturulur.
+
+## Kullanım
+
+ZIP'i tamamen çıkarıp MediAsist.exe dosyasını açın. _internal klasörü EXE'nin yanında kalmalıdır. Çevrimiçi yapım aramaları internet gerektirir. Kullanıcı ayarları ve medya dosyaları pakete dahil değildir.
+
+## Doğrulama
+
+166 testten oluşan temel test takımı geçti. Tema düzeltmesinden sonra 7 arayüz testi ve açık/koyu tema için boşluklu Türkçe dosya yolu testi geçti. Son EXE ve ZIP'ten farklı klasöre çıkarılan kopya, sistem medya araçları ve Word çağrıları engellenerek doğrulandı. Gerçek deneme medyası üzerinde MKV gömme/çıkarma, ses iz adı, RAR açma ve yerel yazım denetimi kontrol edildi.
+
+Araç sürümleri, lisansları ve kaynak bağlantıları paketin _internal/araclar/KAYNAKLAR.txt dosyasındadır.

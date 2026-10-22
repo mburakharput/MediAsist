@@ -2,13 +2,15 @@
 from pathlib import Path
 
 root=Path(SPECPATH).parent
+if not (root/'paketleme'/'araclar'/'bilesenler.json').is_file():
+    raise RuntimeError('Önce python paketleme/AraclariHazirla.py çalıştırın.')
 a=Analysis(
     [str(root/'uygulama'/'Baslat.py')],
     pathex=[str(root/'uygulama')],
     binaries=[],
-    datas=[(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.')],
-    hiddenimports=['PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
-    hookspath=[],hooksconfig={},runtime_hooks=[],excludes=[],noarchive=False,
+    datas=[(str(root/'paketleme'/'araclar'),'araclar'),(str(root/'tests'/'fixtures'/'rar'/'single.rar'),'verification'),(str(root/'uygulama'/'_vendor'/'rarfile-LICENSE.txt'),'licenses'),(str(root/'paketleme'/'surum.json'),'.'),(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.'),(str(root/'uygulama'/'IslemUyarlari.py'),'.'),(str(root/'uygulama'/'SrtBicimi.py'),'.')],
+    hiddenimports=['PySide6.QtSvg','PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
+    hookspath=[str(root/"paketleme"/"hooks")],hooksconfig={},runtime_hooks=[],excludes=[],noarchive=False,
 )
 # Qt 6.12 uses Windows' ICU forwarding DLLs. A Git/toolchain ICU with
 # version-suffixed exports is incompatible and must not shadow the OS DLL.
@@ -16,5 +18,5 @@ a.binaries=[entry for entry in a.binaries if not Path(entry[0]).name.lower().sta
 pyz=PYZ(a.pure)
 exe=EXE(pyz,a.scripts,[],exclude_binaries=True,name='MediAsist',debug=False,
         bootloader_ignore_signals=False,strip=False,upx=False,console=False,
-        disable_windowed_traceback=False)
+    disable_windowed_traceback=False,icon=str(root/'tasarim'/'MediAsist.ico'))
 coll=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='MediAsist-Tasinabilir')

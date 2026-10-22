@@ -1,4 +1,5 @@
 """Conservative episode matching; videos are never renamed."""
+import os
 import re
 from pathlib import Path
 from Profiller import metadata, validate
@@ -52,3 +53,64 @@ def plan(videos,subtitles,manual=None,preserve=True):
             if errors:r['state']='Çakışma: '+errors[0];r['blocked']=True
             elif r['source']==r['target']:r['state']='Zaten aynı'
     return rows
+
+def audit_archive(folder,cancel=None,progress=None):
+    folder=Path(folder).resolve();videos=[];subtitles=[]
+    cancelled=lambda:cancel is not None and cancel.is_set()
+    for root,dirs,files in os.walk(folder,followlinks=False):
+        if cancelled():break
+        parent=Path(root)
+        dirs[:]=[name for name in dirs if not (parent/name).is_symlink() and not (hasattr(parent/name,'is_junction') and (parent/name).is_junction())]
+        if progress:progress('Arşiv denetleniyor: '+str(parent))
+        for name in files:
+            if cancelled():break
+            path=parent/name
+            if path.is_symlink():continue
+            if path.suffix.lower() in VIDEO:videos.append(path)
+            elif path.suffix.lower() in SUB:subtitles.append(path)
+    videos.sort(key=lambda path:str(path).casefold());subtitles.sort(key=lambda path:str(path).casefold())
+
+    by_stem={};by_episode={};video_titles={}
+    for video in videos:
+        by_stem.setdefault(video.stem.casefold(),[]).append(video)
+        number=episode(video)
+        if number is not None:by_episode.setdefault(number,[]).append(video)
+        video_titles[video]=title(video)
+    findings=[];matched_videos=set();matched_subtitles=set();ambiguous=[]
+    for subtitle in subtitles:
+        if cancelled():break
+        tags=suffix_tags(subtitle);base=subtitle.stem[:-len(tags)] if tags else subtitle.stem
+        candidates=by_stem.get(base.casefold(),[])
+        if not candidates:
+            number=episode(subtitle)
+            candidates=by_episode.get(number,[]) if number is not None else []
+            subtitle_title=title(subtitle)
+            if subtitle_title:candidates=[video for video in candidates if video_titles[video]==subtitle_title]
+        if len(candidates)==1:
+            matched_videos.add(candidates[0]);matched_subtitles.add(subtitle)
+        elif candidates:
+            ambiguous.append((subtitle,candidates))
+
+    for video in videos:
+        if cancelled():break
+        if video not in matched_videos:
+            findings.append(dict(category='Altyazı eksik',path=video,detail='Bu video için güvenilir bir eş altyazı bulunamadı.'))
+    for subtitle in subtitles:
+        if cancelled():break
+        if subtitle in matched_subtitles:continue
+        match=next((entry for entry in ambiguous if entry[0]==subtitle),None)
+        if match:
+            related=', '.join(path.name for path in match[1])
+            findings.append(dict(category='Belirsiz eşleşme',path=subtitle,detail='Olası videolar: '+related))
+        else:
+            findings.append(dict(category='Eşleşmeyen altyazı',path=subtitle,detail='Bu altyazı için güvenilir bir video bulunamadı.'))
+
+    identities={}
+    for video in videos:
+        number=episode(video)
+        if number is not None:identities.setdefault((title(video),number),[]).append(video)
+    for (_,number),episodes in identities.items():
+        if len(episodes)>1:
+            names=', '.join(path.name for path in episodes)
+            findings.append(dict(category='Bölüm kimliği tekrarı',path=episodes[0],detail=f'{number[0]:02}x{number[1]:02} kimliği birden fazla videoda bulundu: {names}'))
+    return dict(findings=findings,video_count=len(videos),subtitle_count=len(subtitles),cancelled=cancelled())

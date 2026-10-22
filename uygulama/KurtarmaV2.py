@@ -30,16 +30,8 @@ def locate_original(path, match):
 
 
 def find_mkvmerge():
-    found = shutil.which("mkvmerge")
-    if found:
-        return found
-    for candidate in (
-        Path(r"C:\Program Files\MKVToolNix\mkvmerge.exe"),
-        Path(r"C:\Program Files (x86)\MKVToolNix\mkvmerge.exe"),
-    ):
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    from BilesenYollari import find_tool
+    return find_tool('mkvmerge')
 
 
 def inspect_mkv(path, mkvmerge):
@@ -58,6 +50,7 @@ def inspect_mkv(path, mkvmerge):
             errors="replace",
             timeout=90,
             stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         if result.returncode != 0:
             return "GECERSIZ", counts, (
@@ -79,12 +72,14 @@ def inspect_mkv(path, mkvmerge):
         return "DOGRULANAMADI", counts, f"Kontrol tamamlanamadi: {exc}"
 
 
-def scan(folder):
+def scan(folder,cancel=None,progress=None):
     """Mevcut DiziPanel ile uyumlu kayitlar dondurur."""
     folder = Path(folder)
     mkvmerge = find_mkvmerge()
     findings = []
-    for path in sorted(folder.rglob("*")):
+    for path in folder.rglob("*"):
+        if cancel is not None and cancel.is_set():break
+        if progress:progress("Kurtarma taraması: "+path.name)
         if not path.is_file():
             continue
         match = PATTERN.fullmatch(path.name)
