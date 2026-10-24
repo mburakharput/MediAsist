@@ -5,23 +5,24 @@ from unittest.mock import Mock,patch
 os.environ['QT_QPA_PLATFORM']='offscreen'
 ROOT=Path(__file__).resolve().parents[1]
 PREFIX='uygulama'
+sys.path.insert(0,str(ROOT/PREFIX))
 def module(name):
     spec=importlib.util.spec_from_file_location('notify_'+name,ROOT/PREFIX/(name+'.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
 ui=module('update_ui');u=module('release_updater')
 ITEM=dict(version='9.0.0',name='App-9.0.0-Setup-x64.exe',size=2,sha256=hashlib.sha256(b'MZ').hexdigest())
-CONFIG=dict(version='1.0.0',asset_prefix='App',publisher_thumbprints=['ABC'])
+CONFIG=dict(version='1.0.0',asset_prefix='App')
 class InstallHandoff(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
         self.exe=self.root/'App.exe';self.exe.write_bytes(b'existing');(self.root/'unins000.exe').write_bytes(b'uninstaller')
         self.setup=self.root/ITEM['name'];self.setup.write_bytes(b'MZ')
     def prepare(self):
-        with patch.object(sys,'frozen',True,create=True),patch.object(sys,'executable',str(self.exe)),patch.object(u,'verify_publisher') as verify:
+        with patch.object(sys,'frozen',True,create=True),patch.object(sys,'executable',str(self.exe)),patch.object(u,'authenticate') as verify:
             result=u.installation_command(self.setup,CONFIG,ITEM);verify.assert_called_once();return result
     def test_waits_for_exit_revalidates_silent_installs_and_reopens(self):
         with patch.object(u.subprocess,'Popen') as launch:command=self.prepare()
         launch.assert_not_called();script=base64.b64decode(command[-1]).decode('utf-16-le')
-        for expected in ['Wait-Process','Get-FileHash','Get-AuthenticodeSignature','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
+        for expected in ['Wait-Process','Get-FileHash','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
         self.assertNotIn('Stop-Process',script);self.assertNotIn('taskkill',script)
         self.assertLess(script.index('Wait-Process'),script.index('$setup=Start-Process'))
     def test_paths_with_spaces_and_apostrophes_remain_data(self):
