@@ -832,8 +832,11 @@ def analysis_settings(page):
         if value:component(value)
     except ValueError as exc:
         W.QMessageBox.warning(page,'Geçersiz yayıncı',str(exc));return
+    try:
+        if apply_missing.isChecked():fill_missing_source(page,value,rip.currentText() if rip.currentIndex()>0 else '')
+    except ValueError as exc:
+        W.QMessageBox.warning(page,'Önizleme güncellenmedi',str(exc));return
     page.extras.update(analysis_exact=exact.isChecked(),analysis_source=rip.currentText(),last_publisher=value)
-    if apply_missing.isChecked():fill_missing_source(page,value,rip.currentText() if rip.currentIndex()>0 else '')
     page.owner.statusBar().showMessage('Analiz ve yayıncı ayarları güncellendi. Yeni adları önizlemede kontrol edin.',7000)
 
 
@@ -1006,7 +1009,9 @@ def missing_source(page):
 
 
 def fill_missing_source(page, value, source):
-    for row in page.rows:
+    updates=[]
+    for original in page.rows:
+        row=copy.deepcopy(original)
         if not row['checked']:continue
         missing_group=not row['data'].get('group');missing_rip=not row['data'].get('source')
         if missing_group and value:row['data']['group']=value
@@ -1018,6 +1023,8 @@ def fill_missing_source(page, value, source):
                 from VideoBilgisi import replace_preview_source
                 filename=replace_preview_source(filename,source)
             row['override_filename']=filename
+        updates.append((original,row))
+    for original,row in updates:original.update(row)
     page.refresh()
 
 
