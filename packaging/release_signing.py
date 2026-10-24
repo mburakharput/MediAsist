@@ -24,7 +24,7 @@ def read_seed(path):
 
 def keygen(path):
     path=Path(path).resolve()
-    if ROOT in path.parents:raise SystemExit('Refusing to store the private key inside the repository.')
+    if path.is_relative_to(ROOT.resolve()):raise SystemExit('Refusing to store the private key inside the repository.')
     path.parent.mkdir(parents=True,exist_ok=True)
     seed=os.urandom(32)
     with path.open('x',encoding='ascii') as output:output.write(seed.hex()+'\n')
