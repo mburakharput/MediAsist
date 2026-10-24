@@ -2,6 +2,7 @@
 import base64,hashlib,json,os,re,subprocess,tempfile,urllib.request,urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
+import update_signature
 
 class UpdateError(RuntimeError): pass
 
@@ -42,7 +43,34 @@ def candidate(config,release):
     url=asset.get('browser_download_url','');allowed_url(url)
     prefix=f"https://github.com/{config['repository']}/releases/download/{full_tag}/"
     if not url.startswith(prefix) or url[len(prefix):]!=name: raise UpdateError('Kurulum kaynağı eşleşmiyor.')
-    return dict(version=tag.removeprefix('v'),name=name,url=url,size=size,sha256=digest[7:])
+    links={}
+    for kind,suffix in (('manifest','-manifest.json'),('signature','-manifest.json.sig')):
+        wanted=f"{config['asset_prefix']}-{tag.removeprefix('v')}{suffix}"
+        found=[a for a in release.get('assets',[]) if a.get('name')==wanted and a.get('state')=='uploaded']
+        link=found[0].get('browser_download_url','') if len(found)==1 else ''
+        if not link.startswith(prefix) or link[len(prefix):]!=wanted: raise UpdateError('Bu sürümün imzalı kaydı bulunamadı.')
+        allowed_url(link);links[kind+'_url']=link
+    return dict(version=tag.removeprefix('v'),name=name,url=url,size=size,sha256=digest[7:],**links)
+
+def _read_small(url,limit=16*1024):
+    with open_url(url) as response: data=response.read(limit+1)
+    if len(data)>limit: raise UpdateError('İmzalı sürüm kaydı geçersiz.')
+    try: return data.decode('ascii')
+    except UnicodeDecodeError: raise UpdateError('İmzalı sürüm kaydı geçersiz.') from None
+
+def authenticate(config,item):
+    """Only our own Ed25519 signature over name, version, size and SHA-256 makes a release installable."""
+    try:
+        key=bytes.fromhex(config['signing_public_key']);signature=bytes.fromhex(item['signature'].strip())
+        manifest=item['manifest'].encode('ascii');signed=json.loads(manifest)
+    except (KeyError,ValueError,AttributeError,TypeError): raise UpdateError('İmzalı sürüm kaydı okunamadı.') from None
+    if not update_signature.verify(key,manifest,signature): raise UpdateError('Sürüm kaydının imzası doğrulanamadı.')
+    expected=dict(schema=1,app=config['asset_prefix'],version=item['version'],tag=config['tag_prefix']+item['version'],name=item['name'],size=item['size'],sha256=item['sha256'])
+    if signed!=expected: raise UpdateError('İmzalı kayıt kurulum bilgileriyle eşleşmiyor.')
+
+def signed_item(config,item):
+    item=dict(item,manifest=_read_small(item['manifest_url']),signature=_read_small(item['signature_url']))
+    authenticate(config,item);return item
 
 def check(config):
     repo=config.get('repository','')
@@ -61,22 +89,14 @@ def check(config):
                 if item: candidates.append(item)
             if len(releases)<100: break
         else: raise UpdateError('Sürüm listesi sınırı aşıldı; elle denetleyin.')
-        return max(candidates,key=lambda x:version(x['version'])) if candidates else None
+        best=max(candidates,key=lambda x:version(x['version'])) if candidates else None
+        return signed_item(config,best) if best else None
     except urllib.error.HTTPError as exc:
         if exc.code==404: raise UpdateError('Güncelleme deposuna erişilemiyor.') from None
         raise UpdateError('Güncelleme servisine erişilemiyor.') from None
 
-def verify_publisher(path,thumbprints):
-    if os.name!='nt' or not thumbprints: raise UpdateError('Güvenilir Windows yayıncı sertifikası henüz tanımlanmadı.')
-    quoted=str(path).replace("'","''")
-    script="$s=Get-AuthenticodeSignature -LiteralPath '"+quoted+"'; [pscustomobject]@{Status=[string]$s.Status;Thumbprint=$s.SignerCertificate.Thumbprint}|ConvertTo-Json -Compress"
-    encoded=base64.b64encode(script.encode('utf-16-le')).decode('ascii')
-    result=subprocess.run([str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-NonInteractive','-EncodedCommand',encoded],capture_output=True,text=True,check=True,creationflags=0x08000000)
-    data=json.loads(result.stdout)
-    if data.get('Status')!='Valid' or data.get('Thumbprint','').upper() not in {x.upper() for x in thumbprints}:
-        raise UpdateError('Kurulumun yayıncı imzası doğrulanamadı.')
-
 def download(config,item):
+    authenticate(config,item)
     # Unique per-download directory; never overwrite application or user files.
     directory=Path(tempfile.mkdtemp(prefix='verified-app-update-'))
     part=directory/'installer.partial';target=directory/item['name']
@@ -88,7 +108,6 @@ def download(config,item):
                 if size>item['size']: raise UpdateError('İndirme boyutu beklenenden büyük.')
                 digest.update(block);output.write(block)
         if size!=item['size'] or digest.hexdigest()!=item['sha256']: raise UpdateError('Kurulum dosyası bütünlük kontrolünden geçmedi.')
-        verify_publisher(part,config.get('publisher_thumbprints',[]))
         part.rename(target);return target
     except BaseException:
         part.unlink(missing_ok=True)
@@ -108,19 +127,15 @@ def installation_command(path,config,item):
         raise UpdateError('Güncelleme sürümü veya kurulum adı eşleşmiyor.')
     if path.stat().st_size!=item['size'] or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']:
         raise UpdateError('Kurulum dosyası değişmiş; güncelleme durduruldu.')
-    verify_publisher(path,config.get('publisher_thumbprints',[]))
+    authenticate(config,item)
     def literal(value):return "'"+str(value).replace("'","''")+"'"
     log=path.parent/'update-install.log'
     arguments=subprocess.list2cmdline(['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/DIR='+str(directory),'/LOG='+str(log)])
-    allowed=','.join(literal(x.upper()) for x in config['publisher_thumbprints'])
     script=f"""$ErrorActionPreference='Stop'
 try {{
   $old=Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue
   if ($old) {{ Wait-Process -InputObject $old -Timeout 300 -ErrorAction Stop }}
   if ((Get-FileHash -LiteralPath {literal(path)} -Algorithm SHA256).Hash.ToLowerInvariant() -ne {literal(item['sha256'])}) {{ throw 'Kurulum dosyası değişmiş.' }}
-  $signature=Get-AuthenticodeSignature -LiteralPath {literal(path)}
-  $allowed=@({allowed})
-  if ($signature.Status -ne 'Valid' -or $allowed -notcontains $signature.SignerCertificate.Thumbprint.ToUpperInvariant()) {{ throw 'Yayıncı imzası doğrulanamadı.' }}
   $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -WindowStyle Hidden -PassThru -Wait
   if ($setup.ExitCode -eq 0) {{ Start-Process -FilePath {literal(executable)} -WorkingDirectory {literal(directory)} }}
   elseif ($setup.ExitCode -eq 3010) {{
