@@ -1,3 +1,9 @@
+## 2026.10.25.1
+
+- Analiz ve eksik yayıncı / kaynak tercihleri tek pencerede birleştirildi. MKV ve arşiv ekranlarında dosya / klasör / ZIP / RAR seçimi tek düğmeden yapılır.
+- Sezon yılları kendi sezon ve bölüm tarihlerinden bulunur; otomatik yıl bulma yanlış sezon yıllarını düzeltir. Tarih bulunamazsa dizi genelinin yıl aralığı kullanılmaz.
+- Dizi, film ve bölüm adlarındaki Windows dosya adına uygun olmayan karakterler hedef adlarda temizlenir; özgün arama bilgisi korunur.
+
 # MediaSist 2026.10.24.4
 
 Windows için bağımsız taşınabilir paket.
