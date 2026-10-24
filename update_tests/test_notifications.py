@@ -21,9 +21,16 @@ class InstallHandoff(unittest.TestCase):
     def test_waits_for_exit_revalidates_silent_installs_and_reopens(self):
         with patch.object(u.subprocess,'Popen') as launch:command=self.prepare()
         launch.assert_not_called();script=base64.b64decode(command[-1]).decode('utf-16-le')
-        for expected in ['Wait-Process','Get-FileHash','Get-AuthenticodeSignature','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe)]:self.assertIn(expected,script)
+        for expected in ['Wait-Process','Get-FileHash','Get-AuthenticodeSignature','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
         self.assertNotIn('Stop-Process',script);self.assertNotIn('taskkill',script)
         self.assertLess(script.index('Wait-Process'),script.index('$setup=Start-Process'))
+    def test_paths_with_spaces_and_apostrophes_remain_data(self):
+        folder=self.root/"Türkçe boşluk O'Neill";folder.mkdir()
+        self.exe=folder/'App.exe';self.exe.write_bytes(b'existing');(folder/'unins000.exe').write_bytes(b'uninstaller')
+        self.setup=folder/ITEM['name'];self.setup.write_bytes(b'MZ')
+        script=base64.b64decode(self.prepare()[-1]).decode('utf-16-le')
+        self.assertIn(str(self.exe.resolve()).replace("'","''"),script)
+        self.assertIn('/DIR=',script)
     def test_modified_installer_never_prepared(self):
         self.setup.write_bytes(b'XX')
         with self.assertRaises(u.UpdateError):self.prepare()
@@ -99,6 +106,10 @@ else:
             self.fake.check.return_value=None;button,*_=self.install();self.pump(lambda:self.fake.check.called and button.isEnabled());self.info.assert_not_called()
         def test_cancelled_close_never_starts_installation_even_on_later_close(self):
             self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.window.attempts>0);self.window.allow=True;self.window.close();self.fake.launch_prepared.assert_not_called()
+        def test_running_work_is_not_cancelled_for_an_update(self):
+            self.window._task=object();self.install();self.pump(lambda:self.info.called)
+            self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.app.processEvents()
+            self.assertEqual(self.window.attempts,0);self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
             self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper'])
 
