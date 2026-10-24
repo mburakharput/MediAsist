@@ -866,7 +866,7 @@ def main():
     from update_ui import install_qt
     from update_config import CONFIG
     import release_updater
-    window._updater=install_qt(window,CONFIG,release_updater)
+    window._updater=install_qt(window,CONFIG,release_updater,auto_check=getattr(sys,'frozen',False))
     if window.preferences['window']=='Son boyutu hatırla' and window.preferences['last_maximized']:window.showMaximized()
     else:window.show()
     return app.exec()
