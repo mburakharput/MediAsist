@@ -6,8 +6,10 @@ AppId={{56a9ea1b-5e25-4c9b-acf3-b576dda217d8}
 AppName=MediAsist
 AppVersion={#AppVersion}
 AppPublisher=mburakharput
-DefaultDirName={localappdata}\Programs\MediAsist
-PrivilegesRequired=lowest
+DefaultDirName={autopf}\MediAsist
+PrivilegesRequired=admin
+UsePreviousAppDir=no
+DisableDirPage=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
@@ -25,4 +27,4 @@ Source: "..\dist\MediAsist-Tasinabilir\*"; DestDir: "{app}"; Flags: ignoreversio
 [Icons]
 Name: "{autoprograms}\MediAsist"; Filename: "{app}\MediAsist.exe"
 [Run]
-Filename: "{app}\MediAsist.exe"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MediAsist.exe"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent runasoriginaluser

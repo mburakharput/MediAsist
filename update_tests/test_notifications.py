@@ -22,7 +22,7 @@ class InstallHandoff(unittest.TestCase):
     def test_waits_for_exit_revalidates_silent_installs_and_reopens(self):
         with patch.object(u.subprocess,'Popen') as launch:command=self.prepare()
         launch.assert_not_called();script=base64.b64decode(command[-1]).decode('utf-16-le')
-        for expected in ['Wait-Process','FileShare','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
+        for expected in ['Wait-Process','FileShare','-Verb RunAs','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
         self.assertNotIn('Stop-Process',script);self.assertNotIn('taskkill',script)
         self.assertLess(script.index('Wait-Process'),script.index('$setup=Start-Process'))
     def test_paths_with_spaces_and_apostrophes_remain_data(self):
