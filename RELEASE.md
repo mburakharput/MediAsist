@@ -6,7 +6,7 @@ Windows akışı önce testleri çalıştırır, PyInstaller ile uygulamayı ve 
 
 ## Etkinleştirme için kalan doğrulamalar
 
-1. Yardımcı araç ZIP’i özel kaynak reposunda yayımlanmamış bir derleme girdisi taslağında tutulur. Sabit asset adresi ve SHA-256 `build-dependency.json` içindedir. Actions bu girdiyi yalnız kendi kısa ömürlü, salt okunur iş tokenı ile alır; token uygulamaya konmaz. ZIP kullanıcı verisi içermez. `BUILD_BUNDLE_URL` yalnız incelenmiş alternatif girdiler için isteğe bağlıdır.
+1. Yardımcı araçlar, bu özel repodaki mevcut yayımlanmış uygulama paketinden sabit asset kimliği, parça/ZIP SHA-256 ve tek tek araç dosyası özetleriyle doğrulanarak alınır. Yalnız `build-dependency.json` izin listesindeki araç dosyaları çıkarılır. Actions kendi kısa ömürlü, salt okunur iş tokenını kullanır; token uygulamaya konmaz. Bu nedenle manifestte belirtilen eski temel release, yeni bağımsız araç kaynağı hazırlanmadan silinmemelidir. Yeni oluşturulmuş Build tools taslakları kullanılmaz ve uygulama sürümü olarak yayımlanmaz.
 2. Temiz Windows hesabında açılış, dosya yolları ve eski sürüm üzerine kurulum/kaldırma testi yapın; kişisel ayar ve katalogların korunduğunu doğrulayın. Gerçek kişisel arşivle test yapmayın.
 3. Kurulum dosyasını Windows tarafından güvenilen yayıncı sertifikasıyla imzalayın. İzin verilen sertifika parmak izlerini `update_config.py` ve `release-config.json` içinde aynı tutun. Boş liste veya geçersiz imza otomatik indirme/kurulumu engeller. İmzalama anahtarı kaynak kodda veya pakette tutulmaz.
 4. İmzalamadan sonra SHA-256 özetini yeniden hesaplayın. İlk kez güncelleyici içeren sürüm mevcut eski EXE'lere kendiliğinden eklenmez; bir defa kurulum gerekir.

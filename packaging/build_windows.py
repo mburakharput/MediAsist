@@ -9,42 +9,55 @@ def dependency():
     info=ROOT/'build-dependency.json'
     if not info.exists():return
     config=json.loads(info.read_text());dest=ROOT/config['destination']
-    local=os.environ.get('BUILD_BUNDLE_FILE','')
-    temp=ROOT/'build-tools.zip'
+    local=os.environ.get('BUILD_BUNDLE_FILE','');archive=ROOT/'build-tools.zip'
     if local:
-        shutil.copyfile(local,temp)
+        shutil.copyfile(local,archive)
+        if hashlib.sha256(archive.read_bytes()).hexdigest()!=config['sha256']:
+            raise SystemExit('Local tool bundle checksum mismatch')
     else:
-        url=os.environ.get('BUILD_BUNDLE_URL') or config.get('url','')
-        from urllib.parse import urlsplit
-        parsed=urlsplit(url)
-        private_prefix='https://api.github.com/repos/mburakharput/MediAsist/releases/assets/'
-        private=url.startswith(private_prefix) and url[len(private_prefix):].isdigit()
-        public=url.startswith('https://github.com/mburakharput/') and '/releases/download/' in url
-        if not (private or public) or parsed.username or parsed.password or parsed.port not in (None,443):
-            raise SystemExit('Set BUILD_BUNDLE_URL to the reviewed dependency release asset. See RELEASE.md.')
-        headers={'Accept':'application/octet-stream','User-Agent':'Windows-candidate-build'}
-        if private:
-            token=os.environ.get('GITHUB_TOKEN','')
-            if not token:raise SystemExit('Private build asset needs the scoped GitHub Actions read token.')
-            headers['Authorization']='Bearer '+token
+        token=os.environ.get('GITHUB_TOKEN','')
+        if not token:raise SystemExit('A scoped read-only GitHub Actions token is needed for private build assets.')
+        repository=config['source_repository']
+        expected_prefix='https://api.github.com/repos/'+repository+'/releases/assets/'
         class ScopedRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self,req,fp,code,msg,hdrs,newurl):
+            def redirect_request(self,req,fp,code,msg,headers,newurl):
                 target=urlsplit(newurl)
                 if target.scheme!='https' or target.hostname not in {'api.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com'}:
                     raise ValueError('Unexpected build asset redirect')
-                redirected=super().redirect_request(req,fp,code,msg,hdrs,newurl)
+                redirected=super().redirect_request(req,fp,code,msg,headers,newurl)
                 if target.hostname!='api.github.com':redirected.remove_header('Authorization')
                 return redirected
-        request=urllib.request.Request(url,headers=headers)
-        with urllib.request.build_opener(ScopedRedirect()).open(request,timeout=120) as response,temp.open('wb') as output:
-            shutil.copyfileobj(response,output,1024*1024)
-    if hashlib.sha256(temp.read_bytes()).hexdigest()!=config['sha256']:raise SystemExit('Dependency bundle checksum mismatch')
-    with zipfile.ZipFile(temp) as z:
-        for e in z.infolist():
-            path=dest/e.filename
-            if not path.resolve().is_relative_to(dest.resolve()) or '\\' in e.filename:raise SystemExit('Unsafe bundle path')
-        z.extractall(dest)
-    temp.unlink()
+        opener=urllib.request.build_opener(ScopedRedirect())
+        total=0
+        with archive.open('wb') as output:
+            for item in config['archives']:
+                url=item['url']
+                if not url.startswith(expected_prefix) or not url[len(expected_prefix):].isdigit():
+                    raise SystemExit('Unapproved build asset URL')
+                req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/octet-stream','User-Agent':'Windows-candidate-build'})
+                digest=hashlib.sha256()
+                with opener.open(req,timeout=120) as reply:
+                    while block:=reply.read(1024*1024):
+                        total+=len(block)
+                        if total>2*1024**3:raise SystemExit('Build archive exceeds size limit')
+                        digest.update(block);output.write(block)
+                if digest.hexdigest()!=item['sha256']:raise SystemExit('Build asset checksum mismatch')
+        if hashlib.sha256(archive.read_bytes()).hexdigest()!=config['archive_sha256']:
+            raise SystemExit('Combined build archive checksum mismatch')
+    # Extract ONLY pinned vendor helper files. Never extract personal/runtime
+    # data from a previously published application distribution.
+    with zipfile.ZipFile(archive) as z:
+        for relative,digest in config['files'].items():
+            target=dest/relative
+            if not target.resolve().is_relative_to(dest.resolve()) or '\\' in relative:
+                raise SystemExit('Unsafe tool path')
+            suffix='/'+config['source_subdir']+'/'+relative
+            matches=[entry for entry in z.infolist() if not entry.is_dir() and (entry.filename==relative if local else entry.filename.endswith(suffix) or entry.filename==suffix.lstrip('/'))]
+            if len(matches)!=1:raise SystemExit('Pinned tool missing or ambiguous: '+relative)
+            content=z.read(matches[0])
+            if hashlib.sha256(content).hexdigest()!=digest:raise SystemExit('Tool checksum mismatch: '+relative)
+            target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(content)
+    archive.unlink()
 
 if __name__=='__main__':
     import sys
