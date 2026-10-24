@@ -1,6 +1,6 @@
 {
-  "version": "2026.10.24.5",
-  "description": "Arşivde SHA-256 ile aynı içerikli kopyaları bulma ve kayıtlar arasında dosya bütünlüğü karşılaştırması",
+  "version": "2026.10.24.6",
+  "description": "Ana menüde güncelleme denetimi, yeni sürüm bildirimi ve güvenli otomatik kurulum",
   "sources": {
     "uygulama/_vendor/__init__.py": "cff34bf79b6933f1eaab734e97a55efa555f9f35c9b83f10c93c23841d16e197",
     "uygulama/_vendor/rarfile.py": "a5fdfd883a55e9038cf9ee96a08f2dad548ac53fba74d4cf49e157a7c2ab8879",

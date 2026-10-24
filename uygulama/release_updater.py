@@ -1,4 +1,4 @@
-"""GitHub release checks and verified downloads. No embedded credentials or silent install."""
+"""GitHub release checks, verified downloads and guarded installed-app updates."""
 import base64,hashlib,json,os,re,subprocess,tempfile,urllib.request,urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -71,7 +71,7 @@ def verify_publisher(path,thumbprints):
     quoted=str(path).replace("'","''")
     script="$s=Get-AuthenticodeSignature -LiteralPath '"+quoted+"'; [pscustomobject]@{Status=[string]$s.Status;Thumbprint=$s.SignerCertificate.Thumbprint}|ConvertTo-Json -Compress"
     encoded=base64.b64encode(script.encode('utf-16-le')).decode('ascii')
-    result=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-EncodedCommand',encoded],capture_output=True,text=True,check=True,creationflags=0x08000000)
+    result=subprocess.run([str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-NonInteractive','-EncodedCommand',encoded],capture_output=True,text=True,check=True,creationflags=0x08000000)
     data=json.loads(result.stdout)
     if data.get('Status')!='Valid' or data.get('Thumbprint','').upper() not in {x.upper() for x in thumbprints}:
         raise UpdateError('Kurulumun yayıncı imzası doğrulanamadı.')
@@ -95,6 +95,50 @@ def download(config,item):
         directory.rmdir()
         raise
 
-def launch(path):
-    # Interactive installer: no silent close, forced termination, or unsaved-work loss.
-    subprocess.Popen([str(path),'/NOCLOSEAPPLICATIONS'],close_fds=True)
+"""Verified in-place update handoff; no forced close and no silent data loss."""
+def installation_command(path,config,item):
+    import sys
+    path=Path(path).resolve()
+    if os.name!='nt' or not getattr(sys,'frozen',False):
+        raise UpdateError('Bu işlem kurulu Windows uygulamasında kullanılabilir. İlk kurulum için Setup dosyasını kullanın.')
+    executable=Path(sys.executable).resolve();directory=executable.parent
+    if executable.name.casefold()!=(config['asset_prefix']+'.exe').casefold() or not any(directory.glob('unins*.exe')):
+        raise UpdateError('Önce uygulamayı Setup ile kurun. Taşınabilir kopya otomatik olarak değiştirilmez.')
+    if path.name!=item['name'] or version(item['version'])<=version(config['version']):
+        raise UpdateError('Güncelleme sürümü veya kurulum adı eşleşmiyor.')
+    if path.stat().st_size!=item['size'] or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']:
+        raise UpdateError('Kurulum dosyası değişmiş; güncelleme durduruldu.')
+    verify_publisher(path,config.get('publisher_thumbprints',[]))
+    def literal(value):return "'"+str(value).replace("'","''")+"'"
+    log=path.parent/'update-install.log'
+    arguments=subprocess.list2cmdline(['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/DIR='+str(directory),'/LOG='+str(log)])
+    allowed=','.join(literal(x.upper()) for x in config['publisher_thumbprints'])
+    script=f"""$ErrorActionPreference='Stop'
+try {{
+  $old=Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue
+  if ($old) {{ Wait-Process -InputObject $old -Timeout 300 -ErrorAction Stop }}
+  if ((Get-FileHash -LiteralPath {literal(path)} -Algorithm SHA256).Hash.ToLowerInvariant() -ne {literal(item['sha256'])}) {{ throw 'Kurulum dosyası değişmiş.' }}
+  $signature=Get-AuthenticodeSignature -LiteralPath {literal(path)}
+  $allowed=@({allowed})
+  if ($signature.Status -ne 'Valid' -or $allowed -notcontains $signature.SignerCertificate.Thumbprint.ToUpperInvariant()) {{ throw 'Yayıncı imzası doğrulanamadı.' }}
+  $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -WindowStyle Hidden -PassThru -Wait
+  if ($setup.ExitCode -eq 0) {{ Start-Process -FilePath {literal(executable)} -WorkingDirectory {literal(directory)} }}
+  elseif ($setup.ExitCode -eq 3010) {{
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show('Güncellemeyi tamamlamak için Windows yeniden başlatılmalı.','Güncelleme') | Out-Null
+  }} else {{ throw ('Kurulum tamamlanamadı. Kod: '+$setup.ExitCode) }}
+}} catch {{
+  Add-Type -AssemblyName PresentationFramework
+  [System.Windows.MessageBox]::Show(('Güncelleme tamamlanamadı. '+$_.Exception.Message+' Kurulum kaydı: '+{literal(log)}),'Güncelleme') | Out-Null
+}}
+"""
+    executable_ps=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    return [str(executable_ps),'-NoProfile','-NonInteractive','-EncodedCommand',base64.b64encode(script.encode('utf-16-le')).decode('ascii')]
+
+def launch_prepared(command):
+    return subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,creationflags=0x08000200)
+
+def download_for_install(config,item):
+    path=download(config,item)
+    return installation_command(path,config,item)
+
