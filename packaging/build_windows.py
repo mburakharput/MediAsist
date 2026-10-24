@@ -64,6 +64,11 @@ if __name__=='__main__':
     c=json.loads((ROOT/'release-config.json').read_text());app=c['asset_prefix'];version=c['version']
     dependency()
     if app=='MediAsist':
+        manifest_path=ROOT/'paketleme/surum.json'
+        manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+        manifest['version']=version
+        manifest['sources']={p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'uygulama').rglob('*.py')) if '__pycache__' not in p.parts}
+        manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','paketleme/MediAsist.spec')
         package=ROOT/'dist/MediAsist-Tasinabilir'
     elif app=='Mizansen':
