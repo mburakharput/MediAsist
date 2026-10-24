@@ -149,7 +149,7 @@ try {{
   try {{
     $actual=([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant()
     if ($stream.Length -ne {item['size']} -or $actual -ne {literal(item['sha256'])}) {{ throw 'Kurulum dosyası değişmiş.' }}
-    $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -WindowStyle Hidden -PassThru -Wait
+    $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -Verb RunAs -PassThru -Wait
   }} finally {{ $sha.Dispose(); $stream.Dispose() }}
   if ($setup.ExitCode -eq 0) {{ Start-Process -FilePath {literal(executable)} -WorkingDirectory {literal(directory)} }}
   elseif ($setup.ExitCode -eq 3010) {{

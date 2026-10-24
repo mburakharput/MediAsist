@@ -1,5 +1,5 @@
 {
-  "version": "2026.10.24.8",
+  "version": "2026.10.24.9",
   "description": "Ana menüde güncelleme denetimi, yeni sürüm bildirimi ve güvenli otomatik kurulum",
   "sources": {
     "uygulama/_vendor/__init__.py": "cff34bf79b6933f1eaab734e97a55efa555f9f35c9b83f10c93c23841d16e197",
