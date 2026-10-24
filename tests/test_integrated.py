@@ -106,6 +106,25 @@ class IntegratedUITests(unittest.TestCase):
         with patch.object(self.window,'show_plan',return_value=True):archive.apply();_isolation.drain(self.window)
         self.assertTrue(target.is_file());self.assertFalse(source.exists());self.assertEqual(target.read_bytes(),b'video')
         self.assertTrue((target.parent/sub.name).is_file())
+    def test_archive_can_move_original_file_into_only_season_folder(self):
+        source=self.root/'Show.S01E01.Pilot.1080p.mkv';source.write_bytes(b'original video')
+        archive=self.window.archive;archive.add_paths([source]);row=archive.rows[0]
+        row['data'].update(start_year='2021',end_year='2024',season_first='2026',season_last='2026')
+        archive.folder.setCurrentText('Dizi ve sezon');archive.series_folder.setChecked(False);archive.season_folder.setChecked(True)
+        target=row['target'];self.assertEqual(target.parent,self.root/'Show S01 (2026)');self.assertEqual(target.name,source.name)
+        archive.profiles.setCurrentText('Season only');archive.save_profile()
+        saved=self.window.naming.profiles['Season only'];self.assertFalse(saved['include_series_folder']);self.assertTrue(saved['include_season_folder'])
+        archive.folder.setCurrentText('Yalnız dizi');archive.load_profile();self.assertFalse(archive.series_folder.isChecked());self.assertTrue(archive.season_folder.isChecked())
+        self.assertEqual(source.read_bytes(),b'original video')
+        with patch.object(self.window,'show_plan',return_value=True):archive.apply();_isolation.drain(self.window)
+        self.assertFalse(source.exists());self.assertEqual(target.read_bytes(),b'original video')
+    def test_archive_layer_choices_apply_to_imported_files(self):
+        from Profiller import metadata
+        stage=self.root/'stage';stage.mkdir();source=stage/'Show.S01E01.mkv';source.write_bytes(b'video')
+        data=metadata(source,'Dizi');data.update(start_year='2021',end_year='2024',season_first='2026',season_last='2026')
+        archive=self.window.archive;archive.destination_root=self.root;archive.folder.setCurrentText('Dizi ve sezon');archive.series_folder.setChecked(False)
+        archive.add_imported([source],{str(source):dict(data=data,single=False)}, {}, [])
+        self.assertEqual(archive.rows[0]['target'].parent,self.root/'Show S01 (2026)')
     def test_global_worker_chaining_and_stop(self):
         results=[]
         def first_done(value):

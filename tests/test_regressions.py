@@ -82,11 +82,13 @@ class ArchiveRegressions(unittest.TestCase):
             self.assertIn('yeniden açın',rows[name][3])
         self.assertNotEqual(rows['Microsoft Word / Türkçe sözlük'][1],'Hazır')
 
-    def test_installation_dialog_is_accessible_without_starting_word(self):
+    def test_installation_page_is_accessible_without_starting_word(self):
         window=UI.MainWindow()
         try:
-            with patch.object(UI.W.QDialog,'exec',return_value=UI.W.QDialog.DialogCode.Rejected) as shown:
-                window.install_button.click();shown.assert_called_once()
+            with patch.object(UI.W.QDialog,'exec',side_effect=AssertionError('Unexpected dialog')),patch('win32com.client.Dispatch',side_effect=AssertionError('Word must not start')):
+                window.install_button.click()
+                self.assertEqual(window.current_menu,'Bileşenler')
+                self.assertIs(window.stack.currentWidget(),window.aux_wrappers['Bileşenler'])
         finally:
             window.close();window.deleteLater();self.app.processEvents()
 

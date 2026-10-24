@@ -22,20 +22,56 @@ GROUPS = {
 LANGUAGES={code:name for codes,name in GROUPS.items() for code in codes.split()}
 
 
-def audio_track_name(track):
-    if track.get('type')!='audio':return None
-    props=track.get('properties',{})
-    code=str(props.get('language_ietf') or props.get('language') or '').lower().split('-')[0]
-    name=LANGUAGES.get(code)
-    if not name:return None
-    old=props.get('track_name','')
-    if props.get('commentary') or re.search(r'commentary|director.?s? comment|yönetmen yorumu',old,re.I):
-        name+=' · Yorum'
-    if props.get('visual_impaired') or props.get('text_descriptions') or re.search(r'audio.?description|sesli betim',old,re.I):
-        name+=' · Sesli betimleme'
-    return name
+# A private UID marker preserves duplicate-embedding protection without a visible name.
+EMBED_PREFIX=0x4D415354
 
+def embedded_uid(value):
+    import hashlib
+    return (EMBED_PREFIX<<32)|int.from_bytes(hashlib.sha256(str(value).encode()).digest()[:4],'big')
+
+def is_embedded(track):
+    props=track.get('properties',{})
+    try:marked=int(props.get('uid',0))>>32==EMBED_PREFIX
+    except (ValueError,TypeError):marked=False
+    return track.get('type')=='subtitles' and (marked or props.get('track_name')=='MediAsist Türkçe')
+
+def stored_code(track):
+    p=track.get('properties',{})
+    # A valid tag takes priority; 'und' in IETF must not hide a valid legacy tag.
+    for field in ['language_ietf','language']:
+        code=str(p.get(field) or '').lower().split('-')[0]
+        if code not in ('','und','unknown'):return code
+    return 'und'
+
+def inferred_language(track):
+    if track.get('type') not in ('audio','subtitles') or stored_code(track)!='und':return None
+    name=str(track.get('properties',{}).get('track_name') or '')
+    names={'english':'eng','turkish':'tur','japanese':'jpn','korean':'kor','german':'deu','french':'fra','spanish':'spa','italian':'ita','russian':'rus','portuguese':'por','arabic':'ara','chinese':'zho','hindi':'hin'}
+    names.update({label:codes.split()[-1] for codes,label in GROUPS.items()})
+    names.update({code:code for code in LANGUAGES if len(code)==3})
+    def norm(v):return v.casefold().replace('ı','i')
+    found={LANGUAGES[code]:code for word,code in names.items() if code in LANGUAGES and re.search(r'(?<!\w)'+re.escape(norm(word))+r'(?!\w)',norm(name))}
+    prefixes=[word for word in names if re.match(r'^(?:mediasist\s+)?'+re.escape(norm(word))+r'(?!\w)',norm(name).strip())]
+    return next(iter(found.values())) if len(found)==1 and prefixes else None
+
+def track_name_update(track):
+    if track.get('type') not in ('audio','subtitles'):return None
+    p=track.get('properties',{});code=inferred_language(track) or stored_code(track);label=LANGUAGES.get(code)
+    old=str(p.get('track_name') or '')
+    if not label:return None
+    if old in (label,'MediAsist Türkçe') or (old.casefold() in ('english','turkish','japanese','korean','german','french','spanish','italian','russian','portuguese','arabic','chinese','hindi') and inferred_language(dict(type=track.get('type'),properties=dict(language='und',track_name=old))) in [c for codes,label_name in GROUPS.items() if label_name==label for c in codes.split()]):return ''
+    if old.startswith(label+' · '):return old[len(label)+3:]
+    return None
+
+def audio_track_name(track):
+    return track_name_update(track) if track.get('type')=='audio' else None
 
 def audio_name_changes(data,kept=None):
     tracks=kept if kept is not None else data.get('tracks',[])
-    return {t['id']:name for t in tracks if (name:=audio_track_name(t)) is not None and name!=t.get('properties',{}).get('track_name','')}
+    return {t['id']:name for t in tracks if (name:=track_name_update(t)) is not None and name!=t.get('properties',{}).get('track_name','')}
+
+def metadata_changes(data,tracks=None):
+    tracks=list(data.get('tracks',[]) if tracks is None else tracks)
+    return dict(names=audio_name_changes(data,tracks),languages={t['id']:code for t in tracks if (code:=inferred_language(t))},uids={t['id']:embedded_uid(t.get('properties',{}).get('uid',t['id'])) for t in tracks if t.get('type')=='subtitles' and t.get('properties',{}).get('track_name')=='MediAsist Türkçe'})
+
+def has_metadata_changes(data,tracks=None):return any(metadata_changes(data,tracks).values())

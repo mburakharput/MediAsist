@@ -1,0 +1,38 @@
+name: Prepare reviewed release draft
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Successful main push build run ID for this exact commit
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review-draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Require distribution-only authorization
+        shell: pwsh
+        env:
+          DISTRIBUTION_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          if (-not $env:DISTRIBUTION_TOKEN) { throw 'Configure PUBLIC_RELEASE_TOKEN scoped only to Contents read/write on the public distribution repository. Never put it in application files.' }
+      - name: Obtain exact successful build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+        run: python packaging/draft_release.py download
+      - name: Create unpublished review draft with only installer and verification files
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: python packaging/draft_release.py draft

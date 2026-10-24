@@ -58,10 +58,9 @@ def apply_preferences(window,values):
 
 def show_settings(owner):
     from ModernArayuz import label,button,card
-    dialog=W.QDialog(owner);dialog.setWindowTitle('MediAsist · Ayarlar');dialog.resize(760,690)
-    available=owner.screen().availableGeometry();dialog.resize(min(760,available.width()-40),min(740,available.height()-70))
+    dialog=W.QWidget();dialog.setObjectName('workspace')
     outer=W.QVBoxLayout(dialog);outer.setContentsMargins(22,22,22,22);outer.addWidget(label('Ayarlar','title'))
-    scroll=W.QScrollArea();scroll.setWidgetResizable(True);body=W.QWidget();layout=W.QVBoxLayout(body);layout.setContentsMargins(0,0,8,0);scroll.setWidget(body);outer.addWidget(scroll,1)
+    scroll=W.QScrollArea();scroll.setWidgetResizable(True);body=W.QWidget();body.setObjectName('workspace');layout=W.QVBoxLayout(body);layout.setContentsMargins(0,0,8,0);scroll.setWidget(body);outer.addWidget(scroll,1)
     values=owner.preferences;controls={}
     f,fl=card();fl.addWidget(label('Görünüm ve açılış','section'));form=W.QFormLayout();form.setRowWrapPolicy(W.QFormLayout.RowWrapPolicy.WrapLongRows)
     for key,title,choices in [('theme','Arayüz teması',['Açık','Koyu']),('window','Açılış pencere boyutu',['Kompakt','Geniş','Son boyutu hatırla']),('start_page','Açılış menüsü',PAGES)]:
@@ -91,17 +90,18 @@ def show_settings(owner):
     token=W.QLineEdit(load_token(KEYFILE));initial_token=token.text();token.setEchoMode(W.QLineEdit.EchoMode.Password);token.setPlaceholderText('API anahtarı veya okuma erişim belirteci');fl.addWidget(token)
     fl.addWidget(label('Değiştirilen anahtar bu Windows hesabı için şifrelenerek saklanır. Anahtar alanını boşaltıp kaydederek saklanan anahtarı silebilirsiniz.','muted',True));layout.addWidget(f)
     f,fl=card();fl.addWidget(label('Uygulama ve araçlar','section'));fl.addWidget(button('Bileşenleri kontrol et',owner.show_installation_status));fl.addWidget(label('Yerel ayarlar: '+str(SETTINGS_FILE.parent),'muted',True));layout.addWidget(f);layout.addStretch()
-    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Vazgeç',dialog.reject));bar.addWidget(button('Kaydet ve uygula',dialog.accept,'primary'));outer.addLayout(bar)
-    if dialog.exec()!=W.QDialog.DialogCode.Accepted:return
-    updated=dict(values)
-    for key,control in controls.items():updated[key]=control.isChecked() if isinstance(control,W.QCheckBox) else control.currentText()
-    updated['archive_root']=archive_root.text().strip()
-    try:
-        if omdb_key.text()!=initial_omdb_key:
-            if omdb_key.text().strip():save_token(OMDB_KEY_FILE,omdb_key.text().strip())
-            elif OMDB_KEY_FILE.exists():OMDB_KEY_FILE.unlink()
-        if token.text()!=initial_token:
-            if token.text().strip():save_token(KEYFILE,token.text().strip())
-            elif KEYFILE.exists():KEYFILE.unlink()
-        save(updated);apply_preferences(owner,updated);owner.statusBar().showMessage('Ayarlar kaydedildi. Tema uygulandı; açılış tercihleri sonraki açılışta kullanılır.',10000)
-    except Exception as exc:W.QMessageBox.warning(owner,'Ayarlar kaydedilemedi',str(exc))
+    def commit_settings():
+        updated=dict(values)
+        for key,control in controls.items():updated[key]=control.isChecked() if isinstance(control,W.QCheckBox) else control.currentText()
+        updated['archive_root']=archive_root.text().strip()
+        try:
+            if omdb_key.text()!=initial_omdb_key:
+                if omdb_key.text().strip():save_token(OMDB_KEY_FILE,omdb_key.text().strip())
+                elif OMDB_KEY_FILE.exists():OMDB_KEY_FILE.unlink()
+            if token.text()!=initial_token:
+                if token.text().strip():save_token(KEYFILE,token.text().strip())
+                elif KEYFILE.exists():KEYFILE.unlink()
+            save(updated);apply_preferences(owner,updated);owner.return_to_workspace();owner.statusBar().showMessage('Ayarlar kaydedildi. Tema uygulandı; açılış tercihleri sonraki açılışta kullanılır.',10000)
+        except Exception as exc:W.QMessageBox.warning(owner,'Ayarlar kaydedilemedi',str(exc))
+    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Vazgeç',owner.return_to_workspace));bar.addWidget(button('Kaydet ve uygula',commit_settings,'primary'));outer.addLayout(bar)
+    owner.show_auxiliary('Ayarlar',dialog)

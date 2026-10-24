@@ -60,7 +60,7 @@ def installation_checks():
     return rows
 
 def show_installation_status(owner):
-    dialog=W.QDialog(owner);dialog.setWindowTitle('Bileşenler ve sağlık kontrolü');dialog.resize(1050,620)
+    dialog=W.QWidget();dialog.setObjectName('workspace')
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
     layout.addWidget(label('Medya araçları ve temel Türkçe denetim MediaSist ile birlikte gelir. Word ek denetim için isteğe bağlıdır.','muted',True))
@@ -74,22 +74,24 @@ def show_installation_status(owner):
     refresh()
     bar=W.QHBoxLayout();bar.addWidget(button('Yeniden kontrol et',refresh))
     def word_test():
-        dialog.accept();owner.open_review();owner.review.diagnose()
-    bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();bar.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(bar)
-    dialog.exec()
+        owner.open_review();owner.review.diagnose()
+    bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();bar.addWidget(button('Çalışma alanına dön',owner.return_to_workspace,'primary'));layout.addLayout(bar)
+    owner.show_auxiliary('Bileşenler',dialog)
 
 class ArchivePage(W.QWidget):
     """Folder-only workflow. Original media and companion filenames survive."""
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.rows=[];self.updating=False;self.extras={};self.destination_root=None
-        self._auto_analysis_root=''
+        self._auto_analysis_root='';self.last_analysis=None
         layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(20)
         head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.choose_analysis_root,'primary')
+        self.missing_button=button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links(),tooltip='Önce Arşivi kontrol et ile yayımlanmış eksikleri belirleyin. Ardından bu düğmeyle kaynak aramasını açın.');self.missing_button.setEnabled(False);head.addWidget(self.missing_button)
         self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
         head.addWidget(self.archive_check_button)
         self.subtitle_check_button=button('Altyazıları kontrol et',self.audit)
         self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
+        integrity_bar=W.QHBoxLayout();self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button);integrity_bar.addStretch();layout.addLayout(integrity_bar)
         body=W.QHBoxLayout();body.setSpacing(20);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(18);body.addLayout(left,1)
         f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('+ Dosya / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
         file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addWidget(button('Klasörden video ekle',self.add_folder));file_toolbar.addStretch();fl.addLayout(file_toolbar)
@@ -100,7 +102,10 @@ class ArchivePage(W.QWidget):
         fl.addWidget(label('Hedefi klasör ağacından kontrol edin.','muted',True))
         profile_body,rl=card();right=W.QScrollArea();right.setWidgetResizable(True);right.setWidget(profile_body);right.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Ignored);right.setMinimumHeight(220);right.setFixedWidth(320);self.profile_width=320;self.profile_panel=right;self.content_split=body;body.addWidget(right);rl.setSpacing(10);rl.addWidget(label('Klasörleme profili','section'))
         from Profiller import FOLDERS
-        self.folder=combo(FOLDERS,self.refresh);self.folder.setCurrentText('Özel Arşiv Formatım');rl.addWidget(self.folder)
+        self.folder=combo(FOLDERS);self.folder.setCurrentText('Özel Arşiv Formatım');self.folder.currentTextChanged.connect(self.folder_changed);rl.addWidget(self.folder)
+        rl.addWidget(label('Klasör katmanları','muted'))
+        self.series_folder=W.QCheckBox('Dizi klasörü');self.series_folder.toggled.connect(self.refresh);rl.addWidget(self.series_folder)
+        self.season_folder=W.QCheckBox('Sezon klasörü');self.season_folder.toggled.connect(self.refresh);rl.addWidget(self.season_folder)
         self.folder_help=label('','muted',True);rl.addWidget(self.folder_help)
         rl.addWidget(label('Hedef klasör','section'));self.destination_text=W.QLineEdit();self.destination_text.setReadOnly(True);self.destination_text.setPlaceholderText('Eklenen klasörün yanı (otomatik)');self.destination_text.setToolTip('Klasör eklerseniz yeni düzen yanında kurulur. Tek tek dosya eklerseniz dosyanın bulunduğu klasör kök alınır.');rl.addWidget(self.destination_text)
         targetbar=W.QHBoxLayout();targetbar.addWidget(button('Hedef seç',self.choose_destination));targetbar.addWidget(button('Otomatik',self.clear_destination));rl.addLayout(targetbar)
@@ -118,7 +123,7 @@ class ArchivePage(W.QWidget):
         rl.addWidget(button('Poster / klasör simgesi',lambda:open_posters(self)))
         self.subtitles=W.QCheckBox('Eş altyazıları da taşı');rl.addWidget(self.subtitles);rl.addStretch()
         rl.addWidget(label('ZIP / RAR ve otomatik içe aktarmada bölüm adları eklenir. Hedefi klasör ağacından kontrol edin.','muted',True))
-        self.notice=label('Yayın yılları tahmin edilmez. Dosyaya çift tıklayarak dizi/sezon bilgilerini doğrulayın.','muted',True);layout.addWidget(self.notice);self.refresh()
+        self.notice=label('Yayın yılları tahmin edilmez. Dosyaya çift tıklayarak dizi/sezon bilgilerini doğrulayın.','muted',True);layout.addWidget(self.notice);self.folder_changed()
 
     def add_imported(self,paths,details,origins,inputs):
         from IceriAktarma import name_data
@@ -137,7 +142,27 @@ class ArchivePage(W.QWidget):
         self.subtitles.setChecked(True);self.refresh()
 
     def current(self):
-        return dict(self.extras,fields=['title'],separator=' ',folder=self.folder.currentText())
+        return dict(self.extras,fields=['title'],separator=' ',folder=self.folder.currentText(),include_series_folder=self.series_folder.isChecked(),include_season_folder=self.season_folder.isChecked())
+    def folder_layer_defaults(self,folder):
+        from Profiller import SINGLE_FOLDER
+        if folder=='Klasörleme yok':return False,False
+        if folder=='Yalnız dizi':return True,False
+        if folder=='Yalnız sezon':return False,True
+        if folder=='Dizi ve sezon':return True,True
+        if folder==SINGLE_FOLDER:return True,False
+        return True,True
+    def set_folder_layers(self,series,season):
+        from Profiller import SINGLE_FOLDER
+        folder=self.folder.currentText()
+        if folder=='Klasörleme yok':series=season=False
+        if folder==SINGLE_FOLDER:season=False
+        for control,value in ((self.series_folder,series),(self.season_folder,season)):
+            control.blockSignals(True);control.setChecked(bool(value));control.blockSignals(False)
+        self.series_folder.setEnabled(folder!='Klasörleme yok')
+        self.season_folder.setEnabled(folder not in ('Klasörleme yok',SINGLE_FOLDER))
+    def folder_changed(self,*args):
+        self.set_folder_layers(*self.folder_layer_defaults(self.folder.currentText()))
+        self.refresh()
     def choose_destination(self):
         initial=str(self.destination_root or (self.rows[0]['base'] if self.rows else Path.home()))
         folder=W.QFileDialog.getExistingDirectory(self,'Yeni klasörlerin oluşturulacağı arşiv konumu',initial)
@@ -183,7 +208,8 @@ class ArchivePage(W.QWidget):
         self.owner.statusBar().showMessage('Arşiv analiz ediliyor; bu aşamada hiçbir dosya değiştirilmiyor.',7000)
         return self.owner.run_task(lambda cancel,progress:analyze_archive(folder,cache_path=CACHE_FILE,omdb_key=key,cancel=cancel,progress=progress,refresh=refresh),lambda result:self.show_analysis(folder,result))
     def show_analysis(self,folder,result):
-        dialog=W.QDialog(self);dialog.setWindowTitle('Arşiv analizi');dialog.resize(1250,680)
+        self.last_analysis=(folder,result);self.missing_button.setEnabled(any(row.get('missing') and row.get('match_status')=='Eşleşti' for row in result['rows']))
+        dialog=W.QWidget()
         layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(12)
         layout.addWidget(label('Arşiv analizi','section'))
         series=sum(row['kind']=='Dizi' for row in result['rows']);movies=len(result['rows'])-series
@@ -213,7 +239,19 @@ class ArchivePage(W.QWidget):
         if any(row['candidates'] for row in rows):note+=' Belirsiz dizi eşleşmesini çözmek için ilgili satıra çift tıklayın.'
         if result['warnings']:note+=f" {len(result['warnings'])} çevrimiçi uyarı; mevcut önbellek korunmuştur."
         layout.addWidget(label(note,'muted',True))
-        actions=W.QHBoxLayout();actions.addWidget(button('Önbelleği yenile',lambda:(dialog.accept(),self.start_analysis(folder,True))));actions.addStretch();actions.addWidget(button('Kapat',dialog.accept,'primary'));layout.addLayout(actions);dialog.exec()
+        actions=W.QHBoxLayout();actions.addWidget(button('Önbelleği yenile',lambda:self.start_analysis(folder,True)));actions.addWidget(button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links([rows[i.row()] for i in view.selectionModel().selectedRows()] or rows)));actions.addStretch();actions.addWidget(button('Çalışma alanına dön',self.owner.return_to_workspace));layout.addLayout(actions);self.owner.show_auxiliary('Arşiv analizi',dialog)
+    def open_integrity(self):
+        from DosyaButunluguEkrani import IntegrityPage
+        self.owner.show_auxiliary('Dosya bütünlüğü / kopyalar',IntegrityPage(self.owner))
+
+    def open_missing_links(self,rows=None):
+        if self.last_analysis is None:
+            self.owner.statusBar().showMessage('Önce Arşivi kontrol et ile eksik bölümleri belirleyin.',7000);return
+        folder,result=self.last_analysis
+        from EksikBolumEkrani import MissingSourcePage
+        page=MissingSourcePage(self.owner,result['rows'] if rows is None else rows,lambda:self.show_analysis(folder,result))
+        self.owner.show_auxiliary('Eksik bölüm arama',page)
+
     def resolve_analysis_match(self,dialog,folder,row):
         candidates=row.get('candidates') or []
         if not candidates:return
@@ -227,7 +265,7 @@ class ArchivePage(W.QWidget):
         selected=candidates[options.index(choice)]
         from ArsivAnalizi import CACHE_FILE,select_show
         select_show(CACHE_FILE,row['key'],selected['id'])
-        dialog.accept();self.start_analysis(folder)
+        self.start_analysis(folder)
     def show_audit(self,folder,result):
         dialog=W.QDialog(self);dialog.setWindowTitle('Arşiv denetimi');dialog.resize(1050,620)
         layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(14)
@@ -290,7 +328,7 @@ class ArchivePage(W.QWidget):
                     if single:data['season']=data.get('season') or '1'
                     root=self.destination_root or row['base']
                     if row.get('auto_import'):
-                        profile=dict(self.owner.naming.current(),folder=row.get('auto_folder',self.folder.currentText()))
+                        profile=dict(self.owner.naming.current(),folder=row.get('auto_folder',self.folder.currentText()),include_series_folder=self.series_folder.isChecked(),include_season_folder=self.season_folder.isChecked())
                         if 'episode' not in profile['fields'] and not all(k in profile['fields'] for k in ('season_code','episode_code')):profile['fields']=['title','episode','episode_title']+[k for k in profile['fields'] if k not in ('title','episode_title','season_code','episode_code')]
                         if 'episode_title' not in profile['fields']:profile['fields'].insert(profile['fields'].index('episode')+1 if 'episode' in profile['fields'] else 0,'episode_title')
                         row['target']=target_for(root/row['path'].name,data,profile,'Dizi')
@@ -356,7 +394,7 @@ class ArchivePage(W.QWidget):
     def load_profile(self):
         p=self.owner.naming.profiles.get(self.profiles.currentText())
         if not p:return
-        self.extras={k:v for k,v in p.items() if k in ['root_template','season_template','special_template','series_matches']};self.folder.setCurrentText(p['folder']);self.subtitles.setChecked(p.get('include_subtitles',False));self.refresh()
+        self.extras={k:v for k,v in p.items() if k in ['root_template','season_template','special_template','series_matches']};self.folder.setCurrentText(p['folder']);defaults=self.folder_layer_defaults(p['folder']);self.set_folder_layers(p.get('include_series_folder',defaults[0]),p.get('include_season_folder',defaults[1]));self.subtitles.setChecked(p.get('include_subtitles',False));self.refresh()
     def templates(self):
         dialog=W.QDialog(self);dialog.setWindowTitle('Klasör şablonları');layout=W.QFormLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16);controls={}
         for key,title,default in [('root_template','Ana klasör','{title} ({series_years})'),('season_template','Sezon klasörü','{title} {season} ({season_years})'),('special_template','S00 (isteğe bağlı)','')]:
@@ -370,7 +408,7 @@ class ArchivePage(W.QWidget):
         if not name:return
         if name in self.owner.naming.profiles and not self.owner.confirm('Ortak profil güncellensin mi?',name+' profilinin klasör ayarları değişecek; isimlendirme alanları korunacak.'):return
         try:
-            profiles=dict(self.owner.naming.profiles);p=dict(profiles.get(name,DEFAULTS['Dizi']));p.update(self.extras,folder=self.folder.currentText(),include_subtitles=self.subtitles.isChecked());profiles[name]=p;save_profiles(PROFILE_FILE,profiles);self.owner.naming.profiles=profiles
+            profiles=dict(self.owner.naming.profiles);p=dict(profiles.get(name,DEFAULTS['Dizi']));p.update(self.extras,folder=self.folder.currentText(),include_series_folder=self.series_folder.isChecked(),include_season_folder=self.season_folder.isChecked(),include_subtitles=self.subtitles.isChecked());profiles[name]=p;save_profiles(PROFILE_FILE,profiles);self.owner.naming.profiles=profiles
             for control in [self.profiles,self.owner.naming.profile]:
                 if control.findText(name)<0:control.addItem(name)
             self.owner.statusBar().showMessage('Klasör profili kaydedildi: '+name,6000)
@@ -746,11 +784,15 @@ def wire_naming(page):
     commands=[('Analiz et',lambda:analyze_names(page),'primary'),('TMDB / IMDb ile bul',lambda:search_name(page),None),('İç başlığı eşitle',lambda:sync_titles(page),None),('Dizi eşleştir',lambda:match_series(page),None),('Analiz ayarları',lambda:analysis_settings(page),None),('Eksik yayıncı / kaynak',lambda:missing_source(page),None),('Profil biçimine dön',lambda:profile_format(page),None)]
     page.command_buttons={};page.command_grid=bar;page.toolbar_controls=[]
     for i,(text,fn,role) in enumerate(commands):
-        control=button(text,fn,role);bar.addWidget(control,i//4,i%4);page.command_buttons[text]=control;page.toolbar_controls.append(control)
+        control=button(text,fn,role);
+        if text=='Analiz et':
+            control.setText('Bölüm ve teknik bilgileri bul');control.setAccessibleName(control.text());control.setToolTip('İşaretli videoların çözünürlük, ses ve kodlama bilgilerini okur; dizilerde bölüm adını çevrimiçi arar. Yeni adları önizlemeye hazırlar. Dosya adı ancak Onayla ve uygula ile değiştirilir.')
+        bar.addWidget(control,i//4,i%4);page.command_buttons[text]=control;page.toolbar_controls.append(control)
     toggle=button('Tümünü seç / kaldır',lambda:toggle_all(page))
     controls=list(page.file_actions.controls);controls.insert(2,toggle);page.file_actions.set_controls(controls)
     page.command_buttons['Tümünü seç / kaldır']=toggle
     page.file_tools_layout.insertLayout(2,bar)
+    page.file_tools_layout.insertWidget(3,label('Bölüm ve teknik bilgileri bul: işaretli videoları inceler, dizilerde bölüm adını internetten arar ve yeni ad önizlemesini doldurur. Değişiklikleri Onayla ve uygula ile kaydedersiniz.','muted',True))
 
 def profile_format(page):
     for row in page.rows:
@@ -771,13 +813,13 @@ def toggle_all(page):
 
 def analysis_settings(page):
     dialog=W.QDialog(page);dialog.setWindowTitle('Analiz ayarları');layout=W.QVBoxLayout(dialog);layout.setContentsMargins(26,26,26,26);layout.setSpacing(16)
-    layout.addWidget(label('Ad ve medya analizi','section'));layout.addWidget(label('Analiz et doğrudan başlar. Bu isteğe bağlı tercihler, profili kaydettiğinizde profilinizle birlikte saklanır.','muted',True))
+    layout.addWidget(label('Ad ve medya analizi','section'));layout.addWidget(label('Bölüm ve teknik bilgileri bul işlemi doğrudan başlar. Bu isteğe bağlı tercihler, profili kaydettiğinizde profilinizle birlikte saklanır.','muted',True))
     exact=W.QCheckBox('Profil yerine klasik noktalı ad biçimini kullan');exact.setChecked(page.extras.get('analysis_exact',False));layout.addWidget(exact)
     from VideoBilgisi import SOURCES
     layout.addWidget(label('Dosyada kaynak türü yoksa kullanılacak değer','muted'));rip=combo(['Bilinmiyor / Ekleme',*SOURCES]);rip.setCurrentText(page.extras.get('analysis_source','Bilinmiyor / Ekleme'));layout.addWidget(rip);layout.addWidget(button('Ayarları uygula',dialog.accept,'primary'))
     if dialog.exec()!=W.QDialog.DialogCode.Accepted:return
     page.extras.update(analysis_exact=exact.isChecked(),analysis_source=rip.currentText())
-    page.owner.statusBar().showMessage('Analiz ayarları güncellendi. Analiz et ile başlayabilirsiniz.',7000)
+    page.owner.statusBar().showMessage('Analiz ayarları güncellendi. Bölüm ve teknik bilgileri bul ile başlayabilirsiniz.',7000)
 
 def find_archive_years(page):
     selected=[(row,copy.deepcopy(row['data'])) for row in page.rows if row['checked']]
@@ -843,7 +885,7 @@ def series_key(data):
 def choose_series_match(page,candidates):
     dialog=W.QDialog(page);dialog.setWindowTitle('Doğru diziyi seçin');dialog.resize(800,480)
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
-    layout.addWidget(label('Aynı ad ve yılda birden fazla dizi olabilir. Kanal ve başlangıç tarihini kontrol edin.','muted',True))
+    layout.addWidget(label('Arama sonuçlarını kontrol edin. Kısaltmalar birden fazla diziye ait olabilir; kanal ve başlangıç tarihine göre doğru kaydı seçin.','muted',True))
     view=table(['Dizi','İlk yayın','Kanal / platform','Ülke','Durum']);view.setSelectionMode(W.QAbstractItemView.SelectionMode.SingleSelection)
     view.setRowCount(len(candidates))
     for i,item in enumerate(candidates):
@@ -865,7 +907,7 @@ def match_series(page):
     title=row['data'].get('title','');key=series_key(row['data'])
     def work(cancel,progress):
         from KolayAdlandirici import search_series
-        progress('Dizi kayıtları aranıyor: '+title);return search_series(title)
+        progress('Dizi kayıtları aranıyor: '+title);return search_series(title,allow_suggestions=True)
     def done(candidates):
         if not candidates:W.QMessageBox.information(page,'Dizi eşleştirme','Dizi bulunamadı. Bilgileri düzenle bölümünden dizi adını kontrol edin.');return
         chosen=choose_series_match(page,candidates)

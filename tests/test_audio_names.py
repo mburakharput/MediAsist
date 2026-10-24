@@ -8,16 +8,17 @@ import MKVIslem as E
 class AudioNameTests(unittest.TestCase):
     def test_languages_aliases_and_region(self):
         for code,name in [('eng','İngilizce'),('en-US','İngilizce'),('tur','Türkçe'),('jpn','Japonca'),('ger','Almanca'),('fra','Fransızca')]:
-            self.assertEqual(audio_track_name(dict(id=1,type='audio',properties=dict(language_ietf=code))),name)
+            self.assertIsNone(audio_track_name(dict(id=1,type='audio',properties=dict(language_ietf=code))))
+            self.assertEqual(audio_track_name(dict(id=1,type='audio',properties=dict(language_ietf=code,track_name=name))), '')
     def test_unknown_and_subtitles_untouched(self):
         for code in ['und','mul','zxx','','not-a-language']:
             self.assertIsNone(audio_track_name(dict(id=1,type='audio',properties=dict(language=code,track_name='Original'))))
         self.assertIsNone(audio_track_name(dict(id=2,type='subtitles',properties=dict(language='eng',track_name='English'))))
     def test_commentary_and_selected_tracks(self):
         audio=dict(id=1,type='audio',codec='AAC',properties=dict(language='eng',track_name='Director commentary'))
-        self.assertEqual(audio_track_name(audio),'İngilizce · Yorum')
+        self.assertIsNone(audio_track_name(audio))
         self.assertEqual(audio_name_changes(dict(tracks=[audio]),[]),{})
-        self.assertEqual(audio_name_changes(dict(tracks=[audio])),{1:'İngilizce · Yorum'})
+        self.assertEqual(audio_name_changes(dict(tracks=[audio])),{})
     def test_turkish_commentary_label_is_not_used_for_sync(self):
         import json
         import OtomatikSenkron as S

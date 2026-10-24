@@ -43,13 +43,13 @@ def inspect(mkvmerge, path):
     return json.loads(result.stdout)
 
 def language(track):
-    props = track.get("properties", {})
-    raw = (
-        props.get("language_ietf")
-        or props.get("language")
-        or "und"
-    ).lower()
-    return raw.split("-")[0]
+    from SesIzAdlari import stored_code
+    return stored_code(track)
+
+
+def planning_language(track):
+    from SesIzAdlari import inferred_language,stored_code
+    return inferred_language(track) or stored_code(track)
 
 def is_sdh(track):
     props = track.get("properties", {})
@@ -76,7 +76,7 @@ def plan(data):
     unclear = []
 
     for track in subtitles:
-        lang = language(track)
+        lang = planning_language(track)
         name = track.get("properties", {}).get("track_name", "")
 
         if lang in UNKNOWN:
@@ -88,7 +88,7 @@ def plan(data):
 
     # Yalnızca ilk normal Türkçe altyazı varsayılan.
     turkish = [
-        t for t in kept if language(t) in {"tr", "tur"}
+        t for t in kept if planning_language(t) in {"tr", "tur"}
     ]
     default_id = turkish[0]["id"] if turkish else None
 
@@ -131,6 +131,13 @@ def verify(mkvmerge, source_data, output, kept, default_id, audio_kept=None, aud
 
     if expected_languages != actual_languages:
         raise RuntimeError("Altyazı dilleri doğrulanamadı.")
+
+    if sorted((language(t),t.get('codec',''),t.get('properties',{}).get('track_name','')) for t in kept)!=sorted((language(t),t.get('codec',''),t.get('properties',{}).get('track_name','')) for t in actual_subs):
+        raise RuntimeError('Altyazı etiketleri veya parça adları doğrulanamadı.')
+
+    from SesIzAdlari import is_embedded
+    if sorted(t.get('properties',{}).get('uid',0) for t in kept if is_embedded(t))!=sorted(t.get('properties',{}).get('uid',0) for t in actual_subs if is_embedded(t)):
+        raise RuntimeError('Gömülü altyazı kimliği doğrulanamadı.')
 
     if len(actual_subs) != len(kept):
         raise RuntimeError("Altyazı sayısı uyuşmuyor.")
@@ -290,7 +297,8 @@ def process(
         external_info=inspect(mkvmerge,external)
         external_tracks=[t for t in external_info.get('tracks',[]) if t.get('type')=='subtitles']
         if len(external_tracks)!=1:raise ValueError('Harici altyazıda tek bir metin parçası bulunmalı.')
-        external_track=dict(external_tracks[0],id=-1,properties=dict(external_tracks[0].get('properties',{}),language='tur',language_ietf='tr',default_track=True))
+        from SesIzAdlari import embedded_uid
+        external_track=dict(external_tracks[0],id=-1,properties=dict(external_tracks[0].get('properties',{}),language='tur',language_ietf='tr',default_track=True,track_name='',uid=embedded_uid(embed_subtitle['hash'])))
         verify_kept.append(external_track);verify_default=-1
         # The external Turkish subtitle takes the sole default flag.
         default_id=None
@@ -308,11 +316,24 @@ def process(
             for t in audio_kept:args+=['--default-track-flag',f"{t['id']}:{'yes' if t['id']==default_audio else 'no'}"]
         else:args+=['--no-audio']
 
-    audio_names={}
-    if normalize_audio_names:
-        from SesIzAdlari import audio_name_changes
-        audio_names=audio_name_changes(data,audio_kept)
-        for track_id,name in audio_names.items():args+=['--track-name',f'{track_id}:{name}']
+    import copy
+    from SesIzAdlari import metadata_changes,embedded_uid,GROUPS
+    selected_audio=audio_kept if audio_kept is not None else [t for t in data.get('tracks',[]) if t.get('type')=='audio']
+    changes=metadata_changes(data,list(selected_audio)+list(kept)) if normalize_audio_names else dict(names={},languages={},uids={})
+    for option,field in [('--track-name','names'),('--language','languages')]:
+        for track_id,value in changes[field].items():args += [option,f'{track_id}:{value}']
+    def expected_track(track):
+        t=copy.deepcopy(track);p=t.setdefault('properties',{});i=t.get('id')
+        if i in changes['names']:p['track_name']=changes['names'][i]
+        if i in changes['languages']:
+            code=changes['languages'][i];ietf=next((codes.split()[0] for codes in GROUPS if code in codes.split()),code)
+            p.update(language=code,language_ietf=ietf)
+        if i in changes['uids']:p['uid']=changes['uids'][i]
+        return t
+    verification_data=dict(data,tracks=[expected_track(t) for t in data.get('tracks',[])])
+    verify_kept=[expected_track(t) for t in verify_kept]
+    verify_audio_kept=[expected_track(t) for t in selected_audio] if normalize_audio_names or audio_kept is not None else None
+    audio_names={i:n for i,n in changes['names'].items() if i in {t['id'] for t in selected_audio}}
 
     if kept:
         ids = ",".join(
@@ -347,7 +368,7 @@ def process(
             from SrtBicimi import decode
             from GuvenliDosya import exclusive_write
             text,_=decode(external_raw);exclusive_write(embed_temporary,text.encode('utf-8-sig'));embedded_temp_created=True
-            args+=['--sub-charset','0:UTF-8','--language','0:tur','--track-name','0:MediAsist Türkçe','--default-track-flag','0:yes',str(embed_temporary)]
+            args+=['--sub-charset','0:UTF-8','--language','0:tur','--track-name','0:','--default-track-flag','0:yes',str(embed_temporary)]
         result = run(args)
         if external is not None:
             if (external.stat().st_size,external.stat().st_mtime_ns)!=external_identity or external.read_bytes()!=external_raw:
@@ -359,13 +380,27 @@ def process(
                 "Otomatik değiştirme iptal edildi."
             )
 
+        # Private duplicate marker: track UID, never a visible language/name field.
+        if changes['uids'] or external is not None:
+            from BilesenYollari import find_tool
+            editor=find_tool('mkvpropedit')
+            if not editor:raise FileNotFoundError('Paket içindeki MKV etiket aracı bulunamadı.')
+            edits=[editor,str(temporary)]
+            for track_id,uid in changes['uids'].items():
+                old_uid=next(t.get('properties',{}).get('uid') for t in data['tracks'] if t['id']==track_id)
+                if not isinstance(old_uid,int) or old_uid<=0:raise ValueError('Altyazı kimliği doğrulanamadı.')
+                edits += ['--edit',f'track:@{old_uid}','--set',f'track-uid={uid}']
+            if external is not None:edits += ['--edit',f'track:s{len(kept)+1}','--set',f"track-uid={embedded_uid(embed_subtitle['hash'])}"]
+            edited=run(edits)
+            if edited.returncode!=0:raise RuntimeError('Geçici MKV altyazı kimliği yazılamadı: '+edited.stdout)
+
         # Oluşturulan dosyanın parça yapısını doğrula.
         if audio_names:
-            verify(mkvmerge,data,temporary,verify_kept,verify_default,audio_kept=audio_kept,audio_names=audio_names)
-        elif audio_kept is None:
-            verify(mkvmerge,data,temporary,verify_kept,verify_default)
+            verify(mkvmerge,verification_data,temporary,verify_kept,verify_default,audio_kept=verify_audio_kept,audio_names=audio_names)
+        elif verify_audio_kept is None:
+            verify(mkvmerge,verification_data,temporary,verify_kept,verify_default)
         else:
-            verify(mkvmerge,data,temporary,verify_kept,verify_default,audio_kept=audio_kept)
+            verify(mkvmerge,verification_data,temporary,verify_kept,verify_default,audio_kept=verify_audio_kept)
 
         with open(temporary, "rb+") as handle:
             os.fsync(handle.fileno())
@@ -390,11 +425,11 @@ def process(
 
         # Yerine koyduktan sonra da kontrol et.
         if audio_names:
-            verify(mkvmerge,data,target,verify_kept,verify_default,audio_kept=audio_kept,audio_names=audio_names)
-        elif audio_kept is None:
-            verify(mkvmerge,data,target,verify_kept,verify_default)
+            verify(mkvmerge,verification_data,target,verify_kept,verify_default,audio_kept=verify_audio_kept,audio_names=audio_names)
+        elif verify_audio_kept is None:
+            verify(mkvmerge,verification_data,target,verify_kept,verify_default)
         else:
-            verify(mkvmerge,data,target,verify_kept,verify_default,audio_kept=audio_kept)
+            verify(mkvmerge,verification_data,target,verify_kept,verify_default,audio_kept=verify_audio_kept)
 
         _write_log(
             folder, "TAMAMLANDI", source.name,
