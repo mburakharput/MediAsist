@@ -72,9 +72,13 @@ if hasattr(ui,'install_tk'):
             self.fake.check.return_value=None;button=self.install();self.pump(lambda:self.fake.check.called and str(button['state'])=='normal');self.info.assert_not_called()
         def test_cancelled_close_never_starts_installation_even_on_later_close(self):
             close=Mock(return_value=False);self.install(close);self.pump(lambda:self.info.called);self.ask.return_value=True;self.menu().invoke(1);self.pump(lambda:close.called);self.root.destroy();self.fake.launch_prepared.assert_not_called()
+        def test_manual_check_only_informs_without_installing(self):
+            ui.install_qt(self.window,CONFIG,self.fake,auto_check=False)
+            self.menu().actions()[0].trigger();self.pump(lambda:self.info.called)
+            self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
             def close():self.root.destroy();return True
-            self.install(close);self.pump(lambda:self.info.called);self.ask.return_value=True;self.menu().invoke(1);self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper'])
+            self.install(close);self.pump(lambda:self.info.called);self.ask.return_value=True;self.menu().invoke(1);self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
 else:
     from PySide6 import QtWidgets as W
     class MenuNotification(unittest.TestCase):
@@ -110,6 +114,10 @@ else:
             self.window._task=object();self.install();self.pump(lambda:self.info.called)
             self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.app.processEvents()
             self.assertEqual(self.window.attempts,0);self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
+        def test_manual_check_only_informs_without_installing(self):
+            ui.install_qt(self.window,CONFIG,self.fake,auto_check=False)
+            self.menu().actions()[0].trigger();self.pump(lambda:self.info.called)
+            self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
-            self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper'])
+            self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
 

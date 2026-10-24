@@ -12,7 +12,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     startup=C.QTimer(window);startup.setSingleShot(True)
     def refresh():
         item=state['item'];button.setEnabled(not state['busy']);check_action.setEnabled(not state['busy']);install_action.setEnabled(bool(item) and not state['busy'])
-        label='Güncelleştir · '+item['version'] if item else 'Güncellemeleri kontrol et'
+        label=('İndiriliyor ve doğrulanıyor...' if state.get('kind')=='install' else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir · '+item['version'] if item else 'Güncellemeleri kontrol et'
         button.setText(label);install_action.setText('Güncelleştir · '+item['version'] if item else 'Güncelleştir');menu.setTitle('Güncellemeler · Yeni sürüm' if item else 'Güncellemeler')
     def start(fn,kind,background=False):
         if state['busy'] or not state['alive']:return
@@ -29,9 +29,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     def offer(item):
         if not item or state['busy']:return
         if active_work():defer();return
-        message=item['version']+' sürümüne güncelleştirilsin mi? Çalışmanı kaydet. Uygulama güvenli biçimde kapanacak ve güncelleme tamamlanınca yeniden açılacak.'
-        if W.QMessageBox.question(window,'Güncelleme mevcut',message)==W.QMessageBox.StandardButton.Yes:
-            start(lambda:updater.download_for_install(config,item),'install')
+        start(lambda:updater.download_for_install(config,item),'install')
     def poll():
         try:ok,value=events.get_nowait()
         except queue.Empty:return
@@ -49,10 +47,8 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
             return
         state['item']=value;refresh()
         if value:
-            if state['background']:
-                if value['version'] not in state['announced']:
-                    state['announced'].add(value['version']);W.QMessageBox.information(window,'Güncelleme mevcut',value['version']+' sürümü hazır. Ana menüde Güncellemeler → Güncelleştir seçeneğini kullanabilirsin.')
-            else:offer(value)
+            if not state['background'] or value['version'] not in state['announced']:
+                state['announced'].add(value['version']);W.QMessageBox.information(window,'Güncelleme mevcut',value['version']+' sürümü hazır. Ana menüde Güncellemeler → Güncelleştir seçeneğini kullanabilirsin.')
         elif not state['background']:W.QMessageBox.information(window,'Güncelleme','Daha yeni yayımlanmış sürüm bulunamadı.')
     def check(background=False):start(lambda:updater.check(config),'check',background)
     timer.timeout.connect(poll);button.clicked.connect(lambda:offer(state['item']) if state['item'] else check(False));check_action.triggered.connect(lambda:check(False));install_action.triggered.connect(lambda:offer(state['item']))
