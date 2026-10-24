@@ -21,7 +21,7 @@ HELP = {
     'TMDB / IMDb ile bul': 'Yapım adını çevrimiçi arayarak doğrulamanıza ve önizlemeye aktarmanıza yardımcı olur.',
     'İç başlığı eşitle': 'İşaretli MKV dosyalarının iç başlığını dosya adıyla eşitlemeden önce onay ister. Dosya adlarını değiştirmez.',
     'Dizi eşleştir': 'Dizi kimliğini ve bölüm bilgilerini çevrimiçi kaynakla eşleştirir; bulunan bilgileri kontrol edebilirsiniz.',
-    'Analiz ayarları': 'Dosya adları analiz edilirken kullanılacak varsayılanları düzenler.',
+    'Analiz ve yayıncı ayarları': 'Analiz varsayılanlarını düzenler; seçili dosyaların boş yayıncı ve kaynak alanlarını aynı pencereden doldurur.',
     'Eksik yayıncı / kaynak': 'Seçili dosyaların boş yayıncı veya kaynak alanlarını önizlemede doldurur.',
     'Profil biçimine dön': 'İşaretli dosyalardaki özel ad geçersiz kılmalarını kaldırıp seçili adlandırma düzenine döner.',
     'Bilgileri düzenle': 'Seçili dosyanın dizi, sezon, bölüm ve teknik bilgilerini düzenleyerek yeni adı önizleyin.',
