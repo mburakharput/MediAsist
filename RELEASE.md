@@ -6,7 +6,7 @@ Windows akışı önce testleri çalıştırır, PyInstaller ile uygulamayı ve 
 
 ## Etkinleştirme için kalan doğrulamalar
 
-1. Yardımcı araç gerektiren uygulamalarda `build-dependency.json` ile eşleşen ZIP'i erişilebilir bir GitHub release asset konumuna koyup `BUILD_BUNDLE_URL` repo değişkenini ayarlayın. Yerel hazırlıkta araç ZIP'leri ayrı üretilmiştir. Kaynak kod deposuna ikili araç kopyalamayın.
+1. Yardımcı araç ZIP’i özel kaynak reposunda yayımlanmamış bir derleme girdisi taslağında tutulur. Sabit asset adresi ve SHA-256 `build-dependency.json` içindedir. Actions bu girdiyi yalnız kendi kısa ömürlü, salt okunur iş tokenı ile alır; token uygulamaya konmaz. ZIP kullanıcı verisi içermez. `BUILD_BUNDLE_URL` yalnız incelenmiş alternatif girdiler için isteğe bağlıdır.
 2. Temiz Windows hesabında açılış, dosya yolları ve eski sürüm üzerine kurulum/kaldırma testi yapın; kişisel ayar ve katalogların korunduğunu doğrulayın. Gerçek kişisel arşivle test yapmayın.
 3. Kurulum dosyasını Windows tarafından güvenilen yayıncı sertifikasıyla imzalayın. İzin verilen sertifika parmak izlerini `update_config.py` ve `release-config.json` içinde aynı tutun. Boş liste veya geçersiz imza otomatik indirme/kurulumu engeller. İmzalama anahtarı kaynak kodda veya pakette tutulmaz.
 4. İmzalamadan sonra SHA-256 özetini yeniden hesaplayın. İlk kez güncelleyici içeren sürüm mevcut eski EXE'lere kendiliğinden eklenmez; bir defa kurulum gerekir.

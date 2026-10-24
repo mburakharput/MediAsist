@@ -1,5 +1,6 @@
 from pathlib import Path
 import json,os,hashlib,urllib.request,zipfile,subprocess,shutil
+from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 
 def run(*args): subprocess.run(args,cwd=ROOT,check=True)
@@ -13,10 +14,30 @@ def dependency():
     if local:
         shutil.copyfile(local,temp)
     else:
-        url=os.environ.get('BUILD_BUNDLE_URL','')
-        if not url.startswith('https://github.com/mburakharput/') or '/releases/download/' not in url:
-            raise SystemExit('Set BUILD_BUNDLE_URL to the reviewed dependency ZIP release asset. See RELEASE.md.')
-        urllib.request.urlretrieve(url,temp)
+        url=os.environ.get('BUILD_BUNDLE_URL') or config.get('url','')
+        from urllib.parse import urlsplit
+        parsed=urlsplit(url)
+        private_prefix='https://api.github.com/repos/mburakharput/MediAsist/releases/assets/'
+        private=url.startswith(private_prefix) and url[len(private_prefix):].isdigit()
+        public=url.startswith('https://github.com/mburakharput/') and '/releases/download/' in url
+        if not (private or public) or parsed.username or parsed.password or parsed.port not in (None,443):
+            raise SystemExit('Set BUILD_BUNDLE_URL to the reviewed dependency release asset. See RELEASE.md.')
+        headers={'Accept':'application/octet-stream','User-Agent':'Windows-candidate-build'}
+        if private:
+            token=os.environ.get('GITHUB_TOKEN','')
+            if not token:raise SystemExit('Private build asset needs the scoped GitHub Actions read token.')
+            headers['Authorization']='Bearer '+token
+        class ScopedRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,req,fp,code,msg,hdrs,newurl):
+                target=urlsplit(newurl)
+                if target.scheme!='https' or target.hostname not in {'api.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com'}:
+                    raise ValueError('Unexpected build asset redirect')
+                redirected=super().redirect_request(req,fp,code,msg,hdrs,newurl)
+                if target.hostname!='api.github.com':redirected.remove_header('Authorization')
+                return redirected
+        request=urllib.request.Request(url,headers=headers)
+        with urllib.request.build_opener(ScopedRedirect()).open(request,timeout=120) as response,temp.open('wb') as output:
+            shutil.copyfileobj(response,output,1024*1024)
     if hashlib.sha256(temp.read_bytes()).hexdigest()!=config['sha256']:raise SystemExit('Dependency bundle checksum mismatch')
     with zipfile.ZipFile(temp) as z:
         for e in z.infolist():
