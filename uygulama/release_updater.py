@@ -58,15 +58,24 @@ def _read_small(url,limit=16*1024):
     try: return data.decode('ascii')
     except UnicodeDecodeError: raise UpdateError('İmzalı sürüm kaydı geçersiz.') from None
 
+def _manifest_json(raw):
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result: raise ValueError('Duplicate signed field')
+            result[key]=value
+        return result
+    return json.loads(raw,object_pairs_hook=unique)
+
 def authenticate(config,item):
     """Only our own Ed25519 signature over name, version, size and SHA-256 makes a release installable."""
     try:
         key=bytes.fromhex(config['signing_public_key']);signature=bytes.fromhex(item['signature'].strip())
-        manifest=item['manifest'].encode('ascii');signed=json.loads(manifest)
+        manifest=item['manifest'].encode('ascii');signed=_manifest_json(manifest)
     except (KeyError,ValueError,AttributeError,TypeError): raise UpdateError('İmzalı sürüm kaydı okunamadı.') from None
     if not update_signature.verify(key,manifest,signature): raise UpdateError('Sürüm kaydının imzası doğrulanamadı.')
     expected=dict(schema=1,app=config['asset_prefix'],version=item['version'],tag=config['tag_prefix']+item['version'],name=item['name'],size=item['size'],sha256=item['sha256'])
-    if signed!=expected: raise UpdateError('İmzalı kayıt kurulum bilgileriyle eşleşmiyor.')
+    if signed!=expected or type(signed.get('schema')) is not int or type(signed.get('size')) is not int: raise UpdateError('İmzalı kayıt kurulum bilgileriyle eşleşmiyor.')
 
 def signed_item(config,item):
     item=dict(item,manifest=_read_small(item['manifest_url']),signature=_read_small(item['signature_url']))
@@ -135,8 +144,13 @@ def installation_command(path,config,item):
 try {{
   $old=Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue
   if ($old) {{ Wait-Process -InputObject $old -Timeout 300 -ErrorAction Stop }}
-  if ((Get-FileHash -LiteralPath {literal(path)} -Algorithm SHA256).Hash.ToLowerInvariant() -ne {literal(item['sha256'])}) {{ throw 'Kurulum dosyası değişmiş.' }}
-  $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -WindowStyle Hidden -PassThru -Wait
+  $stream=[IO.File]::Open({literal(path)},[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $sha=[Security.Cryptography.SHA256]::Create()
+  try {{
+    $actual=([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant()
+    if ($stream.Length -ne {item['size']} -or $actual -ne {literal(item['sha256'])}) {{ throw 'Kurulum dosyası değişmiş.' }}
+    $setup=Start-Process -FilePath {literal(path)} -ArgumentList {literal(arguments)} -WindowStyle Hidden -PassThru -Wait
+  }} finally {{ $sha.Dispose(); $stream.Dispose() }}
   if ($setup.ExitCode -eq 0) {{ Start-Process -FilePath {literal(executable)} -WorkingDirectory {literal(directory)} }}
   elseif ($setup.ExitCode -eq 3010) {{
     Add-Type -AssemblyName PresentationFramework

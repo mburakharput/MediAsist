@@ -1,25 +1,24 @@
-# MediAsist: GitHub merkezli sürüm hazırlığı
+# MediAsist: özel kaynak, açık kurulum dağıtımı
 
-Kaynak özel repoda kalır; kurulumlar `mburakharput/uygulama-guncellemeleri` içinde yayımlanır. Aday sürüm: 2026.10.24.7.
+Sürüm: 2026.10.24.8. Kaynak özel repoda tutulur; yalnız Setup, dosya özeti, imzalı sürüm kaydı ve kişisel bilgi içermeyen doğrulama raporları mburakharput/uygulama-guncellemeleri reposuna gönderilir.
 
-Windows akışı önce testleri çalıştırır, PyInstaller ile uygulamayı ve Inno Setup ile kullanıcı başına kurulumu oluşturur. Sonuç yalnız GitHub Actions artifact olarak saklanır. Bu akış release yayımlamaz; token veya yayınlama yetkisi istemez.
+## Güven ve imzalama
 
-## Etkinleştirme için kalan doğrulamalar
+Windows yayıncı sertifikası kullanılmaz. Kurulumun adı, uygulama, sürüm, etiketi, boyutu ve SHA-256 değeri Ed25519 imzalı kayda bağlanır. Doğrulama libsodium/PyNaCl ile yapılır; uygulama yalnız içine yerleştirilmiş açık anahtara güvenir. Anahtar ağdan alınmaz. İmza eksik/hatalıysa, başka uygulamaya aitse veya sürüm düşürüyorsa kurulum engellenir. İlk Windows kurulumunda bilinmeyen yayıncı uyarısı kalabilir.
 
-1. Yardımcı araçlar, bu özel repodaki mevcut yayımlanmış uygulama paketinden sabit asset kimliği, parça/ZIP SHA-256 ve tek tek araç dosyası özetleriyle doğrulanarak alınır. Yalnız `build-dependency.json` izin listesindeki araç dosyaları çıkarılır. Actions kendi kısa ömürlü, salt okunur iş tokenını kullanır; token uygulamaya konmaz. Bu nedenle manifestte belirtilen eski temel release, yeni bağımsız araç kaynağı hazırlanmadan silinmemelidir. Yeni oluşturulmuş Build tools taslakları kullanılmaz ve uygulama sürümü olarak yayımlanmaz.
-2. Temiz Windows hesabında açılış, dosya yolları ve eski sürüm üzerine kurulum/kaldırma testi yapın; kişisel ayar ve katalogların korunduğunu doğrulayın. Gerçek kişisel arşivle test yapmayın.
-3. Taslaktaki Setup EXE'yi indirip kendi bilgisayarınızda imzalayın: `python packaging/release_signing.py sign --key-file <özel anahtar> --installer MediAsist-<sürüm>-Setup-x64.exe --app MediAsist --tag-prefix MediAsist-v`. Komut `MediAsist-<sürüm>-manifest.json` ve `.json.sig` dosyalarını üretir; ikisini de aynı taslağa yükleyin. Özel anahtar (`keygen` ile repo dışında üretilir) kaynak kodda, GitHub'da, Actions'ta veya pakette tutulmaz; yedeğini güvenli yerde saklayın. Kaybolursa kurulu uygulamalar yeni sürümü kabul etmez ve yeni anahtarlı bir Setup'ın elle kurulması gerekir. Açık anahtar `release-config.json` ve `update_config.py` içinde aynı kalmalıdır; Windows'un ilk kurulumdaki "bilinmeyen yayıncı" uyarısı kalabilir.
-4. Uygulama, imzalı kaydı kendi içindeki açık anahtarla doğrular; imza, ad, sürüm, boyut veya SHA-256 uyuşmazsa indirme/kurulum başlamaz. İlk kez güncelleyici içeren sürüm mevcut eski EXE'lere kendiliğinden eklenmez; bir defa kurulum gerekir.
-5. Yalnız incelenmiş Setup EXE, SHA-256, imzalı kayıt (`manifest.json` ve `.sig`) ve kişisel bilgi içermeyen sürüm notlarını açık repoda `MediAsist-v2026.10.24.7` etiketiyle release taslağına ekleyin. Asset adı `MediAsist-2026.10.24.7-Setup-x64.exe` olmalıdır. Taslak/yayımlanmamış sürümler uygulamada görünmez. Manuel onaydan sonra yayımlayın.
+Özel anahtar Git, Actions veya uygulamaya konmaz. Çevrimdışı imzalama:
+python packaging/release_signing.py sign --key-file <güvenli-dosya> --installer MediAsist-2026.10.24.8-Setup-x64.exe --app MediAsist --tag-prefix MediAsist-v
 
-Güncelleyici uygulamaya özgü etiketleri süzer, sürüm düşürmez, HTTPS adresini ve dosya boyutunu doğrular, SHA-256 ile imzalı kaydı kontrol eder. Kullanıcının Güncelleştir onayından sonra doğrulanmış kurulum hazırlanır. Uygulama mevcut kaydetme/kapatma korumaları üzerinden kapanır; bağımsız kurulum yardımcısı eski işlemin gerçekten bitmesini bekler, SHA-256'yı imzalı değerle tekrar doğrular, kullanıcıya ait aynı kurulum dizinini sessizce günceller ve uygulamayı yeniden açar. Devam eden işlem veya iptal edilmiş kapatma durumunda kurulum başlamaz. Taşınabilir/kaynaktan çalışan kopyalar sessizce kurulu uygulamaya dönüştürülmez; ilk Setup kurulumu gerekir. Ayar/katalog/oturum dosyaları kurulum paketine alınmaz. Mevcut veri konumları korunmuştur.
+Komut açık anahtar, uygulama ve sürümü kaynak ayarlarıyla karşılaştırır; manifest.json ve manifest.json.sig üretir. Mevcut anahtar değiştirilmez. Anahtar yedeği ayrı güvenli yerde tutulmalıdır. Kaybolursa yeni anahtarlı Setup'ın elle kurulması gerekir.
 
-## Otomatik inceleme taslağı
+## Derleme ve inceleme
 
-`Prepare reviewed release draft` akışı yalnız main üzerinde elle başlatılır. Bu commit'in başarılı main-push derlemesinin run ID'sini ister; başka commit, PR derlemesi veya başarısız çıktı reddedilir. Artifact adı, uygulama, sürüm, commit ve SHA-256 yeniden doğrulanır. Mevcut release'in üzerine yazılmaz; yalnız Setup EXE, SHA-256 ve yapılandırılmış derleme kaydı açık dağıtım reposunda **yayımlanmamış taslağa** eklenir. Akış hiçbir zaman yayımlama işlemi yapmaz.
+Windows Actions testleri, frozen açılışını ve yalnız geçici GitHub-hosted Windows hesabında gerçek ilk kurulum/aynı paketle yerinde yeniden kurulum/veri koruma/kaldırma kontrolünü çalıştırır. Bu kontrol farklı eski sürümden gerçek kullanıcı verisi geçişinin yerine geçmez. Kullanıcının gerçek verileri testte kullanılmaz. Bağımlılık manifestindeki temel araç release'leri korunur.
 
-Bunun için özel kaynak reposunun Actions secrets alanına `PUBLIC_RELEASE_TOKEN` adıyla, yalnız `mburakharput/uygulama-guncellemeleri` reposunda Contents okuma/yazma yetkisi olan bir dağıtım yetkisi kullanıcı tarafından tanımlanmalıdır. Bu oturumda yeni erişim anahtarı oluşturulmadı. Anahtar uygulamaya, kaynak dosyalara veya sohbet mesajına konmaz. Kaynak deposunun varsayılan iş tokenı salt okunur kalır.
+Prepare reviewed release draft akışı, aynı commit'in başarılı main-push build run ID'sini doğrular. PUBLIC_RELEASE_TOKEN yalnız açık dağıtım reposu Contents okuma/yazma yetkisiyle kullanılmalıdır. Akış sadece yayımlanmamış taslak oluşturur. İmzalı kayıt ve imza dosyası çevrimdışı hazırlanıp aynı taslağa eklenir. Bütün dosyalar tekrar doğrulanmadan yayımlanmaz. Kişisel veri, anahtar ve yerel günlükler yüklenmez.
 
-## Ana menü ve yeni sürüm bildirimi
+## Kullanım
 
-Kurulu uygulama açılıştan kısa süre sonra ve açık kaldığı sürece altı saatte bir arka planda sürüm denetler. Aynı yeni sürüm oturum başına yalnız bir kez bildirilir; ana menüde Güncellemeler → Güncelleştir görünür. İnternet hatası veya yeni sürüm olmaması otomatik kontrolde ileti kutusu açmaz. Elle Güncellemeleri kontrol et seçeneği sonucu kullanıcıya gösterir. Kaynak/test çalıştırmalarında kendiliğinden ağ isteği başlatılmaz.
+İlk yeni Setup bir kez elle yüklenir. Ardından kurulu uygulama açılıştan sonra ve altı saatte bir denetler. Yeni sürümde bilgi verir; Güncellemeleri kontrol et yalnız sonuç gösterir. Güncelleştir paketi doğrular, mevcut kaydetme ve çalışan iş kontrolleri üzerinden kapanır, kurulum yardımcısı uygulamanın bitmesini bekler ve dosyayı değiştirmeye kapalı tutarak son boyut/özet denetimini yapar. Başarılı kurulumdan sonra uygulama yeniden açılır. Zorla kapatma ve Windows'u zorla yeniden başlatma yapılmaz.
+
+Kaynaktan çalıştırmada requirements-build.txt bağımlılıklarını yükleyin.

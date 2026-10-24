@@ -9,18 +9,13 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'uygulama'))
 import update_signature as ed
 
-def _expand(seed):
-    h=hashlib.sha512(seed).digest();a=bytearray(h[:32]);a[0]&=248;a[31]&=127;a[31]|=64
-    return int.from_bytes(a,'little'),h[32:]
+from nacl.signing import SigningKey
 
 def public_key(seed):
-    return ed.compress(ed.multiply(_expand(seed)[0],ed.BASE))
+    return SigningKey(seed).verify_key.encode()
 
 def sign(seed,message):
-    a,prefix=_expand(seed);key=public_key(seed)
-    r=int.from_bytes(hashlib.sha512(prefix+message).digest(),'little')%ed.Q;point=ed.compress(ed.multiply(r,ed.BASE))
-    k=int.from_bytes(hashlib.sha512(point+key+message).digest(),'little')%ed.Q
-    return point+((r+k*a)%ed.Q).to_bytes(32,'little')
+    return SigningKey(seed).sign(message).signature
 
 def read_seed(path):
     seed=bytes.fromhex(Path(path).read_text(encoding='ascii').strip())
@@ -29,7 +24,7 @@ def read_seed(path):
 
 def keygen(path):
     path=Path(path).resolve()
-    if ROOT in path.parents:raise SystemExit('Refusing to store the private key inside the repository.')
+    if path.is_relative_to(ROOT.resolve()):raise SystemExit('Refusing to store the private key inside the repository.')
     path.parent.mkdir(parents=True,exist_ok=True)
     seed=os.urandom(32)
     with path.open('x',encoding='ascii') as output:output.write(seed.hex()+'\n')
@@ -43,7 +38,13 @@ def manifest_for(installer,app,tag_prefix):
     return json.dumps({'schema':1,'app':app,'version':version,'tag':tag_prefix+version,'name':installer.name,'size':len(data),'sha256':hashlib.sha256(data).hexdigest()},indent=2,sort_keys=True).encode('ascii')+b'\n'
 
 def sign_release(key_file,installer,app,tag_prefix):
-    seed=read_seed(key_file);manifest=manifest_for(installer,app,tag_prefix);installer=Path(installer)
+    config=json.loads((ROOT/'release-config.json').read_text(encoding='utf-8'))
+    seed=read_seed(key_file)
+    if app!=config['asset_prefix'] or tag_prefix!=config['tag_prefix'] or public_key(seed).hex()!=config['signing_public_key']:
+        raise SystemExit('Signing key/application does not match the trusted build configuration.')
+    manifest=manifest_for(installer,app,tag_prefix);installer=Path(installer)
+    if json.loads(manifest)['version']!=config['version']:
+        raise SystemExit('Installer version does not match the reviewed source version.')
     version=json.loads(manifest)['version'];base=installer.with_name(f'{app}-{version}-manifest.json')
     signature=sign(seed,manifest)
     if not ed.verify(public_key(seed),manifest,signature):raise SystemExit('Self-check failed; nothing written.')

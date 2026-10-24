@@ -1,4 +1,5 @@
 import json,sys,tempfile,unittest,hashlib
+from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'uygulama'),str(ROOT/'packaging')]
@@ -7,6 +8,8 @@ import release_signing as sign,update_signature as ed
 class OfflineSigning(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        patcher=patch.object(sign,'ROOT',self.root);patcher.start();self.addCleanup(patcher.stop)
+        (self.root/'release-config.json').write_text(json.dumps(dict(asset_prefix='App',tag_prefix='App-v',version='1.4.0',signing_public_key=sign.public_key(bytes(range(32))).hex())))
         self.key=self.root/'release.key';self.key.write_text(bytes(range(32)).hex()+'\n',encoding='ascii')
         self.installer=self.root/'App-1.4.0-Setup-x64.exe';self.installer.write_bytes(b'MZ-installer')
     def test_signed_record_verifies_and_describes_installer(self):
@@ -23,9 +26,9 @@ class OfflineSigning(unittest.TestCase):
         other=self.root/'Evil.exe';other.write_bytes(b'x')
         with self.assertRaises(SystemExit):sign.sign_release(self.key,other,'App','App-v')
     def test_private_key_cannot_be_created_in_repository(self):
-        with self.assertRaises(SystemExit):sign.keygen(ROOT/'release.key')
-        self.assertFalse((ROOT/'release.key').exists())
+        with self.assertRaises(SystemExit):sign.keygen(self.root/'inside.key')
+        self.assertFalse((self.root/'inside.key').exists())
     def test_existing_key_is_never_overwritten(self):
-        with self.assertRaises(FileExistsError):sign.keygen(self.key)
+        with patch.object(sign,'ROOT',self.root/'source'),self.assertRaises(FileExistsError):sign.keygen(self.key)
 
 if __name__=='__main__':unittest.main()

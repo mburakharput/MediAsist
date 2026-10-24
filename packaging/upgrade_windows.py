@@ -1,0 +1,47 @@
+"""CI-only installer preservation check. Never run against a personal Windows account."""
+from pathlib import Path
+import os,json,subprocess,tempfile,hashlib
+ROOT=Path(__file__).resolve().parents[1]
+def main():
+    if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted':
+        raise SystemExit('Installer testing requires a disposable GitHub-hosted runner.')
+    c=json.loads((ROOT/'release-config.json').read_text(encoding='utf8'))
+    app=c['asset_prefix'];version=c['version'];installer=ROOT/'release'/f'{app}-{version}-Setup-x64.exe'
+    with tempfile.TemporaryDirectory(prefix='installer-upgrade-') as temp:
+        directory=Path(temp);target=directory/'installed'
+        def install(stage):
+            result=subprocess.run([str(installer),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/DIR='+str(target),'/LOG='+str(directory/(stage+'.log'))],timeout=300)
+            if result.returncode!=0:raise RuntimeError('Installer did not complete: '+stage)
+        install('initial')
+        if not (target/(app+'.exe')).is_file() or not list(target.glob('unins*.exe')):
+            raise RuntimeError('Installed application/uninstaller missing')
+        marker=target/'synthetic-user-data.txt';marker.write_bytes(b'synthetic user data - preserve')
+        appdata=Path(os.environ['LOCALAPPDATA'])/app
+        appdata.mkdir(parents=True,exist_ok=True)
+        profile_marker=appdata/'synthetic-preservation-check.txt';profile_marker.write_bytes(b'synthetic profile data')
+        install('upgrade')
+        if marker.read_bytes()!=b'synthetic user data - preserve' or profile_marker.read_bytes()!=b'synthetic profile data':
+            raise RuntimeError('Synthetic data changed during upgrade')
+        # Run the installed EXE using its real frozen self-check, with disposable data.
+        result_file=directory/'installed-check.json'
+        env=dict(os.environ,PYTHONUTF8='1',QT_QPA_PLATFORM='offscreen',LOCALAPPDATA=str(directory/'profile'))
+        exe=target/(app+'.exe')
+        if app=='MediAsist':command=[exe,'--dogrula',result_file,'--yalniz-dahili']
+        elif app=='Mizansen':
+            command=[exe,'--self-test'];env.update(MIZANSEN_DATA_DIR=str(directory/'data'),MIZANSEN_SELF_TEST_REPORT=str(result_file))
+        elif app=='PlaylistStudio':command=[exe,'--data-dir',directory/'data','--smoke-test',result_file]
+        else:command=[exe,'--smoke-test',result_file]
+        run=subprocess.run(list(map(str,command)),cwd=directory,env=env,timeout=120,capture_output=True)
+        if run.returncode or not result_file.is_file():raise RuntimeError('Installed app self-check failed')
+        d=json.loads(result_file.read_text(encoding='utf8'))
+        ok=d.get('ok') is True if app=='MediAsist' else all(d.get(k) is True for k in ['frozen','icon','image_model','face_model','exiftool','old_sources_hidden']) if app=='Mizansen' else d.get('status')=='ok' and d.get('version')==version if app=='PlaylistStudio' else d.get('channels')==0 and d.get('updater') is True and d.get('version')==version
+        if not ok:raise RuntimeError('Installed self-check report failed')
+        profile_marker.unlink()
+        # The account is disposable; uninstall only our test installation.
+        uninstall=next(target.glob('unins*.exe'))
+        if subprocess.run([str(uninstall),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],timeout=180).returncode:
+            raise RuntimeError('Test uninstall failed')
+        report=dict(app=app,version=version,commit=os.environ['GITHUB_SHA'],installer_sha256=hashlib.sha256(installer.read_bytes()).hexdigest(),initial_install=True,in_place_reinstall=True,synthetic_data_preserved=True,installed_startup=True,test_uninstall=True)
+        (ROOT/'release/upgrade-check.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf8')
+    print(app,'installer and in-place preservation check passed')
+if __name__=='__main__':main()
