@@ -66,6 +66,9 @@ def season_dates(seasons, episodes=()):
         except (TypeError, ValueError):
             return None
     result = {}
+    seasons = list(seasons)
+    listed = {s.get("number") for s in seasons}
+    seasons += [dict(number=n) for n in sorted({e.get("season") for e in episodes if isinstance(e.get("season"), int)} - listed)]
     for season in seasons:
         number = season.get('number')
         if number is None:
