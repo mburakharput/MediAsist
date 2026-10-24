@@ -10,7 +10,7 @@ def module(name):
     spec=importlib.util.spec_from_file_location('notify_'+name,ROOT/PREFIX/(name+'.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
 ui=module('update_ui');u=module('release_updater')
 ITEM=dict(version='9.0.0',name='App-9.0.0-Setup-x64.exe',size=2,sha256=hashlib.sha256(b'MZ').hexdigest())
-CONFIG=dict(version='1.0.0',asset_prefix='App')
+CONFIG=dict(version='1.0.0',asset_prefix='App',publisher_thumbprints=['ABC'])
 class InstallHandoff(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
@@ -22,7 +22,7 @@ class InstallHandoff(unittest.TestCase):
     def test_waits_for_exit_revalidates_silent_installs_and_reopens(self):
         with patch.object(u.subprocess,'Popen') as launch:command=self.prepare()
         launch.assert_not_called();script=base64.b64decode(command[-1]).decode('utf-16-le')
-        for expected in ['Wait-Process','Get-FileHash','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
+        for expected in ['Wait-Process','FileShare','/VERYSILENT','/NORESTART','/NOCLOSEAPPLICATIONS',str(self.exe.resolve())]:self.assertIn(expected,script)
         self.assertNotIn('Stop-Process',script);self.assertNotIn('taskkill',script)
         self.assertLess(script.index('Wait-Process'),script.index('$setup=Start-Process'))
     def test_paths_with_spaces_and_apostrophes_remain_data(self):
@@ -121,4 +121,3 @@ else:
             self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
             self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
-
