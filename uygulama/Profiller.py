@@ -42,6 +42,17 @@ DEFAULTS.update({
     'Kişisel Arşivim': dict(fields=['title', 'year', 'episode', 'episode_title'], separator=' - ', folder='Özel Arşiv Formatım', year_parentheses=True),
 })
 
+def media_name(value):
+    """Sanitize metadata, never paths or user templates; keep original lookup names."""
+    value = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', ' ', str(value))
+    value = re.sub(r'\s+', ' ', value).strip().rstrip('. ')
+    if not value:
+        raise ValueError('Ad geçerli bir dosya adı içermiyor')
+    if re.match(r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)', value, re.I):
+        value = '_' + value
+    return value
+
+
 def component(value):
     value = str(value).strip()
     if not value or value in {'.', '..'} or re.search(r'[<>:"/\\|?*\x00-\x1f]', value) or value.endswith(('.', ' ')):
@@ -177,6 +188,10 @@ def year_range(first, last, label):
     return first if first == last else first + '–' + last
 
 def target_for(path, data, profile, kind):
+    data = dict(data)
+    for field in ('title', 'episode_title'):
+        if str(data.get(field, '')).strip():
+            data[field] = media_name(data[field])
     values = dict(data)
     if kind == 'Dizi':
         if not str(data['season']).isdigit() or not str(data['number']).isdigit():
