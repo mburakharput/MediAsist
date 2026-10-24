@@ -1,4 +1,13 @@
-# MediaSist 2026.10.22.13
+# MediaSist 2026.10.24.4
+
+Windows için bağımsız taşınabilir paket.
+
+- Arşiv Düzenleyici'de dizi ve sezon klasörleri artık ayrı ayrı işaretlenebilir; yalnızca seçilen klasör katmanları oluşturulur.
+- Seçimler klasör profiline kaydedilir; ZIP/RAR içe aktarılan dosyalarda da geçerlidir.
+- Dosyalar yeniden adlandırılmaz; özgün dosya adları korunarak taşınır.
+- 212 otomatik test geçti.
+
+## Önceki sürüm: 2026.10.22.13
 
 Windows 64 bit için kurulum gerektirmeyen taşınabilir paket.
 

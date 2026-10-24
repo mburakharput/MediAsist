@@ -24,6 +24,14 @@ python -B paketleme/PaketiArsivle.py
 
 `AraclariHazirla.py`, geliştirme bilgisayarındaki araçları, orijinal lisanslarını ve SHA-256 dökümünü `paketleme/araclar` içine hazırlar. Bu adım son kullanıcı tarafından çalıştırılmaz. Bileşen sürümleri değişirse kaynak/lisans bilgileri de güncellenmelidir.
 
+Windows kurulum dosyası oluşturmak için Inno Setup 6 kurun ve uygulama paketini önce derleyin. Ardından proje kökünde:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" paketleme/MediAsist-Setup.iss
+```
+
+Kurulum dosyası `dist/MediAsist-2026.10.24.4-Setup-x64.exe` konumunda oluşur. Uygulama yalnızca geçerli Windows kullanıcısı için `%LocalAppData%\Programs\MediAsist` altına kurulur; yönetici izni gerekmez. Başlat menüsü kısayolu eklenir, masaüstü kısayolu isteğe bağlıdır. Kurulum paketi temiz `dist/MediAsist-Tasinabilir` klasöründen alınır; kullanıcı ayarları ve raporları pakete eklenmez. Aynı klasöre güncelleme kurulurken installer tarafından oluşturulmamış kullanıcı dosyaları silinmez.
+
 Doğrulama:
 
 ```powershell

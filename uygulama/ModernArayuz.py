@@ -23,15 +23,15 @@ QLabel#title { font-size: 25px; font-weight: 600; color: #102e49; }
 QLabel#section { font-size: 16px; font-weight: 600; }
 QLabel#muted { color: #647b8c; font-size: 12px; }
 QLabel#eyebrow { color: #009eae; font-size: 10px; font-weight: 600; }
-QPushButton { background: white; border: 1px solid #e0e8ee; border-radius: 11px; padding: 9px 14px; font-weight: 500; color: #4d677d; }
-QPushButton:hover { background: #eef8fa; border-color: #b6dfe5; }
-QPushButton:pressed { background: #daeff3; }
-QPushButton#primary { background: #315e70; border: none; color: white; }
-QPushButton#primary:hover { background: #3f7485; }
+QPushButton { background: #eef8fa; border: 1px solid #b6dfe5; border-radius: 11px; padding: 9px 14px; font-weight: 500; color: #4d677d; }
+QPushButton:hover { background: #e0f6f8; border-color: #70a9bc; }
+QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
+QPushButton#primary, QPushButton#accent { background: #eef8fa; border: 1px solid #b6dfe5; color: #4d677d; }
+QPushButton#primary:hover, QPushButton#accent:hover { background: #e0f6f8; border-color: #70a9bc; }
 QPushButton:focus { border: 2px solid #70a9bc; padding: 8px 13px; }
 QPushButton:disabled { background: #f0f5f8; color: #7c8d9e; border: 1px solid #e0e8ee; }
 QPushButton#primary:disabled { background: #e0e8ee; color: #657c90; }
-QPushButton#accent { background: #8bcaca; color: #062b43; border: none; }
+
 QPushButton#nav { text-align: left; background: #e6f8fa; border: 1px solid transparent; border-radius: 9px; padding: 14px 16px; color: #0098ab; font-weight: 500; }
 QPushButton#nav:checked { border: 1px solid #b6dfe5; background: #e6f8fa; color: #0098ab; font-weight: 600; }
 QPushButton#nav:hover { background: #e6f8fa; border: 1px solid #b6dfe5; }
@@ -74,6 +74,7 @@ QTabBar::tab:selected { background: #e0f6f8; color: #008fa5; }
 QMenu { background: white; border: 1px solid #e0e9ef; padding: 8px; border-radius: 8px; }
 QMenu::item { padding: 10px 18px; border-radius: 5px; }
 QMenu::item:selected { background: #e6f8fa; }
+QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
 '''
 
 def label(text, role=None, wrap=False):
@@ -658,6 +659,7 @@ class MainWindow(W.QMainWindow):
         self.crumb=label('İsimlendirme','muted'); tl.addWidget(self.crumb); tl.addStretch(); self.stop_button=button('Durdur',self.stop_task); self.stop_button.hide(); tl.addWidget(self.stop_button); wl.addWidget(top)
         self.stack=W.QStackedWidget(); self.stack.setContentsMargins(18,18,18,12); wl.addWidget(self.stack,1); outer.addWidget(workspace,1)
         from ModernModuller import ReviewPage,MKVPage,RecoveryPage,ArchivePage,wire_naming
+        self.aux_wrappers={};self.last_workspace='İsimlendirme'
         self.pages={}; self.naming=NamingPage(self); wire_naming(self.naming)
         self.archive=ArchivePage(self); self.studio=StudioPage(self); self.review=ReviewPage(self)
         from StudioAraclari import wire_studio
@@ -677,6 +679,16 @@ class MainWindow(W.QMainWindow):
         from UygulamaAyarlari import apply_preferences
         apply_preferences(self,self.preferences)
         self.navigate(self.preferences['start_page']);self.adapt_layouts(); self.statusBar().showMessage('Hazır · Değişiklikler son onaydan sonra uygulanır.')
+
+    def show_auxiliary(self,name,widget):
+        old=self.aux_wrappers.get(name)
+        scroll=W.QScrollArea();scroll.setWidgetResizable(True);widget.setObjectName('workspace');scroll.setWidget(widget)
+        self.aux_wrappers[name]=scroll;self.stack.addWidget(scroll)
+        if old is not None:self.stack.removeWidget(old);old.deleteLater()
+        self.navigate(name)
+
+    def return_to_workspace(self):
+        self.navigate(self.last_workspace)
 
     def show_settings(self):
         from UygulamaAyarlari import show_settings
@@ -717,18 +729,22 @@ class MainWindow(W.QMainWindow):
 
     def navigate(self,name):
         self.current_menu=name
-        self.stack.setCurrentWidget(self.page_wrappers[name]); self.crumb.setText(name)
+        wrapper=self.page_wrappers.get(name) or self.aux_wrappers[name]
+        if name in self.pages:self.last_workspace=name
+        self.stack.setCurrentWidget(wrapper); self.crumb.setText(name)
         for key,b in self.nav.items(): b.setChecked(key==name)
         if name=='Arşiv Düzenleyici':C.QTimer.singleShot(0,self.archive.auto_analyze_saved_root)
         C.QTimer.singleShot(0,self.adapt_layouts)
 
     def dragEnterEvent(self,event):
-        if self._task is None and event.mimeData().hasUrls():event.acceptProposedAction()
+        if self._task is None and self.current_menu in self.pages and event.mimeData().hasUrls():event.acceptProposedAction()
 
     def dropEvent(self,event):
         self.handle_dropped_paths([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]);event.acceptProposedAction()
 
     def handle_dropped_paths(self,paths):
+        if self.current_menu not in self.pages:
+            self.statusBar().showMessage('Dosya eklemek için ilgili çalışma alanını açın.',6000);return False
         self.add_media_inputs(paths,self.current_menu,getattr(self,'media_recursive',True))
 
     def add_media_inputs(self,paths,destination,recursive=True):
@@ -847,6 +863,10 @@ def main():
     app=W.QApplication.instance() or W.QApplication(sys.argv)
     configure_app(app)
     window=MainWindow()
+    from update_ui import install_qt
+    from update_config import CONFIG
+    import release_updater
+    window._updater=install_qt(window,CONFIG,release_updater)
     if window.preferences['window']=='Son boyutu hatırla' and window.preferences['last_maximized']:window.showMaximized()
     else:window.show()
     return app.exec()

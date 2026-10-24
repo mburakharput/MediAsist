@@ -60,7 +60,7 @@ def scan_local(root, cancel=None, progress=None):
             kind = 'Dizi' if is_episode else 'Film'
             key = '|'.join((kind, _normalized(title), year))
             group = groups.setdefault(key, dict(key=key, kind=kind, title=title, year=year,
-                                                files=0, size=0, episodes=set()))
+                                                files=0, size=0, episodes=set(), sample_release=name))
             group['files'] += 1
             try:
                 group['size'] += path.stat().st_size
@@ -89,10 +89,8 @@ def _request_json(url):
 
 def _tvmaze_record(title, year, show_id=None):
     if show_id is None:
-        query = urlencode({'q': title})
-        results = _request_json('https://api.tvmaze.com/search/shows?' + query)
-        exact = [item.get('show', {}) for item in results
-                 if _normalized(item.get('show', {}).get('name')) == _normalized(title)]
+        from DiziAdlari import search
+        exact = search(title,_request_json)
         if year:
             dated = [show for show in exact if str(show.get('premiered') or '')[:4] == year]
             if dated:
@@ -185,10 +183,10 @@ def analyze_archive(root, cache_path=None, omdb_key='', cancel=None, progress=No
         entry = records.get(group['key'], {})
         record = entry.get('tvmaze', {})
         fetched_at = float(entry.get('tvmaze_at') or 0)
-        if group['kind'] == 'Dizi' and (refresh or now - fetched_at > CACHE_TTL):
+        if group['kind'] == 'Dizi' and (refresh or now - fetched_at > CACHE_TTL or (entry.get('lookup_version',0)<2 and record.get('match_status')!='Eşleşti')):
             try:
                 record = _tvmaze_record(group['title'], group['year'], entry.get('selected_show_id'))
-                records[group['key']] = dict(entry, tvmaze=record, tvmaze_at=now)
+                records[group['key']] = dict(entry, tvmaze=record, tvmaze_at=now, lookup_version=2)
                 entry = records[group['key']]
                 _save_cache(cache_path, records)
             except RuntimeError as exc:
@@ -238,6 +236,7 @@ def analyze_archive(root, cache_path=None, omdb_key='', cancel=None, progress=No
                          match_status=record.get('match_status') or 'Eşleşme yok',
                          seasons=seasons, episode_count=len(group['episodes']), completeness=completeness,
                          missing=missing, missing_text=missing_text, files=group['files'], size=group['size'],
+                         sample_release=group.get('sample_release',''),show_id=record.get('show_id'),matched_title=record.get('matched_title') or group['title'],
                          genres=record.get('genres') or [],candidates=record.get('candidates') or [],
                          warning=record.get('cache_warning') or ''))
     return dict(rows=sorted(rows, key=lambda row: (row['kind'], row['title'].casefold(), row['year'])),

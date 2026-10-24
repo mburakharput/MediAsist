@@ -52,9 +52,9 @@ def fetch_tvmaze(url):
     _TVMAZE_CACHE[url]=(now,copy.deepcopy(data))
     return data
 
-def search_series(name):
-    results=fetch_tvmaze('https://api.tvmaze.com/search/shows?q='+urllib.parse.quote(name))
-    return [item['show'] for item in results if normalize(item['show']['name'])==normalize(name)]
+def search_series(name, allow_suggestions=False):
+    from DiziAdlari import search
+    return search(name,fetch_tvmaze,allow_suggestions)
 
 def series_years(show_id):
     """Only published date fields from the chosen show; no guessed end years."""
@@ -90,7 +90,7 @@ def episode_title(show, season, episode, year=None, show_id=None):
                 if len(exact)==1:matches=exact
                 else:raise EpisodeLookupError(f'{base}: {year} yılına ait dizi kesin eşleştirilemedi. Listeden doğru diziyi seçin.',matches)
         if len(matches)!=1:
-            raise EpisodeLookupError('Aynı adlı diziler bulundu. Kanal ve başlangıç tarihine göre doğru diziyi seçin.' if matches else 'Dizi bulunamadı. Dizi adını kontrol edin.',matches)
+            raise EpisodeLookupError('Aynı adlı diziler bulundu. Kanal ve başlangıç tarihine göre doğru diziyi seçin.' if matches else 'Dizi güvenle eşleştirilemedi. Dizi eşleştir düğmesiyle arama sonuçlarından doğru kaydı seçin.',matches)
         show_id=matches[0]['id']
     if not str(show_id).isdigit() or int(show_id)<=0:raise EpisodeLookupError('Geçersiz dizi kimliği; eşleştirmeyi yeniden yapın.')
     url=f'https://api.tvmaze.com/shows/{int(show_id)}/episodebynumber?season={int(season)}&number={int(episode)}'

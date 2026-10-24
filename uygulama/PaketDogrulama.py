@@ -50,11 +50,63 @@ def run():
         for icon in ['check.svg','down.svg']:
             assert not QPixmap(str(ASSETS/'tasarim'/icon)).isNull(),f'SVG simgesi yüklenemedi: {icon}'
         result['theme_rendering']=True
+        with patch.object(W.QDialog,'exec',side_effect=AssertionError('Ayarlar ve Bileşenler ayrı pencere açmamalı')):
+            for name,open_page in [('Ayarlar',window.show_settings),('Bileşenler',window.show_installation_status)]:
+                open_page();assert window.stack.currentWidget()==window.aux_wrappers[name]
+                for _ in range(3):app.processEvents()
+                window.grab().save(str(options.dogrula.with_name(options.dogrula.stem+'-'+name+'.png')))
+        window.return_to_workspace();assert window.current_menu=='Arşiv Düzenleyici'
+        assert window.naming.command_buttons['Analiz et'].text()=='Bölüm ve teknik bilgileri bul'
+        result['inline_utility_pages']=True
+
         assert len(window.pages)==5
         assert window.studio_tabs.indexOf(window.pairing)>=0
         from AltyaziEsleme import plan
         assert plan(['Africa.S01E02.mkv'],['Africa.1x02.tr.srt'])[0]['target'].name=='Africa.S01E02.tr.srt'
         result['subtitle_pairing']=True
+        from KolayAdlandirici import episode_title
+        def alias_fixture(url):
+            if '/search/' in url:return [dict(show=dict(id=103,name='Law & Order: Special Victims Unit',premiered='1999-09-20'))]
+            assert '/shows/103/episodebynumber?season=28&number=3' in url
+            return dict(name='Anonymity')
+        with patch('KolayAdlandirici.fetch_tvmaze',side_effect=alias_fixture):
+            assert episode_title('Law.and.Order.SVU',28,3)=='Anonymity'
+        result['series_alias_lookup']=True
+        from EksikBolumEkrani import MissingSourcePage
+        from EksikBolumKaynaklari import run_search
+        import threading
+        missing_row=dict(kind='Dizi',match_status='Eşleşti',title='Law and Order SVU',year='',missing=[(28,3)],sample_release='Law.and.Order.SVU.S28E02.720p.10bit.WEBRip.2CH.x265-PSA')
+        finder=MissingSourcePage(window,[missing_row],window.return_to_workspace)
+        window.show_auxiliary('Eksik bölüm arama',finder)
+        class ExampleSource:
+            def get(self,url,cancel):
+                return dict(url=url,html='<p><strong>Law.and.Order.SVU.S28E03.720p.10bit.WEBRip.2CH.x265-PSA</strong><a href="https://uploady.io/example">UPLOADY</a></p>')
+        found=run_search(finder.jobs,threading.Event(),lambda s:None,client=ExampleSource(),include_packs=False)
+        assert len(found['items'][0]['results'])==1
+        finder.add_result(finder.jobs[0],found['items'][0]['results'][0])
+        for _ in range(3):app.processEvents()
+        window.grab().save(str(options.dogrula.with_name(options.dogrula.stem+'-eksik-arama.png')))
+        assert finder.results.rowCount()==1
+        window.return_to_workspace();result['missing_episode_source_search']=True
+        from DosyaButunlugu import scan as integrity_scan,write_manifest,read_manifest
+        integrity_root=Path(isolated.name)/'butunluk';integrity_root.mkdir()
+        (integrity_root/'video.mkv').write_bytes(b'fixture-media')
+        (integrity_root/'farkli-ad.mkv').write_bytes(b'fixture-media')
+        fingerprint=integrity_scan(integrity_root,'snapshot');reference=Path(isolated.name)/'kontrol.json';write_manifest(reference,fingerprint)
+        assert integrity_scan(integrity_root)['groups']==1
+        (integrity_root/'video.mkv').write_bytes(b'changed-media')
+        comparison=integrity_scan(integrity_root,'compare',baseline=read_manifest(reference))
+        assert any(r['status']=='Değişmiş' for r in comparison['rows'])
+        window.archive.open_integrity()
+        from DosyaButunluguEkrani import IntegrityPage
+        integrity_page=window.findChild(IntegrityPage);assert integrity_page is not None
+        integrity_page.set_folder(integrity_root);integrity_page.show_result(comparison,'compare')
+        app.processEvents();window.grab().save(str(options.dogrula.with_name(options.dogrula.stem+'-butunluk.png')))
+        assert integrity_page.grid.rowCount()==2
+        window.return_to_workspace();result['archive_integrity']=True
+
+
+
         from OtomatikSenkron import tools as sync_tools,mask,assess,speech_activity,encode,read_srt
         import numpy as np
         sync_tools();assert window.studio_tabs.indexOf(window.auto_sync)>=0
@@ -87,9 +139,9 @@ def run():
         assert window.mkv.track_controller.grid.columnCount()==6
         result['mkv_manual_tracks']=True;result['mkv_turkish_embedding']=True
         from SesIzAdlari import audio_track_name
-        assert audio_track_name(dict(type='audio',properties=dict(language='eng')))=='İngilizce'
+        assert audio_track_name(dict(type='audio',properties=dict(language='eng'))) is None
         assert audio_track_name(dict(type='audio',properties=dict(language='und'))) is None
-        result['audio_track_names']=True
+        result['language_tag_policy']=True
         window.mkv.show_jobs([dict(path=sample_video,data=sample_data,state='Hazır',kept=[],removed=[],unclear=[],default_id=None)])
         window.mkv.clean();assert window.mkv.confirmation.pending
         assert window.mkv.confirmation.apply_button.text()=='Onayla ve başlat'
@@ -170,7 +222,12 @@ def run():
             engine.process(tool,demo,data,kept,removed,default,log_enabled=False,keep_backup=False,embed_subtitle=proposal['embed_subtitle'],normalize_audio_names=True)
             output=engine.inspect(tool,demo);subs=[t for t in output['tracks'] if t['type']=='subtitles']
             assert len(subs)==1 and engine.language(subs[0])=='tr' and subs[0]['properties']['default_track']
-            assert next(t for t in output['tracks'] if t['type']=='audio')['properties']['track_name']=='İngilizce'
+            from SesIzAdlari import is_embedded
+            assert not subs[0]['properties'].get('track_name') and is_embedded(subs[0])
+            try:embedding_plan(dict(data=output,kept=subs,state='Hazır'),external)
+            except ValueError:pass
+            else:raise AssertionError('Yinelenen gömme engellenmedi')
+            assert next(t for t in output['tracks'] if t['type']=='audio')['properties'].get('track_name','')==''
             extracted=Path(isolated.name)/'extract.srt';command([find_tool('mkvextract'),demo,'tracks',f"{subs[0]['id']}:{extracted}"])
             assert read_srt(extracted)[1][0]['text']=='Türkçe: çığ, şüphe.'
             from IcBaslik import esitle

@@ -2,12 +2,12 @@
 from pathlib import Path
 import hashlib
 from PySide6 import QtCore as C, QtWidgets as W
-from SesIzAdlari import audio_track_name,audio_name_changes
+from SesIzAdlari import track_name_update,has_metadata_changes
 from ModernArayuz import label,button,card,table,ActionGrid
 
 
 def manual_plan(data,audio_ids,subtitle_ids):
-    from MKVIslem import language
+    from MKVIslem import planning_language as language
     tracks=data.get('tracks',[])
     audio=[t for t in tracks if t.get('type')=='audio'];subs=[t for t in tracks if t.get('type')=='subtitles']
     if not set(audio_ids)<={t['id'] for t in audio} or not set(subtitle_ids)<={t['id'] for t in subs}:raise ValueError('Seçim dosyanın parçalarıyla uyuşmuyor.')
@@ -16,7 +16,7 @@ def manual_plan(data,audio_ids,subtitle_ids):
     kept=[t for t in subs if t['id'] in subtitle_ids];removed=[t for t in subs if t['id'] not in subtitle_ids]
     default=next((t['id'] for t in kept if language(t) in ('tr','tur')),None)
     default_ok=all(bool(t.get('properties',{}).get('default_track'))==(t['id']==default) for t in subs)
-    changed=len(kept_audio)!=len(audio) or bool(removed) or not default_ok or bool(audio_name_changes(data,kept_audio))
+    changed=len(kept_audio)!=len(audio) or bool(removed) or not default_ok or bool(has_metadata_changes(data,kept_audio+kept))
     return dict(audio_kept=kept_audio,kept=kept,removed=removed,unclear=[],default_id=default,state='Hazır' if changed else 'Zaten uygun',manual_tracks=True)
 
 
@@ -30,9 +30,10 @@ def matching_turkish_srt(video,allow_untagged=False):
 
 def embedding_plan(job,path):
     from AltyaziMotoru import read_srt
-    from MKVIslem import language
+    from MKVIslem import planning_language as language
     if not job.get('data') or job['state']=='Tamamlandı' or job['state'].startswith('Hata:'):raise ValueError('Önce video parçalarını yeniden tarayın.')
-    if any(t.get('properties',{}).get('track_name')=='MediAsist Türkçe' and language(t) in ('tr','tur') for t in job.get('kept',[])):
+    from SesIzAdlari import is_embedded
+    if any(is_embedded(t) for t in job.get('kept',[])):
         raise ValueError('Daha önce gömülmüş MediAsist Türkçe parçası var. Değiştirmek için önce o parçanın Koru işaretini kaldırın.')
     raw,_=read_srt(path)
     return dict(embed_subtitle=dict(path=str(path),hash=hashlib.sha256(raw).hexdigest()),state='Elle kontrol gerekli' if job.get('unclear') else 'Hazır')
@@ -41,7 +42,7 @@ def embedding_plan(job,path):
 def displayed_tracks(job):
     tracks=list(job.get('data',{}).get('tracks',[]))
     if job.get('embed_subtitle'):
-        tracks.append(dict(id=-1,type='external_subtitles',codec='SubRip/SRT',properties=dict(language='tur',default_track=True,track_name=Path(job['embed_subtitle']['path']).name)))
+        tracks.append(dict(id=-1,type='external_subtitles',codec='SubRip/SRT',properties=dict(language='tur',default_track=True,track_name='')))
     return tracks
 
 
@@ -84,10 +85,10 @@ class TrackController:
                 if is_sdh(track):tags.append('SDH')
                 codec=track.get('codec','')
                 if kind=='audio':codec+=f" · {props.get('audio_channels','?')} kanal"
-                name=audio_track_name(track) if kind=='audio' else None
-                for column,value in enumerate([f"{dict(audio='Ses',subtitles='Altyazı',video='Video',external_subtitles='Yeni altyazı').get(kind,kind)} · {track['id']}",language(track),codec,name or props.get('track_name',''),', '.join(tags)],1):
-                    item=W.QTableWidgetItem(value);item.setToolTip(('Mevcut: '+(props.get('track_name') or '(boş)')+' → Uygulanacak: '+name) if column==4 and name and name!=props.get('track_name','') else value);self.grid.setItem(index,column,item)
-            self.note.setText(('Harici Türkçe altyazı varsayılan olarak eklenecek. ' if job.get('embed_subtitle') else '')+('Elle seçim etkin. ' if job.get('manual_tracks') else 'Otomatik plan gösteriliyor; tüm sesler korunur. ')+('Belirsiz dil var; seçiminizi elle doğrulayın. ' if job.get('unclear') else '')+'Ses iz adları kayıtlı dile göre düzenlenir; belirsiz diller ve altyazı adları korunur. İşaretli parçalar korunur. Değişiklikler yalnız temizleme onayından sonra uygulanır.')
+                name=track_name_update(track)
+                for column,value in enumerate([f"{dict(audio='Ses',subtitles='Altyazı',video='Video',external_subtitles='Yeni altyazı').get(kind,kind)} · {track['id']}",language(track),codec,name if name is not None else props.get('track_name',''),', '.join(tags)],1):
+                    item=W.QTableWidgetItem(value);item.setToolTip(('Mevcut: '+(props.get('track_name') or '(boş)')+' → Uygulanacak: '+(name or '(boş; dil etiketi kullanılacak)')) if column==4 and name is not None and name!=props.get('track_name','') else value);self.grid.setItem(index,column,item)
+            self.note.setText(('Harici Türkçe altyazı varsayılan olarak eklenecek. ' if job.get('embed_subtitle') else '')+('Elle seçim etkin. ' if job.get('manual_tracks') else 'Otomatik plan gösteriliyor; tüm sesler korunur. ')+('Belirsiz dil var; seçiminizi elle doğrulayın. ' if job.get('unclear') else '')+'Mevcut dil etiketleri korunur; eksik olanlar yalnız güvenilir parça adından tamamlanır. Ek dil adı yazılmaz; yinelenen dil adları temizlenir. İşaretli parçalar korunur. Değişiklikler yalnız temizleme onayından sonra uygulanır.')
         finally:self.loading=False
 
     def changed(self,item):
@@ -123,7 +124,7 @@ class TrackController:
         kept,removed,unclear,default=plan(job['data'])
         job.pop('audio_kept',None);job.pop('manual_tracks',None);job.pop('embed_subtitle',None)
         default_ok=all(bool(t.get('properties',{}).get('default_track'))==(t['id']==default) for t in job['data'].get('tracks',[]) if t.get('type')=='subtitles')
-        job.update(kept=kept,removed=removed,unclear=unclear,default_id=default,state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if not removed and default_ok and not audio_name_changes(job['data']) and job['path'].suffix.lower()=='.mkv' else 'Hazır')
+        job.update(kept=kept,removed=removed,unclear=unclear,default_id=default,state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if not removed and default_ok and not has_metadata_changes(job['data']) and job['path'].suffix.lower()=='.mkv' else 'Hazır')
         self.update_summary();self.show_current()
 
     def embed(self):

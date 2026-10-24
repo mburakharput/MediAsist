@@ -102,3 +102,17 @@ Tek bölümün `.rar` dosyasını veya birden fazla bölüm RAR'ını birlikte s
 Parçalı RAR'da tüm parçalar aynı klasörde bulunmalıdır. `.part02.rar` veya `.r00` eklenirse ilk parça aranır; aynı arşivin parçaları ayrı bölümler gibi listelenmez. Eksik/bozuk parça ve şifreli arşiv açıklanır. Şifreli ve iç içe arşivler otomatik açılmaz.
 
 RAR açıcı pakete dahildir. WinRAR veya 7-Zip kurmanız gerekmez. **Bileşenler** ekranında paket içindeki araçları kontrol edebilirsiniz.
+
+
+### Eksik bölüm bağlantıları
+
+Arşiv Düzenleyici → Arşivi kontrol et → Eksik bölümlere bağlantı ara yolunu kullanın. Doğrulanmış dizilerde eksik bölümleri işaretleyip aratın. İlk kaynak ReleaseBB’dir. Dosya adı ve kalite bilgileri karşılaştırılır; bağlantı içeriği veya erişilebilirliği doğrulanmaz. Bağlantılar yalnız ilgili aç düğmesine basınca tarayıcıda açılır. Arşiv dosyaları gönderilmez; aramada yalnız dizi adı ve bölüm bilgisi kullanılır.
+
+### MKV dil etiketleri
+
+Mevcut ses ve altyazı dil etiketleri korunur. Eksik etiket yalnız açık ve tek anlamlı mevcut parça adından tamamlanır; belirsiz dil tahmin edilmez. Yeni dil adı eklenmez. Yalnız dili tekrarlayan eski parça adları temizlenir; yorum, SDH gibi anlamlı açıklamalar korunur. Değişiklikler MKV Merkezi’nde önizlenip onaylandığında uygulanır.
+
+
+### Dosya bütünlüğü ve kopyalar
+
+Arşiv Düzenleyici → Dosya bütünlüğü / kopyalar → Arşiv klasörü seç yolunu kullanın. Aynı içerikli kopyaları bul, adlardan bağımsız olarak aynı boyut ve SHA-256 değerine sahip dosyaları gruplar; hiçbir dosya silinmez. Bütünlük kaydı oluştur ile tüm dosyaların parmak izlerini hesaplayın ve Bütünlük kaydını kaydet ile yeni bir JSON kaydı oluşturun. Kaydı arşiv klasörünün dışında saklayın. Daha sonra Eski kayıtla karşılaştır ile değişmiş, eksik ve yeni dosyaları görün. Dosya yolları göreli tutulur; arşiv klasörü taşınabilir. Okunamayan dosyalar ayrıca bildirilir; hatalı veya durdurulan tarama başvuru kaydı olarak kaydedilemez. İlk kayıt dosyanın sağlam oynadığını kanıtlamaz; sonraki değişiklikleri tespit etmeye yarar. Bağlantılar izlenmez; ZIP/RAR içerikleri açılmaz.

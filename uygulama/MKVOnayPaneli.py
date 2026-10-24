@@ -2,7 +2,7 @@
 import copy
 from PySide6 import QtCore as C,QtWidgets as W
 from ModernArayuz import label,button,card,ActionGrid
-from SesIzAdlari import LANGUAGES,audio_name_changes
+from SesIzAdlari import LANGUAGES,metadata_changes
 
 
 def plan_text(jobs):
@@ -11,7 +11,10 @@ def plan_text(jobs):
     lines=[]
     for job in jobs:
         lines+=['Kaynak: '+str(job['path']),'Hedef: '+str(mkv_archive_target(job))]
-        for track_id,name in audio_name_changes(job['data'],job.get('audio_kept')).items():lines.append(f'  Ses iz adı · İz no {track_id}: {name}')
+        tracks=job.get('audio_kept',[t for t in job['data'].get('tracks',[]) if t.get('type')=='audio'])+job.get('kept',[])
+        changes=metadata_changes(job['data'],tracks)
+        for track_id,name in changes['names'].items():lines.append(f"  İz adı · İz no {track_id}: {name or '(boş; dil etiketi kullanılacak)'}")
+        for track_id,code in changes['languages'].items():lines.append(f'  Eksik dil etiketi · İz no {track_id}: {LANGUAGES.get(code,code)}')
         if job.get('embed_subtitle'):lines.append('  Türkçe ve varsayılan altyazı olarak eklenecek: '+job['embed_subtitle']['path'])
         audio=[t for t in job['data'].get('tracks',[]) if t.get('type')=='audio']
         selected=job.get('audio_kept',audio)

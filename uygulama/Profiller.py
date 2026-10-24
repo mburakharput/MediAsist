@@ -223,17 +223,32 @@ def target_for(path, data, profile, kind):
     folder = profile['folder']
     if folder not in FOLDERS:
         raise ValueError('Geçersiz klasör profili')
+
+    def folder_enabled(key, default):
+        value = profile.get(key, default)
+        if not isinstance(value, bool):
+            raise ValueError('Geçersiz klasör katmanı: ' + key)
+        return value
+
     parent = path.parent
     if folder in FOLDER_PRESETS or folder == 'Özel şablon':
         if kind != 'Dizi':
             raise ValueError('Film için klasörleme yok seçin')
         templates = FOLDER_PRESETS.get(folder, (profile.get('root_template', ''), profile.get('season_template', '')))
+        include_series = folder_enabled('include_series_folder', bool(templates[0]))
+        include_season = folder_enabled('include_season_folder', bool(templates[1]))
+        if folder == SINGLE_FOLDER:
+            include_season = False
         season_template = profile.get('special_template', '') if folder != SINGLE_FOLDER and int(data['season']) == 0 else ''
         templates = (templates[0], season_template or templates[1])
-        if folder == 'Özel şablon' and not any(templates):
+        if not include_series:
+            templates = ('', templates[1])
+        if not include_season:
+            templates = (templates[0], '')
+        if folder == 'Özel şablon' and (include_series or include_season) and not any(templates):
             raise ValueError('En az bir klasör şablonu girin')
         folder_values = dict(data, season=f"S{int(data['season']):02}", season_number=f"{int(data['season']):02}")
-        if folder == SINGLE_FOLDER:
+        if folder == SINGLE_FOLDER and include_series:
             single_year=str(data.get('start_year') or data.get('year') or '').strip()
             if not re.fullmatch(r'\d{4}',single_year):raise ValueError('Dizi yılı gerekli; Dizi / sezon bilgisi bölümünden girin.')
             folder_values['year']=single_year
@@ -249,9 +264,11 @@ def target_for(path, data, profile, kind):
     if folder != 'Klasörleme yok':
         if kind != 'Dizi':
             raise ValueError('Film için klasörleme yok seçin')
-        if folder in ['Yalnız dizi', 'Dizi ve sezon']:
+        include_series = folder_enabled('include_series_folder', folder in ['Yalnız dizi', 'Dizi ve sezon'])
+        include_season = folder_enabled('include_season_folder', folder in ['Yalnız sezon', 'Dizi ve sezon'])
+        if include_series:
             parent /= component(f"{data['title']} ({year_range(data['start_year'], data['end_year'], 'Dizi')})")
-        if folder in ['Yalnız sezon', 'Dizi ve sezon']:
+        if include_season:
             parent /= component(f"{data['title']} S{int(data['season']):02} ({year_range(data['season_first'], data['season_last'], 'Sezon')})")
     return parent / filename
 

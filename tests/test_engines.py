@@ -50,6 +50,19 @@ class ProfilesTest(unittest.TestCase):
         for template in ['../{title}', '{title.__class__}', '{title!r}', '{missing}', 'C:\\{title}']:
             with self.assertRaises(ValueError): target_for(p,d,dict(profile,root_template=template),'Dizi')
 
+    def test_folder_layers_can_be_selected_independently(self):
+        p=Path('Show.S01E01.mkv');d=metadata(p,'Dizi')
+        d.update(start_year='2021',end_year='2024',season_first='2026',season_last='2026')
+        profile=dict(fields=['title','episode'],separator='.',folder='Dizi ve sezon',include_series_folder=False,include_season_folder=True)
+        target=target_for(Path('Archive')/p.name,d,profile,'Dizi')
+        self.assertEqual(target.parent,Path('Archive')/'Show S01 (2026)')
+        self.assertEqual(target.name,p.name)
+        profile.update(include_series_folder=True,include_season_folder=False)
+        self.assertEqual(target_for(Path('Archive')/p.name,d,profile,'Dizi').parent,Path('Archive')/'Show (2021–2024)')
+        special=Path('Show.S00E01.mkv');special_data=metadata(special,'Dizi')
+        profile=dict(fields=['title','episode'],separator='.',folder='Standart Sezon Düzeni',special_template='Special Episodes',include_series_folder=True,include_season_folder=False)
+        self.assertEqual(target_for(Path('Archive')/special.name,special_data,profile,'Dizi').parent,Path('Archive')/'Show')
+
     def test_technical_fields_and_year(self):
         p=Path('Film.2024.1080p.10bit.HDR10.AAC.5.1.x265.mkv'); d=metadata(p,'Film')
         self.assertEqual(d['audio'],'AAC'); self.assertEqual(d['channels'],'5.1')

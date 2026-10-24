@@ -102,8 +102,8 @@ def mkv_scan_paths(files,cancel,progress):
             data=engine.inspect(executable,path); kept,removed,unclear,default_id=engine.plan(data)
             defaults=[t for t in data.get('tracks',[]) if t.get('type')=='subtitles' and t.get('properties',{}).get('default_track',False)]
             default_ok=(default_id is None and not defaults) or (default_id is not None and len(defaults)==1 and defaults[0]['id']==default_id)
-            from SesIzAdlari import audio_name_changes
-            state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if path.suffix.lower()=='.mkv' and not removed and default_ok and not audio_name_changes(data) else 'Hazır'
+            from SesIzAdlari import has_metadata_changes
+            state='Elle kontrol gerekli' if unclear else 'Zaten uygun' if path.suffix.lower()=='.mkv' and not removed and default_ok and not has_metadata_changes(data) else 'Hazır'
             job.update(data=data,kept=kept,removed=removed,unclear=unclear,default_id=default_id,state=state)
         except Exception as exc: job['state']='Hata: '+str(exc)
         result.append(job)
