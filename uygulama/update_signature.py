@@ -1,4 +1,5 @@
 """Ed25519 signature verification using libsodium through PyNaCl."""
+import _cffi_backend  # Required by libsodium; explicitly include it in frozen builds.
 from nacl.signing import VerifyKey
 from nacl.exceptions import BadSignatureError
 
