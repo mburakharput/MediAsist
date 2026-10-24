@@ -88,3 +88,26 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(page.rows[1]['data'],dict(group='KEEP',source='HDTV'))
         self.assertEqual(page.rows[2]['data'],dict(group='',source=''))
         page.rows=[]
+
+    def test_year_lookup_corrects_each_existing_season_without_changing_series_span(self):
+        page=self.window.archive
+        page.folder.setCurrentText('Dizi ve sezon')
+        page.rows=[dict(checked=True,data=dict(title='Show',season=str(n),start_year='2000',end_year='2024',season_first='2000',season_last='2024')) for n in (1,2)]
+        details=dict(show=dict(id=1,url='https://www.tvmaze.com/shows/1'),
+                     series=dict(start_year='2000',end_year='2024'),
+                     seasons={1:dict(season_first='2001',season_last='2002'),2:dict(season_first='2004',season_last='2004')})
+        def synchronous(work,done):done(work(threading.Event(),lambda message:None))
+        with patch.object(self.window,'run_task',side_effect=synchronous),patch.object(page,'refresh'),patch('KolayAdlandirici.search_series',return_value=[dict(id=1,premiered='2000-01-01')]),patch('KolayAdlandirici.series_years',return_value=details):
+            M.find_archive_years(page)
+        self.assertEqual(page.rows[0]['data']['season_last'],'2002')
+        self.assertEqual(page.rows[1]['data']['season_first'],'2004')
+        self.assertEqual(page.rows[1]['data']['end_year'],'2024')
+        page.rows=[]
+    def test_invalid_override_does_not_partially_change_rows(self):
+        page=self.window.naming
+        page.rows=[dict(checked=True,data=dict(group='',source='')),
+                   dict(checked=True,data=dict(group='',source=''),override_filename='invalid.mkv')]
+        before=copy.deepcopy(page.rows)
+        with self.assertRaises(ValueError):M.fill_missing_source(page,'PSA','WEB-DL')
+        self.assertEqual(page.rows,before)
+        page.rows=[]
