@@ -1,3 +1,9 @@
+## 10.25.3 (iç sürüm 2026.10.25.3)
+
+- Tekrarlanan üst Güncellemeler menüsü kaldırıldı. Güncelleme kontrolü ve yükleme soldaki tek düğmeden yapılır.
+- Sol alttaki gereksiz açıklama kaldırıldı; kısa sürüm numarası tek yerde gösterilir.
+- Sol menü boşlukları ve güncelleme mesajları sadeleştirildi.
+
 ## 10.25.2 (iç sürüm 2026.10.25.2)
 
 - Güncellemeler sol menüde Ayarlar’ın üstüne taşındı; kısa sürüm sol altta gösterilir.
