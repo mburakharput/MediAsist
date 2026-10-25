@@ -2,6 +2,7 @@
 import json,os,re
 from pathlib import Path
 from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
+from PanelWidgets import W
 from Yollar import ANA_KLASOR,KAYNAK_KLASORU
 SETTINGS_FILE=ANA_KLASOR/'Ayarlar'/'uygulama.json'
 DEFAULTS=dict(theme='Açık',window='Kompakt',start_page='İsimlendirme',recursive=True,poster_auto=False,subtitle_tags=True,mkv_log=False,mkv_backup=False,archive_root='',last_width=1180,last_height=760,last_maximized=False)
