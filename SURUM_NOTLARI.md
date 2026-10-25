@@ -1,4 +1,6 @@
-## 2026.10.25.1
+## 10.25.1 (iç sürüm 2026.10.25.1)
+
+- Görünen sürümden yıl kaldırıldı. Windows listesinde MediAsist 10.25.1 gösterilir; version ifadesi kullanılmaz. İç güncelleme kimliği ve sıralaması korunur.
 
 - Analiz ve eksik yayıncı / kaynak tercihleri tek pencerede birleştirildi. MKV ve arşiv ekranlarında dosya / klasör / ZIP / RAR seçimi tek düğmeden yapılır.
 - Sezon yılları kendi sezon ve bölüm tarihlerinden bulunur; otomatik yıl bulma yanlış sezon yıllarını düzeltir. Tarih bulunamazsa dizi genelinin yıl aralığı kullanılmaz.
