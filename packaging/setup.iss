@@ -28,11 +28,58 @@ UninstallDisplayIcon={app}\MediAsist.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=yes
 CloseApplications=no
 RestartApplications=no
+[Languages]
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+[CustomMessages]
+turkish.DesktopShortcut=Masaüstünde kısayol oluştur
+english.DesktopShortcut=Create a desktop shortcut
 [Files]
 Source: "..\dist\MediAsist-Tasinabilir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\MediAsist"; Filename: "{app}\MediAsist.exe"
 [Run]
 Filename: "{app}\MediAsist.exe"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallDelete]
+Type: files; Name: "{autodesktop}\MediAsist.lnk"
+
+[Code]
+var
+  DesktopShortcutCheck: TNewCheckBox;
+  ShortcutPositioned: Boolean;
+
+procedure InitializeWizard;
+begin
+  DesktopShortcutCheck := TNewCheckBox.Create(WizardForm);
+  DesktopShortcutCheck.Parent := WizardForm.FinishedPage;
+  DesktopShortcutCheck.Left := WizardForm.FinishedLabel.Left;
+  DesktopShortcutCheck.Top := 0;
+  DesktopShortcutCheck.Width := WizardForm.FinishedLabel.Width;
+  DesktopShortcutCheck.Height := ScaleY(24);
+  DesktopShortcutCheck.Caption := ExpandConstant('{cm:DesktopShortcut}');
+  DesktopShortcutCheck.Checked := False;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (not ShortcutPositioned) then
+  begin
+    ShortcutPositioned := True;
+    DesktopShortcutCheck.Top := WizardForm.RunList.Top;
+    WizardForm.RunList.Top := WizardForm.RunList.Top + ScaleY(30);
+    WizardForm.RunList.Height := WizardForm.RunList.Height - ScaleY(30);
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpFinished) and (not WizardSilent) and DesktopShortcutCheck.Checked then
+    CreateShellLink(ExpandConstant('{autodesktop}\MediAsist.lnk'),
+      'MediAsist', ExpandConstant('{app}\MediAsist.exe'), '',
+      ExpandConstant('{app}'), ExpandConstant('{app}\MediAsist.exe'), 0, SW_SHOWNORMAL);
+end;
