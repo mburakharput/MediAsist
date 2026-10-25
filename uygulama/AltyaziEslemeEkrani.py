@@ -1,5 +1,6 @@
 from pathlib import Path
 from PySide6 import QtCore as C, QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,card,table,ActionGrid
 from AltyaziEsleme import VIDEO,SUB,plan
 from Profiller import execute,validate
