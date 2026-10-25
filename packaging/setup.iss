@@ -75,10 +75,9 @@ begin
   end;
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  Result := True;
-  if (CurPageID = wpFinished) and (not WizardSilent) and DesktopShortcutCheck.Checked then
+  if (CurStep = ssDone) and (not WizardSilent) and DesktopShortcutCheck.Checked then
     CreateShellLink(ExpandConstant('{autodesktop}\MediAsist.lnk'),
       'MediAsist', ExpandConstant('{app}\MediAsist.exe'), '',
       ExpandConstant('{app}'), ExpandConstant('{app}\MediAsist.exe'), 0, SW_SHOWNORMAL);
