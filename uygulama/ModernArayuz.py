@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W, QtSvg  # Load the SVG runtime before stylesheet image plugins.
+from PanelWidgets import W
 from Profiller import FIELDS, DEFAULTS, FOLDERS, META, LABELS, metadata, target_for, validate, execute, save_profiles
 from EsAltyazi import companion_jobs
 
@@ -418,16 +419,13 @@ class NamingPage(W.QWidget):
         self.rows=[r for r in self.rows if not r['checked']]; self.refresh()
 
     def template_settings(self):
-        dialog=W.QDialog(self); dialog.setWindowTitle('Klasör ve S00 şablonları'); dialog.setMinimumWidth(650)
-        layout=W.QVBoxLayout(dialog); layout.setContentsMargins(26,26,26,26); layout.setSpacing(14)
-        layout.addWidget(label('Kendi klasör düzeniniz','section')); controls={}
-        for key,text,default in [('root_template','Ana klasör','{title} ({series_years})'),('season_template','Sezon klasörü','{title} {season} ({season_years})'),('special_template','S00 (boşsa sezon şablonu)','')]:
-            layout.addWidget(label(text,'muted')); control=W.QLineEdit(self.extras.get(key,default)); layout.addWidget(control); controls[key]=control
-        layout.addWidget(label('Ana ve sezon şablonları için “Özel şablon” düzenini seçin.\nAlanlar: {title}, {year}, {season}, {season_number}, {series_years},\n{season_years}, {start_year}, {end_year}, {season_first}, {season_last}','muted',True))
+        dialog=W.QDialog(self);dialog.setWindowTitle('Klasör düzeni')
+        layout=W.QVBoxLayout(dialog);layout.setContentsMargins(26,26,26,26);layout.setSpacing(14)
+        from KlasorSablonlari import template_controls
+        controls=template_controls(layout,self.extras)
         def commit():
-            self.extras.update({k:v.text().strip() for k,v in controls.items()}); dialog.accept(); self.refresh()
-        layout.addWidget(button('Önizlemeye uygula',commit,'primary')); dialog.exec()
-
+            self.extras.update({k:v.text().strip() for k,v in controls.items()});self.folder.setCurrentText('Özel şablon');dialog.accept();self.refresh()
+        layout.addWidget(button('Klasör düzenini uygula',commit,'primary'));dialog.exec()
     def save_profile(self):
         name=self.profile.currentText().strip()
         if not name: return
@@ -653,10 +651,18 @@ class MainWindow(W.QMainWindow):
         self.nav={}
         for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
-        sl.addStretch();sl.addWidget(button('Ayarlar',self.show_settings)); sl.addSpacing(10);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button); sl.addWidget(label('  ●  Tüm araçlar bu pencerede','eyebrow')); outer.addWidget(sidebar)
+        sl.addStretch();self.sidebar_layout=sl;self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button);self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button); sl.addSpacing(10);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button); sl.addWidget(label('  ●  Tüm araçlar bu pencerede','eyebrow'))
+        from update_ui import display_version
+        from update_config import CONFIG
+        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');sl.addWidget(self.version_label)
+        self.sidebar_controls=[self.update_button,self.settings_button,self.install_button]
+        outer.addWidget(sidebar)
         workspace=W.QWidget(); workspace.setObjectName('workspace'); wl=W.QVBoxLayout(workspace); wl.setContentsMargins(0,0,0,0); wl.setSpacing(0)
         top=W.QFrame(); top.setObjectName('topbar'); top.setFixedHeight(58); tl=W.QHBoxLayout(top); tl.setContentsMargins(32,0,32,0)
         self.crumb=label('İsimlendirme','muted'); tl.addWidget(self.crumb); tl.addStretch(); self.stop_button=button('Durdur',self.stop_task); self.stop_button.hide(); tl.addWidget(self.stop_button); wl.addWidget(top)
+        self.notice_panel=W.QFrame();self.notice_panel.setObjectName('card');nl=W.QHBoxLayout(self.notice_panel)
+        self.notice_text=W.QPlainTextEdit();self.notice_text.setReadOnly(True);self.notice_text.setMaximumHeight(125);nl.addWidget(self.notice_text,1)
+        nl.addWidget(button('Kapat',self.notice_panel.hide));wl.addWidget(self.notice_panel);self.notice_panel.hide()
         self.stack=W.QStackedWidget(); self.stack.setContentsMargins(18,18,18,12); wl.addWidget(self.stack,1); outer.addWidget(workspace,1)
         from ModernModuller import ReviewPage,MKVPage,RecoveryPage,ArchivePage,wire_naming
         self.aux_wrappers={};self.last_workspace='İsimlendirme'
@@ -678,7 +684,14 @@ class MainWindow(W.QMainWindow):
             self.page_wrappers[name]=scroll
         from UygulamaAyarlari import apply_preferences
         apply_preferences(self,self.preferences)
+        from PanelWidgets import register
+        register(self)
         self.navigate(self.preferences['start_page']);self.adapt_layouts(); self.statusBar().showMessage('Hazır · Değişiklikler son onaydan sonra uygulanır.')
+
+    def show_notice(self,title,text,level='info'):
+        self.notice_text.setPlainText(title+'\n'+str(text));self.notice_panel.show()
+        self.notice_panel.setAccessibleName(title)
+        self.statusBar().showMessage(title,7000)
 
     def show_auxiliary(self,name,widget):
         old=self.aux_wrappers.get(name)
@@ -737,7 +750,7 @@ class MainWindow(W.QMainWindow):
         C.QTimer.singleShot(0,self.adapt_layouts)
 
     def dragEnterEvent(self,event):
-        if self._task is None and self.current_menu in self.pages and event.mimeData().hasUrls():event.acceptProposedAction()
+        if self._task is None and not getattr(self,'_inline_panels',[]) and self.current_menu in self.pages and event.mimeData().hasUrls():event.acceptProposedAction()
 
     def dropEvent(self,event):
         self.handle_dropped_paths([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]);event.acceptProposedAction()
@@ -748,6 +761,8 @@ class MainWindow(W.QMainWindow):
         self.add_media_inputs(paths,self.current_menu,getattr(self,'media_recursive',True))
 
     def add_media_inputs(self,paths,destination,recursive=True):
+        if getattr(self,'_inline_panels',[]):
+            self.statusBar().showMessage('Önce açık formu uygulayın veya kapatın.',6000);return False
         if self._task is not None:
             self.statusBar().showMessage('İşlem bitince dosyaları yeniden bırakın.',6000);return False
         from IceriAktarmaEkrani import import_inputs
@@ -825,6 +840,8 @@ class MainWindow(W.QMainWindow):
             self._task.cancel.set();self.stop_button.setEnabled(False);self.statusBar().showMessage('Durdurma istendi; güvenli durma noktası bekleniyor.')
 
     def closeEvent(self,event):
+        if getattr(self,'_inline_panels',[]):
+            self.statusBar().showMessage('Önce açık formu uygulayın veya Vazgeç / geri dön ile kapatın.',7000);event.ignore();return
         if getattr(getattr(self,'poster_panel',None),'busy',False):
             self.statusBar().showMessage('Poster işleminin tamamlanmasını bekleyin.',6000);event.ignore();return
         if self._task is not None:
