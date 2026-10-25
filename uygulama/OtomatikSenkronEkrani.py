@@ -1,6 +1,7 @@
 """Batch auto-sync workspace. Analysis and publication are separate user actions."""
 from pathlib import Path
 from PySide6 import QtCore as C, QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label, button, card, table, ActionGrid
 
 
