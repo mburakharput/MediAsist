@@ -148,7 +148,7 @@ def name_data(path,kind='Dizi'):
 
 def enrich(paths,cancel=None,progress=None,known=None,origins=None):
     """Resolve each series once. Never guess between different identities."""
-    from KolayAdlandirici import search_series,fetch_tvmaze
+    from KolayAdlandirici import search_series,fetch_tvmaze,season_dates
     result={};cache={};known=known or {};origins=origins or {}
     for path in paths:
         check_cancel(cancel);path=Path(path)
@@ -185,14 +185,13 @@ def enrich(paths,cancel=None,progress=None,known=None,origins=None):
                     regular=[s for s in seasons if (s.get('number') or 0)>0]
                     single=show.get('type','').casefold() in ('miniseries','mini-series') or (show.get('status')=='Ended' and len(regular)==1)
                     category='Animasyon' if show.get('type')=='Animation' or 'Animation' in show.get('genres',[]) else 'Belgesel' if show.get('type')=='Documentary' or 'Documentary' in show.get('genres',[]) else 'Mini dizi / tamamlanmış tek sezon' if single else 'Devam eden dizi' if show.get('status')=='Running' else 'Çok sezonlu dizi'
-                    cache[key]=dict(show=show,seasons=seasons,episodes=episodes,single=single,category=category)
+                    cache[key]=dict(show=show,seasons=seasons,episodes=episodes,season_dates=season_dates(seasons,episodes),single=single,category=category)
             info=cache[key];entry=dict(data=data,key=key,**info)
             if 'show' in info:
                 show=info['show'];first=str(show.get('premiered') or '')[:4];last=str(show.get('ended') or '')[:4]
                 data.update(title=show['name'],year=first,start_year=first,end_year=last)
                 season=int(data['season']);number=int(data['number']);end=int(data.get('number_last') or number)
-                dates=next((s for s in info['seasons'] if s.get('number')==season),{})
-                data.update(season_first=str(dates.get('premiereDate') or '')[:4],season_last=str(dates.get('endDate') or '')[:4])
+                data.update(info['season_dates'].get(season,dict(season_first='',season_last='')))
                 names=[next((e.get('name') for e in info['episodes'] if e.get('season')==season and e.get('number')==n),None) for n in range(number,end+1)]
                 if not all(names):entry['error']='Bölüm adı serviste bulunamadı; elle tamamlayın.'
                 else:data['episode_title']=' + '.join(names)

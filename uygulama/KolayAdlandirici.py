@@ -56,8 +56,39 @@ def search_series(name, allow_suggestions=False):
     from DiziAdlari import search
     return search(name,fetch_tvmaze,allow_suggestions)
 
+def season_dates(seasons, episodes=()):
+    """Season-specific dates only. Never copy the show's overall span."""
+    from datetime import date
+    def parsed(value):
+        try:
+            result = date.fromisoformat(value)
+            return result if result <= date.today() else None
+        except (TypeError, ValueError):
+            return None
+    result = {}
+    seasons = list(seasons)
+    listed = {s.get("number") for s in seasons}
+    seasons += [dict(number=n) for n in sorted({e.get("season") for e in episodes if isinstance(e.get("season"), int)} - listed)]
+    for season in seasons:
+        number = season.get('number')
+        if number is None:
+            continue
+        first, last = parsed(season.get('premiereDate')), parsed(season.get('endDate'))
+        rows = [e for e in episodes if e.get('season') == number]
+        aired = [parsed(e.get('airdate')) for e in rows]
+        known = [d for d in aired if d]
+        if not first and known:
+            first = min(known)
+        # A missing/future episode date cannot establish a completed season.
+        if not last and rows and len(known) == len(rows):
+            last = max(known)
+        result[int(number)] = dict(season_first=str(first.year) if first else '',
+                                   season_last=str(last.year) if last else '')
+    return result
+
+
 def series_years(show_id):
-    """Only published date fields from the chosen show; no guessed end years."""
+    """Only published series/season dates; no guessed series end years."""
     from datetime import date
     if not str(show_id).isdigit() or int(show_id)<=0:raise ValueError('Geçersiz dizi kimliği')
     def year(value):
@@ -65,13 +96,16 @@ def series_years(show_id):
         except (TypeError,ValueError):return ''
     show=fetch_tvmaze(f'https://api.tvmaze.com/shows/{int(show_id)}')
     seasons=fetch_tvmaze(f'https://api.tvmaze.com/shows/{int(show_id)}/seasons')
+    dates=season_dates(seasons)
+    if not dates or any(not d['season_first'] or not d['season_last'] for d in dates.values()):
+        try:
+            episodes=fetch_tvmaze(f'https://api.tvmaze.com/shows/{int(show_id)}/episodes?specials=1')
+        except Exception:
+            episodes=[]  # Keep valid season metadata if the fallback is unavailable.
+        dates=season_dates(seasons,episodes)
     first,last=year(show.get('premiered')),year(show.get('ended'))
-    result={'show':show,'series':dict(year=first,start_year=first,end_year=last),'seasons':{}}
-    for season in seasons:
-        number=season.get('number')
-        if number is None:continue
-        result['seasons'][int(number)]=dict(season_first=year(season.get('premiereDate')),season_last=year(season.get('endDate')))
-    return result
+    return {'show':show,'series':dict(year=first,start_year=first,end_year=last),'seasons':dates}
+
 
 def episode_title(show, season, episode, year=None, show_id=None):
     suffix=re.fullmatch(r'(.+?)\s+\(?((?:19|20)\d{2})\)?',show)

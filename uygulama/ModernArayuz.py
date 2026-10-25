@@ -194,7 +194,7 @@ class NamingPage(W.QWidget):
         files, fl = card(); main.addWidget(files, 1)
         fl.setSpacing(9); self.file_tools_layout = fl
         row = W.QHBoxLayout(); row.addWidget(label('Dosyalarınız', 'section')); row.addStretch()
-        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); self.add_button = button('+ Dosya / ZIP / RAR ekle', self.add, 'primary'); fl.addLayout(row)
+        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); self.add_button = button('Dosya / klasör / ZIP / RAR ekle', self.add, 'primary'); fl.addLayout(row)
         file_toolbar = W.QHBoxLayout(); file_toolbar.addWidget(self.add_button)
         self.apply_button = button('Onayla ve uygula', self.apply, 'primary'); file_toolbar.addStretch(); fl.addLayout(file_toolbar)
         self.files = DropTable(); self.files.setHorizontalHeaderLabels(['', 'MEVCUT DOSYA', 'YENİ AD / HEDEF', 'DURUM'])
@@ -212,7 +212,7 @@ class NamingPage(W.QWidget):
         self.files.currentCellChanged.connect(self.show_selected_preview)
         self.files.pathsDropped.connect(owner.handle_dropped_paths)
         fl.addWidget(self.files, 1)
-        self.empty = label('Dosya, klasör veya ZIP / RAR sürükleyin\nveya “Dosya / ZIP / RAR ekle” ile başlayın.', 'muted')
+        self.empty = label('Dosya, klasör veya ZIP / RAR sürükleyin\nveya “Dosya / klasör / ZIP / RAR ekle” ile başlayın.', 'muted')
         self.empty.setAlignment(C.Qt.AlignmentFlag.AlignCenter); fl.addWidget(self.empty)
         actions = ActionGrid([button('Bilgileri düzenle', self.edit_selected),button('İşaretlileri listeden çıkar', self.remove),self.apply_button])
         self.file_actions=actions

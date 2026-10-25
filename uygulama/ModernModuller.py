@@ -93,8 +93,8 @@ class ArchivePage(W.QWidget):
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
         integrity_bar=W.QHBoxLayout();self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button);integrity_bar.addStretch();layout.addLayout(integrity_bar)
         body=W.QHBoxLayout();body.setSpacing(20);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(18);body.addLayout(left,1)
-        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('+ Dosya / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
-        file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addWidget(button('Klasörden video ekle',self.add_folder));file_toolbar.addStretch();fl.addLayout(file_toolbar)
+        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
+        file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addStretch();fl.addLayout(file_toolbar)
         self.grid=table(['','KAYNAK DOSYA','HEDEF KLASÖR','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
         from ModernArayuz import ActionGrid
         actions=ActionGrid([button('Dizi / sezon bilgisi',self.edit_selected),button('İşaretlileri listeden çıkar',self.remove),button('Tümünü seç / kaldır',self.toggle_all),self.apply_button]);fl.addLayout(actions)
@@ -117,7 +117,7 @@ class ArchivePage(W.QWidget):
         rl.addLayout(yeargrid)
         rl.addWidget(button('Yılları seçili dosyalara uygula',self.apply_years))
         self.auto_years_button=button('Yılları otomatik bul',lambda:find_archive_years(self),'primary');rl.addWidget(self.auto_years_button)
-        rl.addWidget(label('TVmaze’den başlangıç / bitiş ve sezon yılları alınır. Yalnız boş alanlar doldurulur; dosyalar taşınmaz.','muted',True))
+        rl.addWidget(label('TVmaze’den başlangıç / bitiş ve sezon yılları alınır. Dizi yıllarında boş alanlar doldurulur; sezon yılları kendi kayıtlarına göre düzeltilir. Dosyalar taşınmaz.','muted',True))
         self.poster_auto=W.QCheckBox('Ekleyince TMDB poster aramasını aç');rl.addWidget(self.poster_auto)
         from PosterEkrani import open_posters
         rl.addWidget(button('Poster / klasör simgesi',lambda:open_posters(self)))
@@ -665,7 +665,7 @@ class MKVPage(W.QWidget):
         super().__init__(); self.owner=owner; self.jobs=[]; self.folder=None
         layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(20)
         layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Ses ve altyazı parçalarını inceleyin; otomatik kuralı kullanın veya korunacakları kendiniz seçin.','muted'))
-        actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Klasör seç ve tara',self.scan)); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
+        actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
         f,fl=card(); fl.addWidget(label('İşlenecek MKV dosyaları','section'));fl.addLayout(actions); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,180);self.grid.setMinimumHeight(130);self.grid.setMaximumHeight(190);fl.addWidget(self.grid);layout.addWidget(f)
         from MKVParcaSecimi import TrackController
         self.track_controller=TrackController(self,layout)
@@ -781,7 +781,7 @@ class RecoveryPage(W.QWidget):
 def wire_naming(page):
     """Add V24 analysis and title controls to the existing Qt profile screen."""
     bar=W.QGridLayout();bar.setHorizontalSpacing(12);bar.setVerticalSpacing(10)
-    commands=[('Analiz et',lambda:analyze_names(page),'primary'),('TMDB / IMDb ile bul',lambda:search_name(page),None),('İç başlığı eşitle',lambda:sync_titles(page),None),('Dizi eşleştir',lambda:match_series(page),None),('Analiz ayarları',lambda:analysis_settings(page),None),('Eksik yayıncı / kaynak',lambda:missing_source(page),None),('Profil biçimine dön',lambda:profile_format(page),None)]
+    commands=[('Analiz et',lambda:analyze_names(page),'primary'),('TMDB / IMDb ile bul',lambda:search_name(page),None),('İç başlığı eşitle',lambda:sync_titles(page),None),('Dizi eşleştir',lambda:match_series(page),None),('Analiz ve yayıncı ayarları',lambda:analysis_settings(page),None),('Profil biçimine dön',lambda:profile_format(page),None)]
     page.command_buttons={};page.command_grid=bar;page.toolbar_controls=[]
     for i,(text,fn,role) in enumerate(commands):
         control=button(text,fn,role);
@@ -812,14 +812,33 @@ def toggle_all(page):
     page.refresh()
 
 def analysis_settings(page):
-    dialog=W.QDialog(page);dialog.setWindowTitle('Analiz ayarları');layout=W.QVBoxLayout(dialog);layout.setContentsMargins(26,26,26,26);layout.setSpacing(16)
-    layout.addWidget(label('Ad ve medya analizi','section'));layout.addWidget(label('Bölüm ve teknik bilgileri bul işlemi doğrudan başlar. Bu isteğe bağlı tercihler, profili kaydettiğinizde profilinizle birlikte saklanır.','muted',True))
-    exact=W.QCheckBox('Profil yerine klasik noktalı ad biçimini kullan');exact.setChecked(page.extras.get('analysis_exact',False));layout.addWidget(exact)
     from VideoBilgisi import SOURCES
-    layout.addWidget(label('Dosyada kaynak türü yoksa kullanılacak değer','muted'));rip=combo(['Bilinmiyor / Ekleme',*SOURCES]);rip.setCurrentText(page.extras.get('analysis_source','Bilinmiyor / Ekleme'));layout.addWidget(rip);layout.addWidget(button('Ayarları uygula',dialog.accept,'primary'))
+    dialog=W.QDialog(page);dialog.setWindowTitle('Analiz ve yayıncı ayarları')
+    layout=W.QVBoxLayout(dialog);layout.setContentsMargins(26,26,26,26);layout.setSpacing(14)
+    layout.addWidget(label('Ad analizi, yayıncı ve kaynak','section'))
+    layout.addWidget(label('Analiz tercihlerini kaydedin; isterseniz seçili dosyaların boş yayıncı ve kaynak alanlarını aynı pencereden doldurun. Asıl dosyalar değişmez.','muted',True))
+    exact=W.QCheckBox('Profil yerine klasik noktalı ad biçimini kullan')
+    exact.setChecked(page.extras.get('analysis_exact',False));layout.addWidget(exact)
+    layout.addWidget(label('Eksik kaynak türü için varsayılan','muted'))
+    rip=combo(['Bilinmiyor / Ekleme',*SOURCES]);rip.setCurrentText(page.extras.get('analysis_source','Bilinmiyor / Ekleme'));layout.addWidget(rip)
+    publisher=W.QLineEdit(page.extras.get('last_publisher',''));publisher.setPlaceholderText('Eksik yayıncı için değer (ör. PSA)');publisher.setObjectName('publisher_value');layout.addWidget(publisher)
+    apply_missing=W.QCheckBox('Seçili dosyalardaki boş yayıncı / kaynak alanlarını da doldur')
+    apply_missing.setEnabled(any(r['checked'] for r in page.rows));layout.addWidget(apply_missing)
+    layout.addWidget(button('Ayarları uygula',dialog.accept,'primary'))
     if dialog.exec()!=W.QDialog.DialogCode.Accepted:return
-    page.extras.update(analysis_exact=exact.isChecked(),analysis_source=rip.currentText())
-    page.owner.statusBar().showMessage('Analiz ayarları güncellendi. Bölüm ve teknik bilgileri bul ile başlayabilirsiniz.',7000)
+    value=publisher.text().strip()
+    try:
+        from Profiller import component
+        if value:component(value)
+    except ValueError as exc:
+        W.QMessageBox.warning(page,'Geçersiz yayıncı',str(exc));return
+    try:
+        if apply_missing.isChecked():fill_missing_source(page,value,rip.currentText() if rip.currentIndex()>0 else '')
+    except ValueError as exc:
+        W.QMessageBox.warning(page,'Önizleme güncellenmedi',str(exc));return
+    page.extras.update(analysis_exact=exact.isChecked(),analysis_source=rip.currentText(),last_publisher=value)
+    page.owner.statusBar().showMessage('Analiz ve yayıncı ayarları güncellendi. Yeni adları önizlemede kontrol edin.',7000)
+
 
 def find_archive_years(page):
     selected=[(row,copy.deepcopy(row['data'])) for row in page.rows if row['checked']]
@@ -856,7 +875,7 @@ def find_archive_years(page):
         results,pending,errors=value;count=0;missing=set()
         from Profiller import SINGLE_FOLDER
         for row,key,updates,show in results:
-            changes={field:text for field,text in updates.items() if text and not row['data'].get(field)}
+            changes={field:text for field,text in updates.items() if text and (not row['data'].get(field) or field in ('season_first','season_last'))}
             if changes:row['data'].update(changes);count+=1
             page.extras.setdefault('series_matches',{})[key]=show
             page.extras['series_matches'][series_key(row['data'])]=show
@@ -872,7 +891,7 @@ def find_archive_years(page):
             chosen=choose_series_match(page,candidates)
             if chosen:page.extras.setdefault('series_matches',{})[key]=chosen;matched=True
         if matched:find_archive_years(page);return
-        page.owner.statusBar().showMessage(f'{count} dosyada boş yıl alanları TVmaze bilgileriyle dolduruldu. Klasör ağacını kontrol edin.',12000)
+        page.owner.statusBar().showMessage(f'{count} dosyada yıl bilgileri güncellendi; sezonlar kendi yayın tarihlerine göre ayrıldı. Klasör ağacını kontrol edin.',12000)
         notes=list(errors.values())
         if missing:notes.append('Bazı tarihler kaynakta yok; bu alanlar boş bırakıldı: '+', '.join(sorted(missing)))
         if notes:W.QMessageBox.information(page,'Yıl bilgileri','\n\n'.join(notes))
@@ -985,31 +1004,29 @@ def analyze_names(page):
     page.owner.run_task(work,done)
 
 def missing_source(page):
-    if not any(r['checked'] for r in page.rows):page.owner.statusBar().showMessage('Yayıncı / kaynak için dosya işaretleyin.',6000);return
-    from VideoBilgisi import SOURCES
-    dialog=W.QDialog(page);dialog.setWindowTitle('Eksik yayıncı ve kaynak');layout=W.QVBoxLayout(dialog);layout.setContentsMargins(26,26,26,26);layout.setSpacing(14)
-    layout.addWidget(label('Yayıncı kutusunun seçili olması yalnızca bu alanı dosya adına dahil eder. Değer boşsa aşağıya PSA gibi bir yayıncı yazın.','muted',True))
-    publisher=W.QLineEdit(page.extras.get('last_publisher',''));publisher.setPlaceholderText('Yayıncıyı buraya yazın: PSA');publisher.setObjectName('publisher_value');rip=combo(['Bilinmiyor / Ekleme',*SOURCES]);layout.addWidget(publisher);layout.addWidget(rip);layout.addWidget(label('Yalnız seçili dosyalardaki boş alanlar doldurulur. Dosya değiştirilmez.','muted',True));layout.addWidget(button('Önizlemeye uygula',dialog.accept,'primary'))
-    if dialog.exec()!=W.QDialog.DialogCode.Accepted:return
-    from Profiller import component
-    try:
-        value=publisher.text().strip()
-        if value:
-            component(value);page.extras['last_publisher']=value
-        for row in page.rows:
-            if not row['checked']:continue
-            missing_group=not row['data'].get('group');missing_rip=not row['data'].get('source')
-            if not row['data'].get('group') and value:row['data']['group']=value
-            if not row['data'].get('source') and rip.currentIndex()>0:row['data']['source']=rip.currentText()
-            if row.get('override_filename'):
-                filename=row['override_filename']
-                if value and missing_group:filename=Path(filename).stem+'-'+value+Path(filename).suffix
-                if rip.currentIndex()>0 and missing_rip:
-                    from VideoBilgisi import replace_preview_source
-                    filename=replace_preview_source(filename,rip.currentText())
-                row['override_filename']=filename
-        page.refresh()
-    except Exception as exc:W.QMessageBox.warning(page,'Önizleme güncellenmedi',str(exc))
+    """Compatibility entry point; all related controls share one dialog."""
+    analysis_settings(page)
+
+
+def fill_missing_source(page, value, source):
+    updates=[]
+    for original in page.rows:
+        row=copy.deepcopy(original)
+        if not row['checked']:continue
+        missing_group=not row['data'].get('group');missing_rip=not row['data'].get('source')
+        if missing_group and value:row['data']['group']=value
+        if missing_rip and source:row['data']['source']=source
+        if row.get('override_filename'):
+            filename=row['override_filename']
+            if value and missing_group:filename=Path(filename).stem+'-'+value+Path(filename).suffix
+            if source and missing_rip:
+                from VideoBilgisi import replace_preview_source
+                filename=replace_preview_source(filename,source)
+            row['override_filename']=filename
+        updates.append((original,row))
+    for original,row in updates:original.update(row)
+    page.refresh()
+
 
 def search_name(page):
     index=checked_index(page)

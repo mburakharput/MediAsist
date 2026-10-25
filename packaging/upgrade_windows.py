@@ -18,6 +18,13 @@ def main():
         install('initial')
         if not (target/(app+'.exe')).is_file() or not list(target.glob('unins*.exe')):
             raise RuntimeError('Installed application/uninstaller missing')
+        if app=='MediAsist':
+            import winreg
+            label='.'.join(version.split('.')[1:])
+            key_path=r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{56a9ea1b-5e25-4c9b-acf3-b576dda217d8}_is1'
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,key_path,0,winreg.KEY_READ|winreg.KEY_WOW64_64KEY) as key:
+                if winreg.QueryValueEx(key,'DisplayName')[0] != 'MediAsist '+label or winreg.QueryValueEx(key,'DisplayVersion')[0] != label:
+                    raise RuntimeError('Installed application label is not the short version')
         marker=target/'synthetic-user-data.txt';marker.write_bytes(b'synthetic user data - preserve')
         appdata=Path(os.environ['LOCALAPPDATA'])/app
         appdata.mkdir(parents=True,exist_ok=True)

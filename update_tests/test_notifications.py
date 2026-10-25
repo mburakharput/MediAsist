@@ -121,3 +121,9 @@ else:
             self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
             self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
+
+class VersionDisplayTests(unittest.TestCase):
+    def test_short_label_preserves_other_version_formats(self):
+        self.assertEqual(ui.display_version("2026.10.25.1"),"10.25.1")
+        self.assertEqual(ui.display_version("1.2.3"),"1.2.3")
+        self.assertEqual(ui.display_version("bad.version"),"bad.version")
