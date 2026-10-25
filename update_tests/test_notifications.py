@@ -114,26 +114,27 @@ else:
                 if predicate():return
                 time.sleep(.01)
             self.fail('Update callback did not complete')
-        def install(self):return ui.install_qt(self.window,CONFIG,self.fake,auto_delay_ms=1)
-        def menu(self):return self.window.menuBar().actions()[-1].menu()
+        def install(self):
+            result=ui.install_qt(self.window,CONFIG,self.fake,auto_delay_ms=1);self.update_button=result[0];return result
+        def button(self):return self.update_button
         def test_startup_notification_and_main_menu(self):
-            self.install();self.pump(lambda:self.info.called);self.assertEqual(self.menu().actions()[0].text(),'Güncellemeleri kontrol et');self.assertIn('9.0.0',self.menu().actions()[1].text());self.fake.download_for_install.assert_not_called()
+            self.install();self.pump(lambda:self.info.called);self.assertEqual(self.window.menuBar().actions(),[]);self.assertIn('9.0.0',self.button().text());self.fake.download_for_install.assert_not_called()
         def test_offline_background_check_stays_quiet(self):
             self.fake.check.side_effect=OSError('offline');button,*_=self.install();self.pump(lambda:self.fake.check.called and button.isEnabled());self.info.assert_not_called();self.warning.assert_not_called()
         def test_no_new_version_does_not_interrupt_startup(self):
             self.fake.check.return_value=None;button,*_=self.install();self.pump(lambda:self.fake.check.called and button.isEnabled());self.info.assert_not_called()
         def test_cancelled_close_never_starts_installation_even_on_later_close(self):
-            self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.window.attempts>0);self.window.allow=True;self.window.close();self.fake.launch_prepared.assert_not_called()
+            self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.button().click();self.pump(lambda:self.window.attempts>0);self.window.allow=True;self.window.close();self.fake.launch_prepared.assert_not_called()
         def test_running_work_is_not_cancelled_for_an_update(self):
             self.window._task=object();self.install();self.pump(lambda:self.info.called)
-            self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.app.processEvents()
+            self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.button().click();self.app.processEvents()
             self.assertEqual(self.window.attempts,0);self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_manual_check_only_informs_without_installing(self):
-            ui.install_qt(self.window,CONFIG,self.fake,auto_check=False)
-            self.menu().actions()[0].trigger();self.pump(lambda:self.info.called)
+            self.update_button=ui.install_qt(self.window,CONFIG,self.fake,auto_check=False)[0]
+            self.button().click();self.pump(lambda:self.info.called)
             self.fake.download_for_install.assert_not_called();self.fake.launch_prepared.assert_not_called()
         def test_successful_close_hands_off_once(self):
-            self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.menu().actions()[1].trigger();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
+            self.window.allow=True;self.install();self.pump(lambda:self.info.called);self.ask.return_value=W.QMessageBox.StandardButton.Yes;self.button().click();self.pump(lambda:self.fake.launch_prepared.called);self.fake.launch_prepared.assert_called_once_with(['helper']);self.ask.assert_not_called()
 
 class VersionDisplayTests(unittest.TestCase):
     def test_short_label_preserves_other_version_formats(self):
