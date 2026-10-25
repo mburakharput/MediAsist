@@ -124,7 +124,7 @@ def download(config,item):
         raise
 
 """Verified in-place update handoff; no forced close and no silent data loss."""
-def installation_command(path,config,item):
+def installation_command(path,config,item,*,repair=False):
     import sys
     path=Path(path).resolve()
     if os.name!='nt' or not getattr(sys,'frozen',False):
@@ -132,7 +132,7 @@ def installation_command(path,config,item):
     executable=Path(sys.executable).resolve();directory=executable.parent
     if executable.name.casefold()!=(config['asset_prefix']+'.exe').casefold() or not any(directory.glob('unins*.exe')):
         raise UpdateError('Önce uygulamayı Setup ile kurun. Taşınabilir kopya otomatik olarak değiştirilmez.')
-    if path.name!=item['name'] or version(item['version'])<=version(config['version']):
+    if path.name!=item['name'] or version(item['version'])<version(config['version']) or (not repair and version(item['version'])==version(config['version'])):
         raise UpdateError('Güncelleme sürümü veya kurulum adı eşleşmiyor.')
     if path.stat().st_size!=item['size'] or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']:
         raise UpdateError('Kurulum dosyası değişmiş; güncelleme durduruldu.')
@@ -171,3 +171,12 @@ def download_for_install(config,item):
     path=download(config,item)
     return installation_command(path,config,item)
 
+
+
+def download_for_repair(config):
+    # Only a signed current/newer installer can repair this exact installed app.
+    item=check(dict(config,version='0.0.0'))
+    if not item or version(item['version'])<version(config['version']):
+        raise UpdateError('Bu sürüm için doğrulanmış onarım paketi bulunamadı.')
+    path=download(config,item)
+    return installation_command(path,config,item,repair=True)
