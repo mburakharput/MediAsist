@@ -1,19 +1,25 @@
 """Main-menu update checks, quiet startup checks and safe install handoff."""
 import queue,threading
 
+def display_version(value):
+    """Short label only; signed versions and update ordering stay unchanged."""
+    parts=str(value).split(".")
+    return ".".join(parts[1:]) if len(parts)==4 and len(parts[0])==4 and all(p.isdigit() for p in parts) else str(value)
+
 def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     from PySide6 import QtCore as C,QtWidgets as W
     events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set())
     button=W.QPushButton('Güncellemeleri kontrol et',window);window.statusBar().addPermanentWidget(button)
     menu=window.menuBar().addMenu('Güncellemeler')
     check_action=menu.addAction('Güncellemeleri kontrol et');install_action=menu.addAction('Güncelleştir');install_action.setEnabled(False)
+    current_action=menu.addAction('MediAsist '+display_version(config['version']));current_action.setEnabled(False)
     timer=C.QTimer(window);timer.setInterval(80)
     auto_timer=C.QTimer(window);auto_timer.setInterval(6*60*60*1000)
     startup=C.QTimer(window);startup.setSingleShot(True)
     def refresh():
         item=state['item'];button.setEnabled(not state['busy']);check_action.setEnabled(not state['busy']);install_action.setEnabled(bool(item) and not state['busy'])
-        label=('İndiriliyor ve doğrulanıyor...' if state.get('kind')=='install' else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir · '+item['version'] if item else 'Güncellemeleri kontrol et'
-        button.setText(label);install_action.setText('Güncelleştir · '+item['version'] if item else 'Güncelleştir');menu.setTitle('Güncellemeler · Yeni sürüm' if item else 'Güncellemeler')
+        label=('İndiriliyor ve doğrulanıyor...' if state.get('kind')=='install' else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir · '+display_version(item['version']) if item else 'Güncellemeleri kontrol et'
+        button.setText(label);install_action.setText('Güncelleştir · '+display_version(item['version']) if item else 'Güncelleştir');menu.setTitle('Güncellemeler · Yeni sürüm' if item else 'Güncellemeler')
     def start(fn,kind,background=False):
         if state['busy'] or not state['alive']:return
         state.update(busy=True,kind=kind,background=background);refresh()
@@ -48,7 +54,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
         state['item']=value;refresh()
         if value:
             if not state['background'] or value['version'] not in state['announced']:
-                state['announced'].add(value['version']);W.QMessageBox.information(window,'Güncelleme mevcut',value['version']+' sürümü hazır. Ana menüde Güncellemeler → Güncelleştir seçeneğini kullanabilirsin.')
+                state['announced'].add(value['version']);W.QMessageBox.information(window,'Güncelleme mevcut',display_version(value['version'])+' sürümü hazır. Ana menüde Güncellemeler → Güncelleştir seçeneğini kullanabilirsin.')
         elif not state['background']:W.QMessageBox.information(window,'Güncelleme','Daha yeni yayımlanmış sürüm bulunamadı.')
     def check(background=False):start(lambda:updater.check(config),'check',background)
     timer.timeout.connect(poll);button.clicked.connect(lambda:offer(state['item']) if state['item'] else check(False));check_action.triggered.connect(lambda:check(False));install_action.triggered.connect(lambda:offer(state['item']))
