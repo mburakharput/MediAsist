@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ['QT_QPA_PLATFORM']='offscreen'
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'uygulama'))
-from PySide6 import QtWidgets as W
+from PanelWidgets import W
 from DosyaButunluguEkrani import IntegrityPage
 class Owner:
  def return_to_workspace(self):pass

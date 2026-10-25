@@ -1,5 +1,6 @@
 """Explicit Qt controls for reversible, previewed subtitle transforms."""
 from PySide6 import QtWidgets as W,QtCore as C
+from PanelWidgets import W
 from ModernArayuz import label,button,combo,table
 from AltyaziMotoru import millis,stamp,issues
 from AltyaziAraclari import two_points,fps_convert,line_wrap,replace_text,insert_text,differences,validate_cues

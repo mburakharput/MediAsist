@@ -1,6 +1,7 @@
 """Inline, read-only archive integrity controls."""
 from pathlib import Path
 from PySide6 import QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,table,ActionGrid
 from DosyaButunlugu import scan,read_manifest,write_manifest
 

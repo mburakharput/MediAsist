@@ -1,3 +1,11 @@
+## 10.25.2 (iç sürüm 2026.10.25.2)
+
+- Güncellemeler sol menüde Ayarlar’ın üstüne taşındı; kısa sürüm sol altta gösterilir.
+- Dosya seçiciler dışında formlar ve onaylar ana çalışma alanında açılır; bildirimler uygulama içinde gösterilir.
+- Klasör düzeni anlaşılır hazır seçenekler ve canlı örnek ağaçla düzenlenir; gelişmiş şablonlar korunur.
+- Bileşenler taranır; hazırsa indirme yapılmaz, eksikse imzalı kurulum paketiyle mevcut kurulum onarılır. Word isteğe bağlıdır.
+- Kurulum Türkçe / İngilizce seçilebilir; bitiş ekranında isteğe bağlı masaüstü kısayolu oluşturulabilir.
+
 ## 10.25.1 (iç sürüm 2026.10.25.1)
 
 - Görünen sürümden yıl kaldırıldı. Windows listesinde MediAsist 10.25.1 gösterilir; version ifadesi kullanılmaz. İç güncelleme kimliği ve sıralaması korunur.

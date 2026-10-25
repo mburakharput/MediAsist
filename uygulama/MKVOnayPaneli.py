@@ -1,6 +1,7 @@
 """MKV's final plan stays in the workspace; no modal or native English buttons."""
 import copy
 from PySide6 import QtCore as C,QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,card,ActionGrid
 from SesIzAdlari import LANGUAGES,metadata_changes
 

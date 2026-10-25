@@ -3,6 +3,7 @@ import html
 import re
 from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+from PanelWidgets import W
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from AltyaziMotoru import stamp
 

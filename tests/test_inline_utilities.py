@@ -34,7 +34,7 @@ class InlineUtilityTests(unittest.TestCase):
   self.assertEqual(self.w.current_menu,'Bileşenler');
   with patch.object(self.w,'add_media_inputs',side_effect=AssertionError('Utility page must not import files')):self.assertFalse(self.w.handle_dropped_paths(['ignored.mkv']))
   view=self.w.stack.currentWidget().findChild(W.QTableWidget);self.assertGreater(view.rowCount(),7)
-  self.find_button('Yeniden kontrol et').click();self.find_button('Çalışma alanına dön').click();self.assertEqual(self.w.current_menu,'İsimlendirme')
+  self.find_button('Bileşenleri tara').click();self.find_button('Çalışma alanına dön').click();self.assertEqual(self.w.current_menu,'İsimlendirme')
  def test_analysis_explains_preview_and_pressed_color(self):
   b=self.w.naming.command_buttons['Analiz et'];self.assertEqual(b.text(),'Bölüm ve teknik bilgileri bul');self.assertIn('Onayla ve uygula',b.toolTip());self.assertIn('QPushButton#primary:pressed',self.app.styleSheet())
 if __name__=='__main__':unittest.main()
