@@ -1,6 +1,7 @@
 """Native workspace for searching candidates for already-confirmed missing episodes."""
 import copy
 from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,table,card,ActionGrid
 from EksikBolumKaynaklari import make_jobs,run_search,SourceClient,query_url,link_info,source_url
 
