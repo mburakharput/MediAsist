@@ -38,6 +38,19 @@ class InstallHandoff(unittest.TestCase):
     def test_portable_installation_is_not_silently_converted(self):
         (self.root/'unins000.exe').unlink()
         with self.assertRaises(u.UpdateError):self.prepare()
+    def test_repair_allows_only_signed_current_or_newer_installer(self):
+        equal=dict(ITEM,version=CONFIG['version'],name='App-'+CONFIG['version']+'-Setup-x64.exe')
+        path=self.root/equal['name'];path.write_bytes(b'MZ')
+        with patch.object(sys,'frozen',True,create=True),patch.object(sys,'executable',str(self.exe)),patch.object(u,'authenticate') as verify:
+            with self.assertRaises(u.UpdateError):u.installation_command(path,CONFIG,equal)
+            u.installation_command(path,CONFIG,equal,repair=True);verify.assert_called_once()
+        with patch.object(u,'check',return_value=dict(ITEM,version='0.1.0')),patch.object(u,'download') as download:
+            with self.assertRaises(u.UpdateError):u.download_for_repair(CONFIG)
+            download.assert_not_called()
+    def test_repair_download_is_verified_before_handoff(self):
+        with patch.object(u,'check',return_value=ITEM),patch.object(u,'download',return_value=self.setup) as download,patch.object(u,'installation_command',return_value=['repair-helper']) as prepare:
+            self.assertEqual(u.download_for_repair(CONFIG),['repair-helper'])
+            download.assert_called_once_with(CONFIG,ITEM);prepare.assert_called_once_with(self.setup,CONFIG,ITEM,repair=True)
     def test_launcher_is_hidden_and_nonblocking(self):
         with patch.object(u.subprocess,'Popen') as launch:u.launch_prepared(['trusted-helper'])
         self.assertTrue(launch.call_args.kwargs['creationflags'] & 0x08000000)
