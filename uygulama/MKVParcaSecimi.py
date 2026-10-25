@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 from PySide6 import QtCore as C, QtWidgets as W
+from PanelWidgets import W
 from SesIzAdlari import track_name_update,has_metadata_changes
 from ModernArayuz import label,button,card,table,ActionGrid
 
