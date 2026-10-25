@@ -1,5 +1,6 @@
 from pathlib import Path
 from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,table
 from PosterMotoru import search,download_poster,install,restore,save_token,load_token
 from Yollar import ANA_KLASOR
