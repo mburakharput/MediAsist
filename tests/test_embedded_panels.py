@@ -26,7 +26,15 @@ class EmbeddedPanels(unittest.TestCase):
         layout=self.w.sidebar_layout
         self.assertLess(layout.indexOf(self.w.update_button),layout.indexOf(self.w.settings_button))
         self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.version_label)
-        self.assertEqual(self.w.version_label.text(),'10.25.2')
+        self.assertEqual(self.w.version_label.text(),'10.25.3')
+    def test_only_sidebar_update_control_and_no_redundant_footer(self):
+        from update_ui import install_qt
+        from update_config import CONFIG
+        control,*_=install_qt(self.w,CONFIG,Mock(),auto_check=False)
+        self.assertIs(control,self.w.update_button)
+        self.assertEqual(self.w.menuBar().actions(),[])
+        self.assertEqual([b for b in self.w.findChildren(Qt.QPushButton) if b.text()=='Güncellemeler'],[control])
+        self.assertFalse(any('Tüm araçlar' in label.text() for label in self.w.findChildren(Qt.QLabel)))
     def test_real_form_is_embedded_and_cancel_restores_workspace(self):
         previous=self.w.stack.currentWidget();dialog=Dialog(self.w);dialog.setWindowTitle('Test form')
         layout=W.QVBoxLayout(dialog);layout.addWidget(W.QLineEdit('Keep'))
