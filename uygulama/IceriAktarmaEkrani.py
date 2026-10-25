@@ -1,6 +1,7 @@
 """Route mixed drops to the active page; stage ZIPs before planning."""
 from pathlib import Path
 from PySide6 import QtWidgets as W
+from PanelWidgets import W
 from IceriAktarma import discover,enrich,VIDEO,SUB,name_data,is_archive
 from GuvenliDosya import Cancelled
 
