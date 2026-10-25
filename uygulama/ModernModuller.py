@@ -5,6 +5,7 @@ import re
 import threading
 from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+from PanelWidgets import W
 from ModernArayuz import label,button,card,table,combo,BASE
 from IslemUyarlari import install_manual_rules,accept_sentence,inspect_word_files,mkv_scan,mkv_clean
 
@@ -72,7 +73,18 @@ def show_installation_status(owner):
                 item=W.QTableWidgetItem(text);item.setToolTip(row[4] or text);view.setItem(i,j,item)
         view.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch);view.resizeRowsToContents()
     refresh()
-    bar=W.QHBoxLayout();bar.addWidget(button('Yeniden kontrol et',refresh))
+    bar=W.QHBoxLayout();bar.addWidget(button('Bileşenleri tara',refresh))
+    def repair():
+        rows=installation_checks()
+        missing=[row[0] for row in rows if row[1] in ('Paket eksik','Bileşen eksik','Bulunamadı','Kontrol gerekli','Sınırlı destek')]
+        refresh()
+        if not missing:owner.show_notice('Bileşenler hazır','Gerekli bileşenler bulundu. Ek indirme veya kurulum yapılmadı.');return
+        action=getattr(owner,'repair_components',None)
+        if action is None:owner.show_notice('Onarım kullanılamıyor','Onarım kurulu MediAsist uygulamasında kullanılabilir.');return
+        if owner.confirm('Eksik bileşenler tamamlansın mı?', 'Eksik veya kontrol gerektirenler: '+', '.join(missing)+'\nİmzalı kurulum paketi indirilerek mevcut kurulum onarılacak. Kişisel veriler korunur; Windows yönetici onayı gerekir.'):
+            action()
+    bar.addWidget(button('Eksik bileşenleri tamamla',repair))
+    layout.addWidget(label('Önce mevcut bileşenler taranır. Hazırsa indirme yapılmaz. Eksik bileşenler için imzalı kurulum paketiyle mevcut kurulum onarılır; ayrı bir araç kurulmaz. Word isteğe bağlıdır ve otomatik yüklenmez.','muted',True))
     def word_test():
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();bar.addWidget(button('Çalışma alanına dön',owner.return_to_workspace,'primary'));layout.addLayout(bar)
@@ -396,11 +408,12 @@ class ArchivePage(W.QWidget):
         if not p:return
         self.extras={k:v for k,v in p.items() if k in ['root_template','season_template','special_template','series_matches']};self.folder.setCurrentText(p['folder']);defaults=self.folder_layer_defaults(p['folder']);self.set_folder_layers(p.get('include_series_folder',defaults[0]),p.get('include_season_folder',defaults[1]));self.subtitles.setChecked(p.get('include_subtitles',False));self.refresh()
     def templates(self):
-        dialog=W.QDialog(self);dialog.setWindowTitle('Klasör şablonları');layout=W.QFormLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16);controls={}
-        for key,title,default in [('root_template','Ana klasör','{title} ({series_years})'),('season_template','Sezon klasörü','{title} {season} ({season_years})'),('special_template','S00 (isteğe bağlı)','')]:
-            control=W.QLineEdit(self.extras.get(key,default));control.setMinimumWidth(400);controls[key]=control;layout.addRow(title,control)
-        layout.addRow(label('Özel ana/sezon şablonları için “Özel şablon” düzenini seçin.','muted',True));layout.addRow(button('Önizlemeye uygula',dialog.accept,'primary'))
-        if dialog.exec()==W.QDialog.DialogCode.Accepted:self.extras.update({k:v.text().strip() for k,v in controls.items()});self.refresh()
+        dialog=W.QDialog(self);dialog.setWindowTitle('Klasör düzeni');layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(14)
+        from KlasorSablonlari import template_controls
+        controls=template_controls(layout,self.extras)
+        layout.addWidget(button('Klasör düzenini uygula',dialog.accept,'primary'))
+        if dialog.exec()==W.QDialog.DialogCode.Accepted:
+            self.extras.update({k:v.text().strip() for k,v in controls.items()});self.folder.setCurrentText('Özel şablon');self.refresh()
     def save_profile(self):
         from Profiller import save_profiles,DEFAULTS
         from ModernArayuz import PROFILE_FILE
