@@ -98,6 +98,23 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.page.text.setPlainText('Başka cümle.')
         self.page.commit()
         self.assertEqual(self.page.future,[])
+    def test_remove_input_keeps_source_file(self):
+        original=self.source.read_bytes()
+        self.assertEqual(self.page.input_list.count(),1)
+        self.page.remove_input()
+        self.assertEqual(self.page.input_list.count(),0)
+        self.assertEqual(self.page.cues,[])
+        self.assertIsNone(self.page.path)
+        self.assertEqual(self.source.read_bytes(),original)
+
+    def test_remove_dirty_input_can_be_cancelled(self):
+        self.page.text.setPlainText('Kaydedilmemiş taslak')
+        with patch.object(self.window,'confirm',return_value=False):
+            self.page.remove_input()
+        self.assertEqual(self.page.input_list.count(),1)
+        self.assertEqual(self.page.path,self.source)
+        self.assertTrue(self.source.exists())
+
     def test_many_videos_scroll_to_last_and_preserve_position(self):
         naming=self.window.naming;paths=[]
         for i in range(1,41):
