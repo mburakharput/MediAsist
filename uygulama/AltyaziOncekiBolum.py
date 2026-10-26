@@ -1,6 +1,7 @@
 """Preview-safe recurring recap subtitle normalization across SRT episodes."""
 import re
 from AltyaziMotoru import read_srt, save_srt_in_place
+from AltyaziOncekiBolumKalibi import recap_caption
 
 DEFAULT_PATTERNS = (
     r"(?:.{1,65}?\s+)?(?:da|de|ta|te)\s+daha\s+önce\.{0,3}",
@@ -16,7 +17,7 @@ def recap_matches(text, patterns=DEFAULT_PATTERNS):
         return False
     return any(re.fullmatch(pattern,plain,re.I) is not None for pattern in patterns)
 
-def planned_changes(paths, replacement, *, first_seconds=180):
+def planned_changes(paths, replacement, *, first_seconds=180, auto_title=False):
     if not replacement.strip() or "\n" in replacement or "-->" in replacement:
         raise ValueError("Standart ifade tek satırlık geçerli bir metin olmalı.")
     if not 0 < first_seconds <= 3600:
@@ -24,12 +25,13 @@ def planned_changes(paths, replacement, *, first_seconds=180):
     changes=[]
     for path in paths:
         raw,cues=read_srt(path)
+        target=recap_caption(path) if auto_title else replacement.strip()
         hits=[]
         for i,cue in enumerate(cues):
             if cue["start"]>first_seconds*1000:
                 break
             if recap_matches(cue["text"]):
-                hits.append((i,cue["text"],replacement.strip()))
+                hits.append((i,cue["text"],target))
         if hits:
             changes.append((path,raw,cues,hits))
     return changes
