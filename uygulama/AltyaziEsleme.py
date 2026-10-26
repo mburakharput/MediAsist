@@ -39,7 +39,7 @@ def plan(videos,subtitles,manual=None,preserve=True):
                 elif title(sub):candidates=[]
             reason='Bölüm eşleşti'
         video=candidates[0] if len(candidates)==1 else None
-        target=sub.with_name(video.stem+(suffix_tags(sub) if preserve else '')+sub.suffix) if video else None
+        target=video.with_name(video.stem+(suffix_tags(sub) if preserve else '')+sub.suffix) if video else None
         state=reason if video else ('Birden fazla aday: elle seçin' if candidates else 'Eşleşme yok: elle seçin')
         if video and episode(sub) is not None and episode(video)!=episode(sub) and chosen is None:video=None;target=None;state='Bölüm bilgisi farklı'
         rows.append(dict(source=sub,video=video,target=target,state=state))
