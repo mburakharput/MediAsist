@@ -15,7 +15,7 @@ from update_signature import verify
 MAX_ARCHIVE = 32 * 1024 * 1024
 MAX_FILE = 8 * 1024 * 1024
 MAX_FILES = 32
-_ALLOWED = re.compile(r"uygulama/[A-Za-z_][A-Za-z_0-9]*\\.py\\Z")
+_ALLOWED = re.compile(r"uygulama/[A-Za-z_][A-Za-z_0-9]*\.py\Z")
 
 
 class PatchError(ValueError):
@@ -38,7 +38,7 @@ def verify_patch(config, manifest_bytes, signature_hex, archive_bytes):
         raise PatchError("Yama kaydı geçersiz.")
     if type(manifest["schema"]) is not int or manifest["schema"] != 1 or manifest["app"] != config["asset_prefix"]:
         raise PatchError("Yama uygulaması uyuşmuyor.")
-    if manifest["base_version"] != config["version"] or not re.fullmatch(r"\\d+(?:\\.\\d+){3}", manifest["version"]):
+    if manifest["base_version"] != config["version"] or not re.fullmatch(r"\d+(?:\.\d+){3}", manifest["version"]):
         raise PatchError("Yama temel sürümü uyuşmuyor.")
     if hashlib.sha256(archive_bytes).hexdigest() != manifest["archive_sha256"]:
         raise PatchError("Yama arşivi değiştirilmiş.")
