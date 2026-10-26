@@ -14,7 +14,7 @@ class RecapPronunciationTests(unittest.TestCase):
         self.assertEqual(recap_caption("Breaking.Bad.S01E02.srt",locative="de",template="X'te geçen sezon..."),"<i>Breaking Bad'de geçen sezon...</i>")
 
     def test_automatic_locative_and_genitive_for_turkish_title(self):
-        self.assertEqual(recap_caption("Masumlar.Apartmani.S01E01.srt"),"<i>Masumlar Apartmani'da daha önce...</i>")
+        self.assertEqual(recap_caption("Kara.Sevda.S01E01.srt"),"<i>Kara Sevda'da daha önce...</i>")
         self.assertEqual(recap_caption("Gönül.Dağı.S02E07.srt",template="X'in önceki bölümlerinde..."),"<i>Gönül Dağı'nın önceki bölümlerinde...</i>")
         self.assertEqual(recap_caption("Çiçek.S01E01.srt"),"<i>Çiçek'te daha önce...</i>")
         self.assertEqual(recap_caption("Ada.S01E01.srt",template="X'in önceki bölümlerinde..."),"<i>Ada'nın önceki bölümlerinde...</i>")
