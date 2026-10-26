@@ -1,7 +1,7 @@
 """Safe verification and staging of small signed updates.
 
-This module never executes or installs patch code. Activation requires a
-separately reviewed, rollback-capable bootstrap in a future full installer.
+This module never executes or installs patch code. patch_runtime supplies the
+rollback-capable bootstrap, delivered through a new full installer.
 """
 import hashlib
 import io
@@ -31,7 +31,14 @@ def verify_patch(config, manifest_bytes, signature_hex, archive_bytes):
     try:
         signature = bytes.fromhex(signature_hex.strip())
         key = bytes.fromhex(config["signing_public_key"])
-        manifest = json.loads(manifest_bytes.decode("ascii"))
+        def unique(pairs):
+            result = {}
+            for name, value in pairs:
+                if name in result:
+                    raise ValueError('Duplicate manifest field')
+                result[name] = value
+            return result
+        manifest = json.loads(manifest_bytes.decode("ascii"), object_pairs_hook=unique)
     except (ValueError, TypeError, KeyError, UnicodeError) as exc:
         raise PatchError("Yama imzası veya kaydı okunamıyor.") from exc
     if not verify(key, manifest_bytes, signature):
@@ -40,7 +47,7 @@ def verify_patch(config, manifest_bytes, signature_hex, archive_bytes):
         raise PatchError("Yama kaydı geçersiz.")
     if type(manifest["schema"]) is not int or manifest["schema"] != 1 or manifest["app"] != config["asset_prefix"]:
         raise PatchError("Yama uygulaması uyuşmuyor.")
-    if manifest["base_version"] != config["version"] or not re.fullmatch(r"\d+(?:\.\d+){3}", manifest["version"]):
+    if manifest["base_version"] != config["version"] or not isinstance(manifest["version"], str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", manifest["version"]):
         raise PatchError("Yama temel sürümü uyuşmuyor.")
     if hashlib.sha256(archive_bytes).hexdigest() != manifest["archive_sha256"]:
         raise PatchError("Yama arşivi değiştirilmiş.")
@@ -54,6 +61,8 @@ def verify_patch(config, manifest_bytes, signature_hex, archive_bytes):
             names = bundle.namelist()
             if len(names) != len(expected) or len(set(names)) != len(names) or set(names) != set(expected):
                 raise PatchError("Yama içeriği beklenen dosyalarla eşleşmiyor.")
+            if sum(info.file_size for info in bundle.infolist()) > MAX_ARCHIVE:
+                raise PatchError("Yama açılmış boyut sınırını aşıyor.")
             result = {}
             for info in bundle.infolist():
                 if info.is_dir() or info.file_size > MAX_FILE or info.flag_bits & 1:
@@ -85,3 +94,4 @@ def stage_patch(config, manifest_bytes, signature_hex, archive_bytes):
     except BaseException:
         shutil.rmtree(root)
         raise
+

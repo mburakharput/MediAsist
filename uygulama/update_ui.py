@@ -8,6 +8,8 @@ def display_version(value):
 
 def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     from PySide6 import QtCore as C,QtWidgets as W
+    from patch_runtime import mark_healthy
+    C.QTimer.singleShot(5000, mark_healthy)
     events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set(),progress=None)
     button=getattr(window,'update_button',None)
     if button is None:
@@ -78,4 +80,5 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     startup.timeout.connect(lambda:check(True));auto_timer.timeout.connect(lambda:check(True))
     if auto_check:startup.start(auto_delay_ms);auto_timer.start()
     return button,timer,startup,auto_timer
+
 
