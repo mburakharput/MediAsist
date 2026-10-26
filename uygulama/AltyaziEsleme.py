@@ -1,4 +1,4 @@
-"""Conservative episode matching; videos are never renamed."""
+"""Conservative episode matching; explicit bidirectional matching with safe destination planning."""
 import os
 import re
 from pathlib import Path
@@ -22,7 +22,7 @@ def suffix_tags(path):
     parts=re.split(r'[. _-]+',Path(path).stem);out=[]
     while parts and parts[-1].casefold() in TAGS:out.insert(0,parts.pop())
     return ''.join('.'+s for s in out)
-def plan(videos,subtitles,manual=None,preserve=True):
+def plan(videos,subtitles,manual=None,preserve=True,rename_video=False):
     videos=list(map(Path,videos));manual=manual or {};rows=[]
     for sub in map(Path,subtitles):
         chosen=manual.get(str(sub));reason=''
@@ -42,16 +42,25 @@ def plan(videos,subtitles,manual=None,preserve=True):
         target=video.with_name(video.stem+(suffix_tags(sub) if preserve else '')+sub.suffix) if video else None
         state=reason if video else ('Birden fazla aday: elle seçin' if candidates else 'Eşleşme yok: elle seçin')
         if video and episode(sub) is not None and episode(video)!=episode(sub) and chosen is None:video=None;target=None;state='Bölüm bilgisi farklı'
-        rows.append(dict(source=sub,video=video,target=target,state=state))
-    jobs=[(r['source'],r['target']) for r in rows if r['target']]
+        jobs=[]
+        if video:
+            if rename_video:
+                tags=suffix_tags(sub)
+                stem=sub.stem[:-len(tags)] if tags else sub.stem
+                target=video.with_name(stem+video.suffix)
+                jobs=[(video,target),(sub,video.parent/sub.name)]
+            else:jobs=[(sub,target)]
+        rows.append(dict(source=sub,video=video,target=target,state=state,jobs=jobs))
     from collections import Counter
-    counts=Counter(str(t.resolve()).casefold() for s,t in jobs)
+    counts=Counter(str(t.resolve()).casefold() for r in rows for s,t in r['jobs'])
+    video_counts=Counter(str(r['video'].resolve()).casefold() for r in rows if r['video'])
     for r in rows:
         if r['target']:
-            errors=validate([(r['source'],r['target'])])
-            if counts[str(r['target'].resolve()).casefold()]>1:errors.append('Aynı hedefe birden fazla altyazı')
+            errors=validate(r['jobs'])
+            if any(counts[str(t.resolve()).casefold()]>1 for s,t in r['jobs']):errors.append('Aynı hedefe birden fazla dosya')
+            if rename_video and video_counts[str(r['video'].resolve()).casefold()]>1:errors.append('Bir video için birden fazla altyazı seçildi; elle tek eş seçin')
             if errors:r['state']='Çakışma: '+errors[0];r['blocked']=True
-            elif r['source']==r['target']:r['state']='Zaten aynı'
+            elif all(s==t for s,t in r['jobs']):r['state']='Zaten aynı'
     return rows
 
 def audit_archive(folder,cancel=None,progress=None):
