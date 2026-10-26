@@ -1,1 +1,1 @@
-CONFIG = {'version': '2026.10.26.1', 'repository': 'mburakharput/uygulama-guncellemeleri', 'asset_prefix': 'MediAsist', 'signing_public_key': '89827de7d64c2802ffc7095d3df77d92c0408090e494f02e98c2a58268fac304', 'tag_prefix': 'MediAsist-v', 'install_scope': 'machine'}
+CONFIG = {'version': '2026.10.26.3', 'repository': 'mburakharput/uygulama-guncellemeleri', 'asset_prefix': 'MediAsist', 'signing_public_key': '89827de7d64c2802ffc7095d3df77d92c0408090e494f02e98c2a58268fac304', 'tag_prefix': 'MediAsist-v', 'install_scope': 'machine'}
