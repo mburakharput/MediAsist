@@ -522,9 +522,9 @@ class StudioPage(W.QWidget):
         insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
         insertbar.addStretch()
         bl.addLayout(insertbar)
-        self.save_button=button('Onayla ve uygula',self.save,'primary',tooltip='Düzenlediğiniz metin ve zamanları yeni bir SRT dosyasına kaydeder. Kaynak dosyanın üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Word / gelişmiş onarım',owner.open_review),self.save_button]);bl.addLayout(editbar)
+        self.save_button=button('Onayla ve uygula',self.save,'primary',tooltip='Düzenlediğiniz metin ve zamanları yeni bir SRT dosyasına kaydeder. Kaynak dosyanın üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',owner.open_review),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); outer.addLayout(bottom)
-        outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme oturumları Yazım ve onarım sekmesindedir.','muted',True))
+        outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme araçları aynı çalışma ekranında açılır.','muted',True))
 
     def apply_format(self):
         from AltyaziBicimIslemleri import transform
@@ -853,7 +853,13 @@ class MainWindow(W.QMainWindow):
         self.archive=ArchivePage(self); self.studio=StudioPage(self); self.review=ReviewPage(self)
         from StudioAraclari import wire_studio
         wire_studio(self.studio)
-        self.studio_tabs=W.QTabWidget(); self.studio_tabs.addTab(self.studio,'Metin ve zamanlama'); self.studio_tabs.addTab(self.review,'Yazım ve onarım')
+        self.studio_workspace=W.QSplitter(C.Qt.Orientation.Vertical)
+        self.studio_workspace.setChildrenCollapsible(False)
+        self.studio_workspace.addWidget(self.studio)
+        self.studio_workspace.addWidget(self.review)
+        self.review.hide()
+        self.studio_tabs=W.QTabWidget()
+        self.studio_tabs.addTab(self.studio_workspace,'Metin, zamanlama ve yazım' )
         from AltyaziEslemeEkrani import PairPage
         self.pairing=PairPage(self);self.studio_tabs.addTab(self.pairing,'Video–altyazı eşleştir');self.studio_tabs.currentChanged.connect(lambda _:C.QTimer.singleShot(0,self.adapt_layouts))
         from OtomatikSenkronEkrani import AutoSyncPage
@@ -967,7 +973,27 @@ class MainWindow(W.QMainWindow):
         layout.addLayout(actions); return dialog.exec()==W.QDialog.DialogCode.Accepted
 
     def open_review(self):
-        self.navigate('Altyazı Stüdyosu');self.studio_tabs.setCurrentWidget(self.review)
+        self.navigate('Altyazı Stüdyosu')
+        self.studio_tabs.setCurrentWidget(self.studio_workspace)
+        if not self.studio.commit():return
+        if self.review.isVisible():
+            self.review.hide()
+            return
+        paths=[str(p) for p in self.studio.inputs if p.suffix.lower()=='.srt']
+        self.review.show()
+        self.studio_workspace.setSizes([580,410])
+        if not paths:
+            self.statusBar().showMessage('Yazım ve onarım için önce bir SRT ekleyin.',6000)
+            return
+        def load(cancel,progress):
+            from OnarmaOnizleme import Review
+            found=[]
+            for index,path in enumerate(paths):
+                if cancel.is_set():break
+                progress(f'Yazım kontrolüne hazırlanıyor {index+1}/{len(paths)}')
+                found.append(Review.load(path))
+            return found
+        self.run_task(load,lambda reviews:self.review.replace(reviews) if reviews else None)
 
     def files_moved(self,jobs):
         mapping={str(s.resolve()).casefold():t for s,t in jobs if s!=t}
