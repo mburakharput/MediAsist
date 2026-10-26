@@ -110,7 +110,7 @@ class RarUITests(unittest.TestCase):
  def ingest(self,destination):
   archive=self.root/'Show.rar';shutil.copy2(FIXTURES/'single.rar',archive)
   self.window.navigate(destination)
-  if destination=='Altyazı Stüdyosu':self.window.studio_tabs.setCurrentWidget(self.window.studio)
+  if destination=='Altyazı Stüdyosu':self.window.studio_tabs.setCurrentWidget(self.window.studio_workspace)
   with patch('IceriAktarmaEkrani.discover',wraps=lambda inputs,*args:discover(inputs,*args,staging=self.root/'stage')),patch('IceriAktarmaEkrani.enrich',side_effect=lambda paths,*args:_enrich_fixture(self,paths,*args)),patch('MKVIslem.find_mkvmerge',side_effect=FileNotFoundError('Test: mkvmerge yok')):
    self.window.handle_dropped_paths([archive]);_isolation.drain(self.window)
   return archive
