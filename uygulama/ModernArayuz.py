@@ -481,7 +481,7 @@ class StudioPage(W.QWidget):
         outer=W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(20)
         head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1); outer.addLayout(head)
         self.inputs=[]
-        queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
+        queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Listeden kaldır',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; SRT dosyasını silmez.'));queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
         self.video_panel=None;self.preview_split=W.QSplitter(C.Qt.Orientation.Horizontal);self.preview_split.setChildrenCollapsible(False)
         box,bl=card();self.editor_layout=bl;self.preview_split.addWidget(box);outer.addWidget(self.preview_split,1)
         info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
@@ -601,6 +601,42 @@ class StudioPage(W.QWidget):
             known.add(str(path).casefold());self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.setItemData(self.input_list.count()-1,str(path),C.Qt.ItemDataRole.ToolTipRole)
         self.input_list.blockSignals(False)
         if self.path is None and self.inputs:self.select_input(0)
+
+    def remove_input(self):
+        index=self.input_list.currentIndex()
+        if not 0<=index<len(self.inputs):return
+        target=self.inputs[index]
+        if self.path==target and self.is_dirty():
+            if not self.owner.confirm('Altyazı listeden kaldırılsın mı?',
+                    'Kaydedilmemiş düzenlemeler bırakılacak. SRT dosyası bilgisayarınızda kalacak.'):
+                return
+        self.input_list.blockSignals(True)
+        try:
+            self.inputs.pop(index)
+            self.input_list.removeItem(index)
+            if self.path==target:
+                self.path=None
+                self.saved_raw=None
+                self.saved_cues=[]
+                self.cues=[]
+                self.history=[]
+                self.future=[]
+                self.active_row=-1
+                self.lines.blockSignals(True)
+                self.lines.setRowCount(0)
+                self.lines.blockSignals(False)
+                self.start.clear()
+                self.end.clear()
+                self.text.clear()
+                self.cps.setText('— karakter/sn')
+                self.filename.setText('Bir altyazı dosyası seçin')
+                self.stats.setText('0 satır')
+        finally:
+            self.input_list.blockSignals(False)
+        if self.path is None and self.inputs:
+            self.select_input(min(index,len(self.inputs)-1))
+        self.owner.statusBar().showMessage(
+            target.name+' çalışma listesinden kaldırıldı. Kaynak dosya silinmedi.',7000)
 
     def select_input(self,index):
         if not 0<=index<len(self.inputs):return
