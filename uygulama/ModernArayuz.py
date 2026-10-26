@@ -502,6 +502,15 @@ class StudioPage(W.QWidget):
         tools.addWidget(self.format_scope,1)
         tools.addWidget(button('Uygula',self.apply_format))
         bl.addLayout(tools)
+        recapbar=W.QHBoxLayout()
+        recapbar.addWidget(label('Önceki bölüm kalıbı','muted'))
+        self.recap_template=combo(["Dizide daha önce…","Önceki bölümlerde…","Daha önce…"])
+        self.recap_template.setEditable(True)
+        self.recap_template.setToolTip("Dizi adını veya istediğiniz tek satırlık standart ifadeyi yazabilirsiniz.")
+        recapbar.addWidget(self.recap_template,2)
+        recapbar.addWidget(button('Bu satıra uygula',self.apply_recap_current))
+        recapbar.addWidget(button('Ekli bölümlerde eşleştir',self.apply_recap_episodes))
+        bl.addLayout(recapbar)
         insertbar=W.QHBoxLayout()
         insertbar.addWidget(button('↑ Önüne boş satır',lambda:self.insert_blank(-1)))
         insertbar.addWidget(button('↓ Sonrasına boş satır',lambda:self.insert_blank(1)))
@@ -545,6 +554,37 @@ class StudioPage(W.QWidget):
             if not self.commit():return
             self.owner.statusBar().showMessage(action+' uygulandı ve kaydedildi.',5000)
         except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
+
+    def apply_recap_current(self):
+        if self.active_row<0:return
+        replacement=self.recap_template.currentText().strip()
+        if not replacement or '\\n' in replacement or '-->' in replacement:
+            W.QMessageBox.warning(self,'Önceki bölüm kalıbı','Geçerli tek satırlık metin girin.');return
+        self.text.setPlainText(replacement)
+        self.commit()
+
+    def apply_recap_episodes(self):
+        from AltyaziOncekiBolum import planned_changes,apply_plan
+        replacement=self.recap_template.currentText().strip()
+        paths=[p for p in self.inputs if p.suffix.lower()=='.srt']
+        if not paths:return
+        if not self.commit():return
+        try:
+            changes=planned_changes(paths,replacement)
+            count=sum(len(hits) for _,_,_,hits in changes)
+            if not count:
+                self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
+            details='\\n'.join(f'{p.name}: '+', '.join(f'{row+1}. satır' for row,_,_ in hits) for p,_,_,hits in changes)
+            if not self.owner.confirm('Ekli bölümlerde standartlaştır',
+                    f'{len(changes)} dosyada {count} eşleşen altyazı değişecek.\\n\\n{details}\\n\\n'
+                    'Yalnız tanınan giriş satırları değişir. Kaynak SRT üzerine kaydedilir. Devam?'):
+                return
+            apply_plan(changes)
+            if self.path in [p for p,_,_,_ in changes]:
+                self.load_path(self.path)
+            self.owner.statusBar().showMessage(f'{count} önceki bölüm satırı {len(changes)} SRT dosyasında standartlaştırıldı.',10000)
+        except Exception as exc:
+            W.QMessageBox.warning(self,'Toplu standartlaştırma yapılamadı',str(exc))
 
     def insert_blank(self,direction):
         if self.active_row<0 or not self.commit():return
