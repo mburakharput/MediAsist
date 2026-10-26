@@ -20,7 +20,7 @@ class RecapPronunciationTests(unittest.TestCase):
         self.assertEqual(recap_caption("Ada.S01E01.srt",template="X'in önceki bölümlerinde..."),"<i>Ada'nın önceki bölümlerinde...</i>")
 
     def test_common_english_endings_without_manual_suffix_selection(self):
-        self.assertEqual(recap_caption("long-way-home-S01E10.srt"), "<i>long-way-home'da daha önce...</i>")
+        self.assertEqual(recap_caption("long-way-home-S01E10.srt"), "<i>Long Way Home'da daha önce...</i>")
         self.assertEqual(recap_caption("Breaking.Bad.S01E02.srt"), "<i>Breaking Bad'de daha önce...</i>")
         self.assertEqual(recap_caption("Long.Way.Home.S01E10.srt",template="X'in önceki bölümlerinde..."), "<i>Long Way Home'un önceki bölümlerinde...</i>")
 
