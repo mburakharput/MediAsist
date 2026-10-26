@@ -8,7 +8,7 @@ def display_version(value):
 
 def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     from PySide6 import QtCore as C,QtWidgets as W
-    events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set())
+    events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set(),progress=None)
     button=getattr(window,'update_button',None)
     if button is None:
         button=W.QPushButton('Güncellemeleri kontrol et',window);window.statusBar().addPermanentWidget(button)
@@ -24,10 +24,13 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
         label=('İndiriliyor ve doğrulanıyor...' if state.get('kind') in ('install','repair') else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir · '+display_version(item['version']) if item else 'Güncellemeleri kontrol et'
         if hasattr(window,'update_button'):
             label=('İndiriliyor...' if state.get('kind') in ('install','repair') else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir' if item else 'Güncellemeler'
+        if state['busy'] and state.get('progress') and state.get('kind') in ('install','repair'):
+            done,total=state['progress']
+            label=f'İndiriliyor: {done // (1024*1024)} / {total // (1024*1024)} MB'
         button.setText(label)
     def start(fn,kind,background=False):
         if state['busy'] or not state['alive']:return
-        state.update(busy=True,kind=kind,background=background);refresh()
+        state.update(busy=True,kind=kind,background=background,progress=None);refresh()
         def worker():
             try:events.put((True,fn()))
             except Exception as exc:events.put((False,str(exc)))
@@ -40,11 +43,15 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     def offer(item):
         if not item or state['busy']:return
         if active_work():defer();return
-        start(lambda:updater.download_for_install(config,item),'install')
+        start(lambda:updater.download_for_install(config,item,progress=lambda done,total:events.put(('progress',(done,total)))),'install')
     def poll():
         try:ok,value=events.get_nowait()
         except queue.Empty:return
-        timer.stop();state['busy']=False;refresh()
+        if ok=='progress':
+            state['progress']=value
+            refresh()
+            return
+        timer.stop();state['busy']=False;state['progress']=None;refresh()
         if not ok:
             if not state['background']:notify('Güncelleme',value,True)
             return
@@ -64,7 +71,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     def repair_components():
         if state['busy'] or not state['alive']:return
         if active_work():defer();return
-        start(lambda:updater.download_for_repair(config),'repair')
+        start(lambda:updater.download_for_repair(config,progress=lambda done,total:events.put(('progress',(done,total)))),'repair')
     window.repair_components=repair_components
     def check(background=False):start(lambda:updater.check(config),'check',background)
     timer.timeout.connect(poll);button.clicked.connect(lambda:offer(state['item']) if state['item'] else check(False))
