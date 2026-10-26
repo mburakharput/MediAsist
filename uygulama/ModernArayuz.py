@@ -504,7 +504,8 @@ class StudioPage(W.QWidget):
         bl.addLayout(tools)
         recapbar=W.QHBoxLayout()
         recapbar.addWidget(label('Önceki bölüm kalıbı','muted'))
-        self.recap_template=combo(["Önceki bölümlerde…","Daha önce…"])
+        from AltyaziOncekiBolumKalibi import TEMPLATES
+        self.recap_template=combo(list(TEMPLATES))
         self.recap_template.setEditable(True)
         self.recap_template.setToolTip("Dizi adını veya istediğiniz tek satırlık standart ifadeyi yazabilirsiniz.")
         recapbar.addWidget(self.recap_template,2)
@@ -565,7 +566,7 @@ class StudioPage(W.QWidget):
         if self.recap_auto.isChecked():
             try:
                 from AltyaziOncekiBolumKalibi import recap_caption
-                replacement=recap_caption(self.path)
+                replacement=recap_caption(self.path,template=self.recap_template.currentText())
                 self.recap_template.setCurrentText(replacement)
             except ValueError as error:
                 W.QMessageBox.information(self,'Dizi eki',str(error));return
@@ -581,7 +582,7 @@ class StudioPage(W.QWidget):
         if not paths:return
         if not self.commit():return
         try:
-            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked())
+            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked(),template=self.recap_template.currentText())
             count=sum(len(hits) for _,_,_,hits in changes)
             if not count:
                 self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
@@ -728,7 +729,7 @@ class StudioPage(W.QWidget):
         self.path=path; self.saved_raw=raw; self.cues=cues; self.history=[]; self.future=[]; self.saved_cues=copy.deepcopy(cues); self.active_row=-1; self.filename.setText(path.name); self.render()
         if self.recap_auto.isChecked():
             from AltyaziOncekiBolumKalibi import recap_caption
-            try:self.recap_template.setCurrentText(recap_caption(path))
+            try:self.recap_template.setToolTip(recap_caption(path,template=self.recap_template.currentText()))
             except ValueError:pass
 
     def render(self):
