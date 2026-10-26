@@ -486,10 +486,13 @@ class StudioPage(W.QWidget):
         box,bl=card();self.editor_layout=bl
         # The review panel can consume available height; never compress the SRT
         # editor until form controls overlap.
-        self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(650)
+        # Reserve real space for the table and controls. The outer workspace is
+        # scrollable, so on short screens it scrolls instead of overlapping.
+        box.setMinimumHeight(900)
+        self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(920)
         outer.addWidget(self.preview_split,1)
         info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(230); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
