@@ -119,7 +119,7 @@ class RarUITests(unittest.TestCase):
  def test_rar_archive_generates_series_folder(self):
   self.ingest('Arşiv Düzenleyici');self.assertEqual(self.window.current_menu,'Arşiv Düzenleyici');self.assertEqual(self.window.archive.rows[0]['target'].parent,self.root/'Show (2020)')
  def test_rar_subtitles_list_in_studio(self):
-  self.ingest('Altyazı Stüdyosu');self.assertEqual(len(self.window.studio.inputs),1);self.assertEqual(self.window.studio.path.suffix,'.srt')
+  self.ingest('Altyazı Stüdyosu');self.assertEqual(len(self.window.pairing.subtitles),1);self.assertEqual(self.window.pairing.subtitles[0].suffix,'.srt')
  def test_rar_media_list_in_mkv(self):
   self.ingest('MKV Merkezi');self.assertEqual(len(self.window.mkv.jobs),1)
 
