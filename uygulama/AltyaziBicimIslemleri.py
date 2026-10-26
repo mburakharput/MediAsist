@@ -11,14 +11,41 @@ MARKERS = {
     "Kırmızı": ('<font color="#ff0000">', "</font>"),
     "Yeşil": ('<font color="#00ff00">', "</font>"),
     "Mavi": ('<font color="#0000ff">', "</font>"),
-    "Üste al (\\an8)": ("{\\an8}", ""),
-    "Alta al (\\an2)": ("{\\an2}", ""),
     "Müzik ♪": ("♪ ", " ♪"),
     "Müzik ♫": ("♫ ", " ♫"),
     "Konuşma çizgisi": ("— ", ""),
     "Köşeli parantez": ("[", "]"),
 }
-POSITION = re.compile(r"^\{\\an[1-9]\}")
+POSITION_ACTIONS = {
+    "Üste al": 8, "Alta al": 2, "Üst sola al": 7, "Üst sağa al": 9,
+    "Ortaya al": 5, "Orta sola al": 4, "Orta sağa al": 6,
+    "Alt sola al": 1, "Alt sağa al": 3,
+}
+POSITION = re.compile(r"\{\\an[1-9]\}")
+ACTION_GROUPS = {
+    "Yazı biçimi": ("İtalik", "Kalın", "Altı çizili", "Kalın + italik"),
+    "Renkler": ("Sarı", "Kırmızı", "Yeşil", "Mavi", "Kalın + italik + sarı"),
+    "Ekran konumu": (*POSITION_ACTIONS,),
+    "İşaretler": ("Müzik ♪", "Müzik ♫", "Konuşma çizgisi", "Köşeli parantez"),
+    "Harf düzeni": ("BÜYÜK HARF", "küçük harf", "Cümle başı büyük", "Her Kelime Büyük", "Büyük/küçük ters"),
+    "Satır düzeni": ("Satırları birleştir",),
+    "Temizleme": ("Konumu kaldır", "Biçimi kaldır"),
+}
+ACTIONS = [action for actions in ACTION_GROUPS.values() for action in actions]
+
+
+def position_action(action):
+    # Also accept labels from older clients; UI labels never expose syntax.
+    normalized = action.replace(chr(92) * 2, chr(92))
+    for label, number in POSITION_ACTIONS.items():
+        if normalized in (label, label + " (" + chr(92) + "an" + str(number) + ")"):
+            return label
+    return action
+
+
+def is_position_action(action):
+    return position_action(action) in POSITION_ACTIONS or action == "Konumu kaldır"
+
 TAGS = re.compile(r"</?(?:i|b|u|font)(?:\s+[^>]*)?>", re.I)
 
 def upper_tr(text):
@@ -31,21 +58,22 @@ def transform(text, action, start=0, end=None):
     if end is None: end=len(text)
     if not (0 <= start <= end <= len(text)):
         raise ValueError("Metin seçimi geçersiz")
+    action = position_action(action)
+    if action in POSITION_ACTIONS:
+        return "{" + chr(92) + "an" + str(POSITION_ACTIONS[action]) + "}" + POSITION.sub("", text)
+    if action == "Konumu kaldır":
+        return POSITION.sub("", text)
     selected=text[start:end]
     if action == "BÜYÜK HARF": result=upper_tr(selected)
     elif action == "küçük harf": result=lower_tr(selected)
     elif action == "Cümle başı büyük": result=upper_tr(selected[:1])+selected[1:]
     elif action == "Her Kelime Büyük": result=" ".join(upper_tr(w[:1])+w[1:] for w in selected.split(" "))
     elif action == "Büyük/küçük ters": result="".join(lower_tr(c) if c.isupper() else upper_tr(c) for c in selected)
+    elif action == "Satırları birleştir": result=" ".join(selected.splitlines())
     elif action == "Biçimi kaldır": result=TAGS.sub("",selected)
-    elif action == "Konumu kaldır":
-        if start!=0: return text
-        return POSITION.sub("",text)
     elif action in MARKERS:
         before,after=MARKERS[action]
-        # SSA/ASS location prefixes are not meaningful in the middle of a cue.
-        if action.startswith(("Üste al","Alta al")):
-            return before+POSITION.sub("",text) if start==0 else text
         result=before+selected+after
     else: raise ValueError("Bilinmeyen metin işlemi")
     return text[:start]+result+text[end:]
+

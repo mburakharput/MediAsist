@@ -4,9 +4,14 @@ import sys
 
 BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
+    "AltyaziBicimIslemleri.py": ["test_subtitle_position_tools.py", "test_subtitle_quick_format.py", "test_studio_advanced.py"],
+    "AltyaziEsleme.py": ["test_pairing_controls.py", "test_subtitle_destination.py", "test_safety_and_zip.py", "test_integrated.py"],
+    "AltyaziEslemeEkrani.py": ["test_pairing_controls.py", "test_subtitle_destination.py", "test_embedded_panels.py", "test_media_inputs.py"],
+    "IceriAktarmaEkrani.py": ["test_pairing_controls.py", "test_media_inputs.py", "test_safety_and_zip.py", "test_integrated.py"],
+    "ModernModuller.py": ["test_archive_controls.py", "test_integrated.py", "test_embedded_panels.py", "test_modern.py", "test_studio_advanced.py", "test_media_inputs.py", "test_integrity_ui.py", "test_missing_sources_ui.py", "test_naming_usability.py"],
     "AltyaziOncekiBolumKalibi.py": ["test_recap_pronunciation.py", "test_studio_advanced.py"],
     "AltyaziOncekiBolum.py": ["test_recap_pronunciation.py", "test_studio_advanced.py"],
-    "ModernArayuz.py": ["test_studio_advanced.py", "test_embedded_panels.py", "test_modern.py"],
+    "ModernArayuz.py": ["test_subtitle_position_tools.py", "test_pairing_controls.py", "test_studio_advanced.py", "test_embedded_panels.py", "test_modern.py"],
     "update_ui.py": ["test_embedded_panels.py", "test_modern.py"],
     "release_updater.py": ["test_embedded_panels.py"],
 }

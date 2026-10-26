@@ -22,7 +22,18 @@ def suffix_tags(path):
     parts=re.split(r'[. _-]+',Path(path).stem);out=[]
     while parts and parts[-1].casefold() in TAGS:out.insert(0,parts.pop())
     return ''.join('.'+s for s in out)
-def plan(videos,subtitles,manual=None,preserve=True,rename_video=False):
+def selected_suffix(path,language=True,forced=True,sdh=True):
+    parts=suffix_tags(path).split('.')[1:]
+    result=[]
+    for part in parts:
+        key=part.casefold()
+        keep=forced if key=='forced' else sdh if key in {'sdh','cc','hi'} else language
+        if keep:result.append(part)
+    return ''.join('.'+part for part in result)
+
+def plan(videos,subtitles,manual=None,preserve=True,rename_video=False,*,preserve_forced=None,preserve_sdh=None):
+    forced=preserve if preserve_forced is None else preserve_forced
+    sdh=preserve if preserve_sdh is None else preserve_sdh
     videos=list(map(Path,videos));manual=manual or {};rows=[]
     for sub in map(Path,subtitles):
         chosen=manual.get(str(sub));reason=''
@@ -39,7 +50,7 @@ def plan(videos,subtitles,manual=None,preserve=True,rename_video=False):
                 elif title(sub):candidates=[]
             reason='Bölüm eşleşti'
         video=candidates[0] if len(candidates)==1 else None
-        target=video.with_name(video.stem+(suffix_tags(sub) if preserve else '')+sub.suffix) if video else None
+        target=video.with_name(video.stem+selected_suffix(sub,preserve,forced,sdh)+sub.suffix) if video else None
         state=reason if video else ('Birden fazla aday: elle seçin' if candidates else 'Eşleşme yok: elle seçin')
         if video and episode(sub) is not None and episode(video)!=episode(sub) and chosen is None:video=None;target=None;state='Bölüm bilgisi farklı'
         jobs=[]

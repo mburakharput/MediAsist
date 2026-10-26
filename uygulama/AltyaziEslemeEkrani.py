@@ -16,11 +16,17 @@ class PairPage(W.QWidget):
         bar=W.QHBoxLayout()
         for text,fn in [('Video ekle',lambda:self.add_files(True)),('Altyazı ekle',lambda:self.add_files(False)),('Klasör ekle',self.add_folder),('Listeleri temizle',self.clear)]:bar.addWidget(button(text,fn))
         bar.addStretch();outer.addLayout(bar)
-        split=W.QSplitter(C.Qt.Orientation.Horizontal)
+        split=W.QSplitter(C.Qt.Orientation.Horizontal);self.pair_split=split;split.setChildrenCollapsible(False)
         f,fl=card();fl.addWidget(label('Videolar','section'));self.media=W.QListWidget();fl.addWidget(self.media);split.addWidget(f)
-        f,fl=card();fl.addWidget(label('Altyazılar ve canlı ad önizlemesi','section'));self.grid=table(['SEÇ','ALTYAZI','EŞLEŞEN VİDEO','KAYDEDİLECEĞİ YER','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(0,45);self.grid.setColumnWidth(4,210);fl.addWidget(self.grid);split.addWidget(f);split.setSizes([300,900]);outer.addWidget(split,1)
-        self.tags=W.QCheckBox('Dil / forced / SDH etiketlerini koru (ör. .tr.forced.srt)');self.tags.setChecked(True);self.tags.toggled.connect(self.refresh);self.direction.currentIndexChanged.connect(self.refresh);outer.addWidget(self.tags)
-        matchbar=ActionGrid([button('Seçili satırı elle eşleştir',self.manual_pair),button('Otomatik eşleştirmeye dön',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='Seçilen yönde adlandırır; altyazıları videoların yanına taşır. Önce son işlem planını gösterir.')]);fl.addLayout(matchbar)
+        f,fl=card();fl.addWidget(label('Altyazılar ve canlı ad önizlemesi','section'));self.grid=table(['SEÇ','ALTYAZI','EŞLEŞEN VİDEO','KAYDEDİLECEĞİ YER','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(0,45);self.grid.setColumnWidth(4,210);fl.addWidget(self.grid);split.addWidget(f);split.setStretchFactor(0,1);split.setStretchFactor(1,1);split.setSizes([600,600]);outer.addWidget(split,1)
+        options=W.QHBoxLayout()
+        self.tags=W.QCheckBox('Dil etiketini koru')
+        self.forced=W.QCheckBox('Forced etiketini koru')
+        self.sdh=W.QCheckBox('SDH / CC etiketini koru')
+        for control in (self.tags,self.forced,self.sdh):
+            control.setChecked(True);control.toggled.connect(self.refresh);options.addWidget(control)
+        options.addStretch();outer.addLayout(options);self.direction.currentIndexChanged.connect(self.refresh)
+        matchbar=ActionGrid([button('Elle eşleştir',self.manual_pair),button('Otomatik eşleştir',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='Seçilen yönde adlandırır; altyazıları videoların yanına taşır. Önce son işlem planını gösterir.')]);fl.addLayout(matchbar)
         outer.addWidget(label('Video kendi klasöründe kalır; altyazı yanına kaydedilir. Mevcut dosyaların üzerine yazılmaz.','muted',True))
         self.note=label('Dosyaları veya klasörleri bu alana sürükleyebilirsiniz. Belirsiz eşleşmeler uygulanmaz.','muted',True);outer.addWidget(self.note)
     def add_files(self,video):
@@ -57,16 +63,28 @@ class PairPage(W.QWidget):
         cleanup_unused_staging(self.owner)
     def automatic(self):self.manual={};self.refresh()
     def refresh(self):
-        self.tags.setEnabled(self.direction.currentIndex()==0)
+        for control in (self.tags,self.forced,self.sdh):control.setEnabled(self.direction.currentIndex()==0)
+        self.rows=plan(self.videos,self.subtitles,self.manual,self.tags.isChecked(),rename_video=self.direction.currentIndex()==1,preserve_forced=self.forced.isChecked(),preserve_sdh=self.sdh.isChecked())
+        matched={r['video'] for r in self.rows if r['video'] and r['target'] and not r.get('blocked')}
+        self.unmatched_videos=[v for v in self.videos if v not in matched]
         self.media.clear()
         for v in self.videos:
-            item=W.QListWidgetItem(v.name);item.setToolTip(str(v));self.media.addItem(item)
-        self.rows=plan(self.videos,self.subtitles,self.manual,self.tags.isChecked(),rename_video=self.direction.currentIndex()==1);self.grid.setRowCount(len(self.rows))
+            missing=v in self.unmatched_videos
+            item=W.QListWidgetItem(('⚠ ' if missing else '')+v.name)
+            item.setToolTip(str(v)+('\nEşleşen altyazı yok; dosyayı ekleyin veya elle eşleştirin.' if missing else ''))
+            self.media.addItem(item)
+        self.grid.setRowCount(len(self.rows))
         for i,r in enumerate(self.rows):
             check=W.QTableWidgetItem();check.setFlags(C.Qt.ItemFlag.ItemIsEnabled|C.Qt.ItemFlag.ItemIsUserCheckable);check.setCheckState(C.Qt.CheckState.Checked if r['target'] and not r.get('blocked') else C.Qt.CheckState.Unchecked);self.grid.setItem(i,0,check)
             for col,value in enumerate([r['source'],r['video'],r['target'],r['state']],1):
                 item=W.QTableWidgetItem(str(value) if col==3 and isinstance(value,Path) else value.name if isinstance(value,Path) else str(value or '—'));item.setToolTip(chr(10).join(str(s)+' → '+str(t) for s,t in r['jobs']) if col==3 else str(value or ''));self.grid.setItem(i,col,item)
-        self.note.setText(f'{len(self.videos)} video · {len(self.subtitles)} altyazı. Altyazılar eşleşen videoların klasörüne taşınacak; hedefleri kontrol edin.')
+        summary=f'{len(self.videos)} video · {len(self.subtitles)} altyazı.'
+        if self.unmatched_videos:
+            summary+='\n'+str(len(self.unmatched_videos))+' videonun eşleşen altyazısı yok: '+', '.join(v.name for v in self.unmatched_videos[:5])
+            if len(self.unmatched_videos)>5:summary+='…'
+        unpaired=[r for r in self.rows if not r['video']]
+        if unpaired:summary+='\n'+str(len(unpaired))+' altyazının eşleşen videosu yok veya eşleşmesi belirsiz.'
+        self.note.setText(summary)
     def manual_pair(self):
         row=self.grid.currentRow()
         if row<0 or not self.videos:return
@@ -80,6 +98,8 @@ class PairPage(W.QWidget):
         selected=[r for i,r in enumerate(self.rows) if self.grid.item(i,0).checkState()==C.Qt.CheckState.Checked]
         if not selected:return
         if any(not r['target'] or r.get('blocked') for r in selected):W.QMessageBox.warning(self,'Eşleştirme gerekli','İşaretli belirsiz veya çakışan satırları düzeltin.');return
+        if self.unmatched_videos and not self.owner.confirm('Eksik veya eşleşmemiş altyazı',
+                str(len(self.unmatched_videos))+' videonun eşleşen altyazısı yok. Yalnız seçilen eşleşmelerle devam edilsin mi?'):return
         jobs=[job for r in selected for job in r['jobs']]
         errors=validate(jobs)
         if errors:W.QMessageBox.warning(self,'Çakışma',chr(10).join(errors));return

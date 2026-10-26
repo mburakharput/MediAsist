@@ -60,14 +60,15 @@ def import_inputs(owner,inputs,destination,recursive=True):
         subtitles=[p for p in found['paths'] if p.suffix.lower() in SUB]
         target='Arşiv Düzenleyici' if found['auto'] else destination
         if destination not in ('MKV Merkezi','Altyazı Stüdyosu') and not videos and subtitles:
-            owner.navigate('Altyazı Stüdyosu');owner.studio_tabs.setCurrentWidget(owner.studio);owner.studio.add_paths(subtitles)
+            owner.navigate('Altyazı Stüdyosu');owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));owner.studio.add_paths(subtitles)
         elif destination=='MKV Merkezi':
             owner.navigate(destination);owner.mkv.add_paths(videos,found['origins'])
         elif destination=='Altyazı Stüdyosu':
             owner.navigate(destination)
-            if owner.studio_tabs.currentWidget() is owner.pairing:owner.pairing.add_paths(videos+subtitles)
+            if (videos and subtitles) or owner.studio_tabs.currentWidget() is owner.pairing:
+                owner.studio_tabs.setCurrentWidget(owner.pairing);owner.pairing.add_paths(videos+subtitles)
             else:
-                owner.studio_tabs.setCurrentWidget(owner.studio);owner.studio.add_paths(subtitles)
+                owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));owner.studio.add_paths(subtitles)
         elif destination=='İsimlendirme' and found['origins']:
             owner.naming.add_imported(videos,found['metadata'],found['origins'])
             owner.navigate('İsimlendirme')

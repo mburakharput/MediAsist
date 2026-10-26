@@ -499,16 +499,25 @@ class StudioPage(W.QWidget):
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
-        from AltyaziBicimIslemleri import MARKERS
-        actions = ['İtalik','Kalın','Altı çizili','Kalın + italik','Sarı','Kalın + italik + sarı','Kırmızı','Yeşil','Mavi',
-                   'Üste al (\\\\an8)','Alta al (\\\\an2)','Konumu kaldır','Müzik ♪','Müzik ♫',
-                   'Konuşma çizgisi','Köşeli parantez','BÜYÜK HARF','küçük harf','Cümle başı büyük',
-                   'Her Kelime Büyük','Büyük/küçük ters','Biçimi kaldır']
+        from AltyaziBicimIslemleri import ACTION_GROUPS
         tools = W.QHBoxLayout()
         tools.addWidget(label('Metin işlemi','muted'))
-        self.format_action = combo(actions)
+        self.format_action = W.QComboBox()
+        self.format_action.addItem('Metin işlemi seçin')
+        self.format_action.model().item(0).setEnabled(False)
+        for group, actions in ACTION_GROUPS.items():
+            self.format_action.addItem(group)
+            heading=self.format_action.model().item(self.format_action.count()-1)
+            heading.setEnabled(False);heading.setSelectable(False)
+            font=heading.font();font.setBold(True);heading.setFont(font)
+            heading.setForeground(G.QColor('#647b8c'))
+            for action in actions:self.format_action.addItem(action,'action')
+        self.format_action.setMaxVisibleItems(20)
+        self.format_action.activated.connect(self.apply_format)
         tools.addWidget(self.format_action,2)
-        self.format_scope = combo(['Seçili metin','Satırın tamamı','Seçili tablo satırları','İmleç konumu','Metnin başı','Metnin sonu'])
+        self.format_scope = combo(['Seçili tablo satırları','Seçili metin','Satırın tamamı','İmleç konumu','Metnin başı','Metnin sonu'])
+        self.lines.cellClicked.connect(self.format_table_selection)
+        self.text.selectionChanged.connect(self.format_text_selection)
         tools.addWidget(self.format_scope,1)
         tools.addWidget(button('Uygula',self.apply_format))
         bl.addLayout(tools)
@@ -538,14 +547,24 @@ class StudioPage(W.QWidget):
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); outer.addLayout(bottom)
         outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme araçları aynı çalışma ekranında açılır.','muted',True))
 
+    def format_table_selection(self, *_):
+        cursor=self.text.textCursor();cursor.clearSelection();self.text.setTextCursor(cursor)
+        self.format_scope.setCurrentText('Seçili tablo satırları')
+
+    def format_text_selection(self):
+        if self.text.textCursor().hasSelection():
+            self.format_scope.setCurrentText('Seçili metin')
+
     def apply_format(self):
-        from AltyaziBicimIslemleri import transform
+        from AltyaziBicimIslemleri import transform, is_position_action
         if self.active_row<0 or not self.cues:return
+        if self.format_action.currentData()!='action':return
         action=self.format_action.currentText()
         scope=self.format_scope.currentText()
         text=self.text.toPlainText()
         cursor=self.text.textCursor()
-        if scope=='Seçili metin':
+        if is_position_action(action) and scope!='Seçili tablo satırları': start,end=0,len(text)
+        elif scope=='Seçili metin':
             if not cursor.hasSelection():
                 W.QMessageBox.information(self,'Metin seçimi','Önce düzenleme alanındaki metni seçin.');return
             start,end=cursor.selectionStart(),cursor.selectionEnd()
@@ -554,14 +573,17 @@ class StudioPage(W.QWidget):
         elif scope=='Metnin sonu': start=end=len(text)
         else: start,end=0,len(text)
         if scope=='Seçili tablo satırları':
-            if not self.commit():return
             rows=sorted({idx.row() for idx in self.lines.selectionModel().selectedRows()})
+            if not self.commit():return
             if not rows:rows=[self.active_row]
             before=copy.deepcopy(self.cues)
             try:
                 for row in rows:
                     before[row]['text']=transform(before[row]['text'],action)
                 self.snapshot();self.cues=before;self.render()
+                self.lines.clearSelection()
+                for row in rows:
+                    self.lines.selectionModel().select(self.lines.model().index(row,0), C.QItemSelectionModel.SelectionFlag.Select | C.QItemSelectionModel.SelectionFlag.Rows)
                 self.autosave()
             except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
             return
@@ -884,7 +906,7 @@ class MainWindow(W.QMainWindow):
         self.studio_tabs=W.QTabWidget()
         self.studio_tabs.addTab(self.studio_workspace,'Metin, zamanlama ve yazım' )
         from AltyaziEslemeEkrani import PairPage
-        self.pairing=PairPage(self);self.studio_tabs.addTab(self.pairing,'Video–altyazı eşleştir');self.studio_tabs.currentChanged.connect(lambda _:C.QTimer.singleShot(0,self.adapt_layouts))
+        self.pairing=PairPage(self);self.studio_tabs.addTab(self.pairing,'Video–altyazı eşleştir');self.studio_tabs.currentChanged.connect(lambda _:C.QTimer.singleShot(0,self.adapt_layouts));self.studio_tabs.currentChanged.connect(self.clear_page_notice)
         from OtomatikSenkronEkrani import AutoSyncPage
         self.auto_sync=AutoSyncPage(self);self.studio_tabs.addTab(self.auto_sync,'Toplu otomatik senkron')
         self.mkv=MKVPage(self); self.recovery=RecoveryPage(self)
@@ -900,7 +922,12 @@ class MainWindow(W.QMainWindow):
         register(self)
         self.navigate(self.preferences['start_page']);self.adapt_layouts(); self.statusBar().showMessage('Hazır · Değişiklikler son onaydan sonra uygulanır.')
 
-    def show_notice(self,title,text,level='info'):
+    def clear_page_notice(self):
+        if getattr(self,'_notice_scope',None)!='application':
+            self.notice_panel.hide();self.notice_text.clear();self.statusBar().clearMessage()
+
+    def show_notice(self,title,text,level='info',scope=None):
+        self._notice_scope=scope or getattr(self,'current_menu',None)
         self.notice_text.setPlainText(title+'\n'+str(text));self.notice_panel.show()
         self.notice_panel.setAccessibleName(title)
         self.statusBar().showMessage(title,7000)
@@ -956,6 +983,7 @@ class MainWindow(W.QMainWindow):
         show_installation_status(self)
 
     def navigate(self,name):
+        if name!=getattr(self,'current_menu',None):self.clear_page_notice()
         self.current_menu=name
         wrapper=self.page_wrappers.get(name) or self.aux_wrappers[name]
         if name in self.pages:self.last_workspace=name
@@ -1054,6 +1082,7 @@ class MainWindow(W.QMainWindow):
         from ModernModuller import Task
         worker=Task(function,self);self._task=worker;state={}
         self.stack.setEnabled(False)
+        if hasattr(self,'archive'):self.archive.archive_check_button.setText('İşlem sürüyor…')
         for b in self.nav.values():b.setEnabled(False)
         self.stop_button.show();self.stop_button.setEnabled(True)
         worker.progress.connect(lambda text:self.statusBar().showMessage(text))
@@ -1061,6 +1090,7 @@ class MainWindow(W.QMainWindow):
         worker.error.connect(lambda error:state.update(error=error))
         def finished():
             self._task=None;self.stack.setEnabled(True);self.stop_button.hide()
+            if hasattr(self,'archive'):self.archive.archive_check_button.setText('Arşivi kontrol et')
             for b in self.nav.values():b.setEnabled(True)
             worker.deleteLater()
             if 'error' in state:W.QMessageBox.warning(self,'İşlem tamamlanamadı',state['error'])
