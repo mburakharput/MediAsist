@@ -578,6 +578,12 @@ class StudioPage(W.QWidget):
                 W.QMessageBox.information(self,'Dizi eki',str(error));return
         if not replacement or '\\n' in replacement or '-->' in replacement:
             W.QMessageBox.warning(self,'Önceki bölüm kalıbı','Geçerli tek satırlık metin girin.');return
+        if self.recap_auto.isChecked() and not self.owner.confirm(
+                'Otomatik ek önizlemesi',
+                f'Önerilen metin:\\n\\n{replacement}\\n\\n'
+                'Yabancı dizi adlarında telaffuz yazılıştan farklı olabilir. '
+                'Eki kontrol edip uygula?'):
+            return
         self.text.setPlainText(replacement)
         self.commit()
 
@@ -592,9 +598,10 @@ class StudioPage(W.QWidget):
             count=sum(len(hits) for _,_,_,hits in changes)
             if not count:
                 self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
-            details='\\n'.join(f'{p.name}: '+', '.join(f'{row+1}. satır' for row,_,_ in hits) for p,_,_,hits in changes)
+            details='\\n'.join(f'{p.name}: '+', '.join(f'{row+1}. satır → {new}' for row,_,new in hits) for p,_,_,hits in changes)
             if not self.owner.confirm('Ekli bölümlerde standartlaştır',
                     f'{len(changes)} dosyada {count} eşleşen altyazı değişecek.\\n\\n{details}\\n\\n'
+                    'Otomatik ekleri kontrol edin: yabancı adların telaffuzu farklı olabilir.\\n'
                     'Yalnız tanınan giriş satırları değişir. Kaynak SRT üzerine kaydedilir. Devam?'):
                 return
             apply_plan(changes)
