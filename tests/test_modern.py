@@ -84,6 +84,6 @@ class ModernUITests(unittest.TestCase):
         with patch.object(self.window,'confirm',return_value=True): page.shift.setValue(-200); page.shift_time()
         self.assertEqual(page.cues[0]['start'],800)
         with patch.object(self.window,'confirm',return_value=True): page.save()
-        self.assertEqual(read_srt(source.with_name('example.MediAsist.v1.srt'))[1][0]['start'],800)
+        self.assertEqual(read_srt(source)[1][0]['start'],800)
 
 if __name__=='__main__': unittest.main(verbosity=2)

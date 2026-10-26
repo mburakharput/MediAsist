@@ -62,3 +62,48 @@ def save_srt(source,raw,cues):
         except FileExistsError:continue
         return target
     raise ValueError('Yeni sürüm adı bulunamadı')
+
+def save_srt_in_place(source, raw, cues):
+    """Atomically update the opened SRT; no numbered copies are left behind."""
+    import tempfile
+    from SrtBicimi import decode
+    from AltyaziAraclari import validate_cues
+    source = Path(source)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Kaynak normal bir SRT dosyası olmalı.")
+    if source.read_bytes() != raw:
+        raise ValueError("Kaynak SRT başka bir işlemde değişti; üzerine yazılmadı.")
+    validate_cues(cues)
+    _text, encoding = decode(raw)
+    newline = "\r\n" if b"\r\n" in raw else "\n"
+    rendered = (newline * 2).join(
+        f"{i+1}{newline}{stamp(c['start'])} --> {stamp(c['end'])}{newline}"
+        + c["text"].replace("\r", "").replace("\n", newline)
+        for i, c in enumerate(cues)
+    ) + newline
+    try:
+        payload = rendered.encode(encoding)
+    except UnicodeEncodeError:
+        raise ValueError("Metin özgün SRT kodlamasında yazılamıyor; dosya değiştirilmedi.")
+    handle = None
+    temp = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".mediasist-", suffix=".tmp", dir=source.parent)
+        temp = Path(name)
+        handle = os.fdopen(fd, "wb")
+        with handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        handle = None
+        os.chmod(temp, source.stat().st_mode)
+        if source.read_bytes() != raw:
+            raise ValueError("Kaynak SRT bu sırada değişti; üzerine yazılmadı.")
+        os.replace(temp, source)
+        temp = None
+        return payload
+    finally:
+        if handle is not None:
+            handle.close()
+        if temp is not None:
+            temp.unlink(missing_ok=True)

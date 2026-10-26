@@ -80,11 +80,60 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.assertEqual(self.page.active_row,0);self.assertEqual(self.page.text.toPlainText(),'Değiştirilen cümle.')
         with patch.object(UI.W.QMessageBox,'question',return_value=UI.W.QMessageBox.StandardButton.Yes):self.page.lines.setCurrentCell(1,3)
         self.assertEqual(self.page.active_row,1);self.assertEqual(self.page.cues[0]['text'],'Değiştirilen cümle.')
-    def test_new_edit_clears_redo_and_dirty_tracks_savepoint(self):
-        self.page.text.setPlainText('Yeni cümle.');self.page.commit();self.assertTrue(self.page.is_dirty());self.page.undo();self.assertFalse(self.page.is_dirty());self.page.redo();self.assertTrue(self.page.is_dirty())
-        with patch.object(self.window,'confirm',return_value=True):self.page.save()
-        self.assertFalse(self.page.is_dirty());self.page.undo();self.assertTrue(self.page.is_dirty())
-        self.page.text.setPlainText('Başka cümle.');self.page.commit();self.assertEqual(self.page.future,[])
+    def test_new_edit_clears_redo_and_autosaves_source(self):
+        self.page.text.setPlainText('Yeni cümle.')
+        self.page.commit()
+        self.assertFalse(self.page.is_dirty())
+        self.assertIn('Yeni cümle.',self.source.read_text(encoding='utf8'))
+        self.page.undo()
+        self.assertFalse(self.page.is_dirty())
+        self.assertIn('Birinci cümle.',self.source.read_text(encoding='utf8'))
+        self.page.redo()
+        self.assertFalse(self.page.is_dirty())
+        self.assertIn('Yeni cümle.',self.source.read_text(encoding='utf8'))
+        self.page.save()
+        self.assertFalse(self.page.is_dirty())
+        self.page.undo()
+        self.assertFalse(self.page.is_dirty())
+        self.page.text.setPlainText('Başka cümle.')
+        self.page.commit()
+        self.assertEqual(self.page.future,[])
+    def test_proofing_is_inside_shared_studio_workspace(self):
+        self.assertEqual(self.window.studio_tabs.tabText(0),'Metin, zamanlama ve yazım')
+        self.assertIs(self.window.studio_workspace.widget(0),self.page)
+        self.assertIs(self.window.studio_workspace.widget(1),self.window.review)
+        self.assertEqual(self.window.studio_tabs.indexOf(self.window.review),-1)
+
+    def test_proofing_uses_already_added_srt(self):
+        from OnarmaOnizleme import Review
+        with patch.object(self.window,'run_task') as task:
+            self.window.open_review()
+        self.assertTrue(task.called)
+        work,done=task.call_args.args
+        class Cancel:
+            def is_set(self):return False
+        reviews=work(Cancel(),lambda _message:None)
+        self.assertEqual([r.path for r in reviews],[self.source.resolve()])
+        done(reviews)
+        self.assertEqual([r.path for r in self.window.review.reviews],[self.source.resolve()])
+
+    def test_remove_input_keeps_source_file(self):
+        original=self.source.read_bytes()
+        self.assertEqual(self.page.input_list.count(),1)
+        self.page.remove_input()
+        self.assertEqual(self.page.input_list.count(),0)
+        self.assertEqual(self.page.cues,[])
+        self.assertIsNone(self.page.path)
+        self.assertEqual(self.source.read_bytes(),original)
+
+    def test_remove_dirty_input_can_be_cancelled(self):
+        self.page.text.setPlainText('Kaydedilmemiş taslak')
+        with patch.object(self.window,'confirm',return_value=False):
+            self.page.remove_input()
+        self.assertEqual(self.page.input_list.count(),1)
+        self.assertEqual(self.page.path,self.source)
+        self.assertTrue(self.source.exists())
+
     def test_many_videos_scroll_to_last_and_preserve_position(self):
         naming=self.window.naming;paths=[]
         for i in range(1,41):

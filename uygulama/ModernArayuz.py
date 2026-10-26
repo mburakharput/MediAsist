@@ -481,17 +481,171 @@ class StudioPage(W.QWidget):
         outer=W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(20)
         head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1); outer.addLayout(head)
         self.inputs=[]
-        queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
+        queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Listeden kaldır',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; SRT dosyasını silmez.'));queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
         self.video_panel=None;self.preview_split=W.QSplitter(C.Qt.Orientation.Horizontal);self.preview_split.setChildrenCollapsible(False)
         box,bl=card();self.editor_layout=bl;self.preview_split.addWidget(box);outer.addWidget(self.preview_split,1)
         info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(160); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,1)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(310); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
-        self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMaximumHeight(145); bl.addWidget(self.text)
-        self.save_button=button('Onayla ve uygula',self.save,'primary',tooltip='Düzenlediğiniz metin ve zamanları yeni bir SRT dosyasına kaydeder. Kaynak dosyanın üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Word / gelişmiş onarım',owner.open_review),self.save_button]);bl.addLayout(editbar)
+        self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
+        from AltyaziBicimIslemleri import MARKERS
+        actions = ['İtalik','Kalın','Altı çizili','Kalın + italik','Sarı','Kalın + italik + sarı','Kırmızı','Yeşil','Mavi',
+                   'Üste al (\\\\an8)','Alta al (\\\\an2)','Konumu kaldır','Müzik ♪','Müzik ♫',
+                   'Konuşma çizgisi','Köşeli parantez','BÜYÜK HARF','küçük harf','Cümle başı büyük',
+                   'Her Kelime Büyük','Büyük/küçük ters','Biçimi kaldır']
+        tools = W.QHBoxLayout()
+        tools.addWidget(label('Metin işlemi','muted'))
+        self.format_action = combo(actions)
+        tools.addWidget(self.format_action,2)
+        self.format_scope = combo(['Seçili metin','Satırın tamamı','Seçili tablo satırları','İmleç konumu','Metnin başı','Metnin sonu'])
+        tools.addWidget(self.format_scope,1)
+        tools.addWidget(button('Uygula',self.apply_format))
+        bl.addLayout(tools)
+        recapbar=W.QHBoxLayout()
+        recapbar.addWidget(label('Önceki bölüm kalıbı','muted'))
+        from AltyaziOncekiBolumKalibi import TEMPLATES
+        self.recap_template=combo(list(TEMPLATES))
+        self.recap_template.setEditable(True)
+        self.recap_template.setToolTip("Dizi adını veya istediğiniz tek satırlık standart ifadeyi yazabilirsiniz.")
+        recapbar.addWidget(self.recap_template,2)
+        self.recap_auto=W.QCheckBox('Dizi adını dosyadan al')
+        self.recap_auto.setChecked(True)
+        self.recap_auto.setToolTip('Dizi adı bölüm dosyasından okunur. Ekler sesletime göre ayrı seçilir.')
+        recapbar.addWidget(self.recap_auto)
+        self.recap_locative=combo(['de','da','te','ta'])
+        self.recap_genitive=combo(['in','ın','un','ün','nin','nın','nun','nün'])
+        self.recap_locative.setToolTip('Bulunma eki: -de/-da/-te/-ta')
+        self.recap_genitive.setToolTip('İyelik eki: -in/-ın/-un/-ün ve kaynaştırmalı biçimleri')
+        recapbar.addWidget(label('Yer eki','muted'))
+        recapbar.addWidget(self.recap_locative)
+        recapbar.addWidget(label('İyelik','muted'))
+        recapbar.addWidget(self.recap_genitive)
+        recapbar.addWidget(button('Bu satıra uygula',self.apply_recap_current))
+        recapbar.addWidget(button('Ekli bölümlerde eşleştir',self.apply_recap_episodes))
+        bl.addLayout(recapbar)
+        insertbar=W.QHBoxLayout()
+        insertbar.addWidget(button('↑ Önüne boş satır',lambda:self.insert_blank(-1)))
+        insertbar.addWidget(button('↓ Sonrasına boş satır',lambda:self.insert_blank(1)))
+        insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
+        insertbar.addStretch()
+        bl.addLayout(insertbar)
+        self.save_button=button('Onayla ve uygula',self.save,'primary',tooltip='Düzenlediğiniz metin ve zamanları yeni bir SRT dosyasına kaydeder. Kaynak dosyanın üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',owner.open_review),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); outer.addLayout(bottom)
-        outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme oturumları Yazım ve onarım sekmesindedir.','muted',True))
+        outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme araçları aynı çalışma ekranında açılır.','muted',True))
+
+    def apply_format(self):
+        from AltyaziBicimIslemleri import transform
+        if self.active_row<0 or not self.cues:return
+        action=self.format_action.currentText()
+        scope=self.format_scope.currentText()
+        text=self.text.toPlainText()
+        cursor=self.text.textCursor()
+        if scope=='Seçili metin':
+            if not cursor.hasSelection():
+                W.QMessageBox.information(self,'Metin seçimi','Önce düzenleme alanındaki metni seçin.');return
+            start,end=cursor.selectionStart(),cursor.selectionEnd()
+        elif scope=='İmleç konumu': start=end=cursor.position()
+        elif scope=='Metnin başı': start=end=0
+        elif scope=='Metnin sonu': start=end=len(text)
+        else: start,end=0,len(text)
+        if scope=='Seçili tablo satırları':
+            if not self.commit():return
+            rows=sorted({idx.row() for idx in self.lines.selectionModel().selectedRows()})
+            if not rows:rows=[self.active_row]
+            before=copy.deepcopy(self.cues)
+            try:
+                for row in rows:
+                    before[row]['text']=transform(before[row]['text'],action)
+                self.snapshot();self.cues=before;self.render()
+                self.autosave()
+            except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
+            return
+        try:
+            result=transform(text,action,start,end)
+            self.text.setPlainText(result)
+            if not self.commit():return
+            self.owner.statusBar().showMessage(action+' uygulandı ve kaydedildi.',5000)
+        except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
+
+    def apply_recap_current(self):
+        if self.active_row<0:return
+        replacement=self.recap_template.currentText().strip()
+        if self.recap_auto.isChecked():
+            try:
+                from AltyaziOncekiBolumKalibi import recap_caption
+                replacement=recap_caption(self.path,locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText(),template=self.recap_template.currentText())
+                self.recap_template.setToolTip(replacement)
+            except ValueError as error:
+                W.QMessageBox.information(self,'Dizi eki',str(error));return
+        if not replacement or '\\n' in replacement or '-->' in replacement:
+            W.QMessageBox.warning(self,'Önceki bölüm kalıbı','Geçerli tek satırlık metin girin.');return
+        self.text.setPlainText(replacement)
+        self.commit()
+
+    def apply_recap_episodes(self):
+        from AltyaziOncekiBolum import planned_changes,apply_plan
+        replacement=self.recap_template.currentText().strip()
+        paths=[p for p in self.inputs if p.suffix.lower()=='.srt']
+        if not paths:return
+        if not self.commit():return
+        try:
+            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked(),template=self.recap_template.currentText(),locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText())
+            count=sum(len(hits) for _,_,_,hits in changes)
+            if not count:
+                self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
+            details='\\n'.join(f'{p.name}: '+', '.join(f'{row+1}. satır' for row,_,_ in hits) for p,_,_,hits in changes)
+            if not self.owner.confirm('Ekli bölümlerde standartlaştır',
+                    f'{len(changes)} dosyada {count} eşleşen altyazı değişecek.\\n\\n{details}\\n\\n'
+                    'Yalnız tanınan giriş satırları değişir. Kaynak SRT üzerine kaydedilir. Devam?'):
+                return
+            apply_plan(changes)
+            if self.path in [p for p,_,_,_ in changes]:
+                self.load_path(self.path)
+            self.owner.statusBar().showMessage(f'{count} önceki bölüm satırı {len(changes)} SRT dosyasında standartlaştırıldı.',10000)
+        except Exception as exc:
+            W.QMessageBox.warning(self,'Toplu standartlaştırma yapılamadı',str(exc))
+
+    def insert_blank(self,direction):
+        if self.active_row<0 or not self.commit():return
+        row=self.active_row
+        if direction<0:
+            left=self.cues[row-1]['end'] if row else 0
+            right=self.cues[row]['start']
+            insertion=row
+        else:
+            left=self.cues[row]['end']
+            right=self.cues[row+1]['start'] if row+1<len(self.cues) else left+2000
+            insertion=row+1
+        if right-left<200:
+            W.QMessageBox.warning(self,'Boş satır eklenemedi','Bu konumda boş zaman aralığı yok. Önce komşu altyazıların zamanlarını düzenleyin.');return
+        start=left+min(100,(right-left)//4)
+        end=min(right,start+max(100,(right-start)//2))
+        if end<=start:
+            W.QMessageBox.warning(self,'Boş satır eklenemedi','Zaman aralığı çok dar.');return
+        self.snapshot()
+        self.cues.insert(insertion,dict(start=start,end=end,text=''))
+        self.lines.blockSignals(True)
+        self.render()
+        self.lines.setCurrentCell(insertion,3)
+        self.lines.blockSignals(False)
+        self.load_editor(insertion)
+        self.text.setFocus()
+        self.owner.statusBar().showMessage('Boş satıra metin girin, ardından Satırı güncelle. Boş SRT bloğu kaydedilemez.',9000)
+
+    def autosave(self):
+        if not self.path:return False
+        if any(not cue['text'].strip() for cue in self.cues):
+            return False
+        from AltyaziMotoru import save_srt_in_place
+        try:
+            self.saved_raw=save_srt_in_place(self.path,self.saved_raw,self.cues)
+            self.saved_cues=copy.deepcopy(self.cues)
+            return True
+        except Exception as exc:
+            W.QMessageBox.warning(self,'Kaynak SRT kaydedilemedi',
+                                  str(exc)+'\\nDüzenlemeler bellekte tutuluyor. Kaynak dosyayı kapatmayın.')
+            return False
 
     def add_inputs(self):
         from MedyaSecimi import choose_media
@@ -507,6 +661,42 @@ class StudioPage(W.QWidget):
             known.add(str(path).casefold());self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.setItemData(self.input_list.count()-1,str(path),C.Qt.ItemDataRole.ToolTipRole)
         self.input_list.blockSignals(False)
         if self.path is None and self.inputs:self.select_input(0)
+
+    def remove_input(self):
+        index=self.input_list.currentIndex()
+        if not 0<=index<len(self.inputs):return
+        target=self.inputs[index]
+        if self.path==target and self.is_dirty():
+            if not self.owner.confirm('Altyazı listeden kaldırılsın mı?',
+                    'Kaydedilmemiş düzenlemeler bırakılacak. SRT dosyası bilgisayarınızda kalacak.'):
+                return
+        self.input_list.blockSignals(True)
+        try:
+            self.inputs.pop(index)
+            self.input_list.removeItem(index)
+            if self.path==target:
+                self.path=None
+                self.saved_raw=None
+                self.saved_cues=[]
+                self.cues=[]
+                self.history=[]
+                self.future=[]
+                self.active_row=-1
+                self.lines.blockSignals(True)
+                self.lines.setRowCount(0)
+                self.lines.blockSignals(False)
+                self.start.clear()
+                self.end.clear()
+                self.text.clear()
+                self.cps.setText('— karakter/sn')
+                self.filename.setText('Bir altyazı dosyası seçin')
+                self.stats.setText('0 satır')
+        finally:
+            self.input_list.blockSignals(False)
+        if self.path is None and self.inputs:
+            self.select_input(min(index,len(self.inputs)-1))
+        self.owner.statusBar().showMessage(
+            target.name+' çalışma listesinden kaldırıldı. Kaynak dosya silinmedi.',7000)
 
     def select_input(self,index):
         if not 0<=index<len(self.inputs):return
@@ -545,6 +735,10 @@ class StudioPage(W.QWidget):
             self.input_list.blockSignals(True);self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.blockSignals(False)
         self.input_list.blockSignals(True);self.input_list.setCurrentIndex(self.inputs.index(path));self.input_list.blockSignals(False)
         self.path=path; self.saved_raw=raw; self.cues=cues; self.history=[]; self.future=[]; self.saved_cues=copy.deepcopy(cues); self.active_row=-1; self.filename.setText(path.name); self.render()
+        if self.recap_auto.isChecked():
+            from AltyaziOncekiBolumKalibi import recap_caption
+            try:self.recap_template.setToolTip(recap_caption(path,locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText(),template=self.recap_template.currentText()))
+            except ValueError:pass
 
     def render(self):
         from AltyaziMotoru import stamp, issues
@@ -596,7 +790,7 @@ class StudioPage(W.QWidget):
         if row<0: return True
         try:
             updated=self.editor_value()
-            if updated!=self.cues[row]: self.snapshot(); self.cues[row]=updated; self.render()
+            if updated!=self.cues[row]: self.snapshot(); self.cues[row]=updated; self.render(); self.autosave()
             return True
         except Exception as exc:
             W.QMessageBox.warning(self,'Satır güncellenemedi',str(exc)); return False
@@ -606,11 +800,11 @@ class StudioPage(W.QWidget):
             try:self.editor_value()
             except ValueError:self.load_editor(self.active_row);return
             if not self.commit():return
-        if self.history:self.future.append(copy.deepcopy(self.cues));self.cues=self.history.pop();self.render()
+        if self.history:self.future.append(copy.deepcopy(self.cues));self.cues=self.history.pop();self.render();self.autosave()
 
     def redo(self):
         if not self.commit():return
-        if self.future:self.history.append(copy.deepcopy(self.cues));self.cues=self.future.pop();self.render()
+        if self.future:self.history.append(copy.deepcopy(self.cues));self.cues=self.future.pop();self.render();self.autosave()
 
     def analyze(self):
         if not self.commit():return
@@ -628,16 +822,13 @@ class StudioPage(W.QWidget):
         try:after=affine(self.cues,1,offset=amount)
         except ValueError as exc:W.QMessageBox.warning(self,'Zamanlama',str(exc));return
         self.snapshot()
-        self.cues=after; self.render()
+        self.cues=after; self.render(); self.autosave()
 
     def save(self):
-        from AltyaziMotoru import save_srt
-        if not self.path: return
-        if not self.commit(): return
-        if not self.owner.confirm('Yeni SRT kaydedilsin mi?','Düzenlenen altyazı yeni sürüm olarak kaydedilecek. Kaynak SRT korunacak.'): return
-        try:
-            target=save_srt(self.path,self.saved_raw,self.cues); self.saved_cues=copy.deepcopy(self.cues);self.last_output=target; self.owner.statusBar().showMessage('Yeni dosya kaydedildi: '+str(target),15000)
-        except Exception as exc: W.QMessageBox.warning(self,'Kayıt durduruldu',str(exc))
+        if not self.path or not self.commit():return
+        if self.autosave():
+            self.owner.statusBar().showMessage('Kaynak SRT güncellendi: '+str(self.path),8000)
+
 
 class MainWindow(W.QMainWindow):
     def __init__(self):
@@ -670,7 +861,13 @@ class MainWindow(W.QMainWindow):
         self.archive=ArchivePage(self); self.studio=StudioPage(self); self.review=ReviewPage(self)
         from StudioAraclari import wire_studio
         wire_studio(self.studio)
-        self.studio_tabs=W.QTabWidget(); self.studio_tabs.addTab(self.studio,'Metin ve zamanlama'); self.studio_tabs.addTab(self.review,'Yazım ve onarım')
+        self.studio_workspace=W.QSplitter(C.Qt.Orientation.Vertical)
+        self.studio_workspace.setChildrenCollapsible(False)
+        self.studio_workspace.addWidget(self.studio)
+        self.studio_workspace.addWidget(self.review)
+        self.review.hide()
+        self.studio_tabs=W.QTabWidget()
+        self.studio_tabs.addTab(self.studio_workspace,'Metin, zamanlama ve yazım' )
         from AltyaziEslemeEkrani import PairPage
         self.pairing=PairPage(self);self.studio_tabs.addTab(self.pairing,'Video–altyazı eşleştir');self.studio_tabs.currentChanged.connect(lambda _:C.QTimer.singleShot(0,self.adapt_layouts))
         from OtomatikSenkronEkrani import AutoSyncPage
@@ -784,7 +981,27 @@ class MainWindow(W.QMainWindow):
         layout.addLayout(actions); return dialog.exec()==W.QDialog.DialogCode.Accepted
 
     def open_review(self):
-        self.navigate('Altyazı Stüdyosu');self.studio_tabs.setCurrentWidget(self.review)
+        self.navigate('Altyazı Stüdyosu')
+        self.studio_tabs.setCurrentWidget(self.studio_workspace)
+        if not self.studio.commit():return
+        if self.review.isVisible():
+            self.review.hide()
+            return
+        paths=[str(p) for p in self.studio.inputs if p.suffix.lower()=='.srt']
+        self.review.show()
+        self.studio_workspace.setSizes([580,410])
+        if not paths:
+            self.statusBar().showMessage('Yazım ve onarım için önce bir SRT ekleyin.',6000)
+            return
+        def load(cancel,progress):
+            from OnarmaOnizleme import Review
+            found=[]
+            for index,path in enumerate(paths):
+                if cancel.is_set():break
+                progress(f'Yazım kontrolüne hazırlanıyor {index+1}/{len(paths)}')
+                found.append(Review.load(path))
+            return found
+        self.run_task(load,lambda reviews:self.review.replace(reviews) if reviews else None)
 
     def files_moved(self,jobs):
         mapping={str(s.resolve()).casefold():t for s,t in jobs if s!=t}
