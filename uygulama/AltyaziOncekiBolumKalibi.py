@@ -12,6 +12,7 @@ def series_name(path):
     return title if 1 <= len(title) <= 80 else None
 
 TEMPLATES = {
+    "Otomatik (mevcut ifadeyi koru)": "locative_previous",
     "X'te daha önce...": "locative_previous",
     "X'in önceki bölümlerinde...": "genitive_episodes",
     "X'in önceki bölümünde...": "genitive_episode",
