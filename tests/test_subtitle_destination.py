@@ -12,6 +12,8 @@ from IceriAktarma import discover,cleanup_unused_staging
 import ModernArayuz as UI
 
 class SubtitleDestinationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):cls.app=UI.W.QApplication.instance() or UI.W.QApplication([])
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
         self.vdir=self.root/'Videos';self.vdir.mkdir()
@@ -68,13 +70,12 @@ class SubtitleDestinationTests(unittest.TestCase):
         row=plan([self.video],[sub],rename_video=True)[0]
         self.assertTrue(row.get('blocked'));self.assertEqual(target.read_bytes(),b'keep existing')
     def test_picker_routes_rar_through_safe_importer(self):
-        app=UI.W.QApplication.instance() or UI.W.QApplication([])
         from AltyaziEslemeEkrani import PairPage
         owner=SimpleNamespace(add_media_inputs=__import__('unittest.mock',fromlist=['Mock']).Mock())
         page=PairPage(owner)
         with patch.object(UI.W.QFileDialog,'getOpenFileNames',return_value=([str(self.sdir/'subs.rar')],'')) as choose:
             page.add_files(False)
         self.assertIn('*.rar',choose.call_args.args[3]);owner.add_media_inputs.assert_called_once_with([str(self.sdir/'subs.rar')],'Altyazı Stüdyosu')
-        page.deleteLater();app.processEvents()
+        page.close();page.deleteLater();self.app.processEvents()
 
 if __name__=='__main__':unittest.main()
