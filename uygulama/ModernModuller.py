@@ -1,5 +1,6 @@
 """Qt controls for V24 tools. No Tk windows or companion applications."""
 import copy
+import os
 import json
 import re
 import threading
@@ -96,10 +97,10 @@ class ArchivePage(W.QWidget):
         super().__init__();self.owner=owner;self.rows=[];self.updating=False;self.extras={};self.destination_root=None
         self._auto_analysis_root='';self.last_analysis=None
         layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(20)
-        head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.choose_analysis_root,'primary')
+        head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.check_archive,'primary')
         self.missing_button=button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links(),tooltip='Önce Arşivi kontrol et ile yayımlanmış eksikleri belirleyin. Ardından bu düğmeyle kaynak aramasını açın.');self.missing_button.setEnabled(False);head.addWidget(self.missing_button)
         self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
-        head.addWidget(self.archive_check_button)
+        head.addWidget(self.archive_check_button);head.addWidget(button('Arşiv seç',self.choose_analysis_root))
         self.subtitle_check_button=button('Altyazıları kontrol et',self.audit)
         self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
@@ -197,6 +198,19 @@ class ArchivePage(W.QWidget):
         if not folder:return
         from AltyaziEsleme import audit_archive
         self.owner.run_task(lambda cancel,progress:audit_archive(folder,cancel,progress),lambda result:self.show_audit(folder,result))
+    def check_archive(self):
+        if getattr(self.owner,'_task',None) is not None:
+            self.owner.show_notice('Arşiv kontrolü bekliyor','Önce devam eden işlemi tamamlayın veya Durdur ile durdurun.');return False
+        root=self.owner.preferences.get('archive_root','')
+        if not root or not Path(root).is_dir():
+            try:
+                parents=[str(row['path'].parent.resolve()) for row in self.rows]
+                root=os.path.commonpath(parents) if parents else ''
+            except (ValueError,OSError):root=''
+            if root and len(Path(root).parts)<2:root=''
+        if root and Path(root).is_dir():return self.start_analysis(root)
+        return self.choose_analysis_root()
+
     def choose_analysis_root(self):
         from UygulamaAyarlari import SETTINGS_FILE,save
         initial=self.owner.preferences.get('archive_root','')
@@ -210,15 +224,25 @@ class ArchivePage(W.QWidget):
         if root and Path(root).is_dir() and root.casefold()!=self._auto_analysis_root.casefold():
             if self.start_analysis(root):self._auto_analysis_root=root
     def start_analysis(self,folder,refresh=False):
-        from ArsivAnalizi import CACHE_FILE,OMDB_KEY_FILE,analyze_archive
-        from PosterMotoru import load_token
-        folder=Path(folder).resolve()
-        if not folder.is_dir():
-            self.owner.statusBar().showMessage('Arşiv klasörü bulunamadı; Ayarlar’dan yeni konum seçin.',7000)
-            return
-        key=load_token(OMDB_KEY_FILE)
-        self.owner.statusBar().showMessage('Arşiv analiz ediliyor; bu aşamada hiçbir dosya değiştirilmiyor.',7000)
-        return self.owner.run_task(lambda cancel,progress:analyze_archive(folder,cache_path=CACHE_FILE,omdb_key=key,cancel=cancel,progress=progress,refresh=refresh),lambda result:self.show_analysis(folder,result))
+        try:
+            from ArsivAnalizi import CACHE_FILE,OMDB_KEY_FILE,analyze_archive
+            from PosterMotoru import load_token
+            folder=Path(folder).resolve()
+            if not folder.is_dir():raise ValueError('Arşiv klasörü bulunamadı; Arşiv seç ile yeni konum seçin.')
+            if getattr(self.owner,'_task',None) is not None:
+                self.owner.show_notice('Arşiv kontrolü bekliyor','Devam eden işlem tamamlanınca tekrar deneyin.');return False
+            key=load_token(OMDB_KEY_FILE)
+            self.owner.statusBar().showMessage('Arşiv analiz ediliyor; dosyalar değiştirilmiyor.')
+            self.archive_check_button.setText('Kontrol ediliyor…')
+            def completed(result):
+                self.archive_check_button.setText('Arşivi kontrol et')
+                self.show_analysis(folder,result)
+            started=self.owner.run_task(lambda cancel,progress:analyze_archive(folder,cache_path=CACHE_FILE,omdb_key=key,cancel=cancel,progress=progress,refresh=refresh),completed)
+            if not started:self.archive_check_button.setText('Arşivi kontrol et')
+            return started
+        except Exception as exc:
+            self.archive_check_button.setText('Arşivi kontrol et')
+            self.owner.show_notice('Arşiv kontrolü başlatılamadı',str(exc),'warning');return False
     def show_analysis(self,folder,result):
         self.last_analysis=(folder,result);self.missing_button.setEnabled(any(row.get('missing') and row.get('match_status')=='Eşleşti' for row in result['rows']))
         dialog=W.QWidget()
