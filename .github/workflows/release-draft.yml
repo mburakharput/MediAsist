@@ -1,5 +1,9 @@
 name: Prepare reviewed release draft
 on:
+  workflow_run:
+    workflows: ['Windows candidate']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_run_id:
@@ -11,7 +15,7 @@ permissions:
   actions: read
 jobs:
   review-draft:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -30,7 +34,7 @@ jobs:
       - name: Obtain exact successful build artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          BUILD_RUN_ID: ${{ github.event.workflow_run.id || inputs.build_run_id }}
         run: python packaging/draft_release.py download
       - name: Create unpublished review draft with only installer and verification files
         env:
