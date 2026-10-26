@@ -1,3 +1,11 @@
+# 10.26.1
+
+- Eşleştirme yönü seçilebilir: altyazı videonun adını veya video altyazının adını alır. Ters yönde de altyazı video klasörüne taşınır; dil etiketleri video adına eklenmez.
+
+- Video–altyazı eşleştirmesi altyazıları videonun klasörüne, videonun adıyla taşır.
+- Altyazı ekle düğmesi ZIP / RAR arşivlerini güvenle açar; arşiv asılları korunur.
+- Hedefin tam yolu önizlemede gösterilir; dil etiketleri ve üzerine yazmama koruması sürer.
+
 ## 10.25.3 (iç sürüm 2026.10.25.3)
 
 - Tekrarlanan üst Güncellemeler menüsü kaldırıldı. Güncelleme kontrolü ve yükleme soldaki tek düğmeden yapılır.
