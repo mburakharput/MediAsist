@@ -18,6 +18,10 @@ class SidebarUpdateStatusTests(unittest.TestCase):
         self.assertNotIn("notify('Güncelleme mevcut'", SOURCE)
         self.assertNotIn("notify('Güncelleme','Güncel sürümü", SOURCE)
 
+    def test_manual_and_startup_checks_share_sidebar_status(self):
+        self.assertIn("state['checked']=True", SOURCE)
+        self.assertIn("if auto_check:startup.start(auto_delay_ms)", SOURCE)
+
     def test_progress_queue_is_coalesced(self):
         self.assertIn("if next_ok=='progress':", SOURCE)
         self.assertIn("events.put((next_ok,next_value))", SOURCE)
