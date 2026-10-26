@@ -21,13 +21,40 @@ def series_name(path):
     title=re.sub(r"[._]+"," ",stem[:episode.start()]).strip(" -")
     return title if 1 <= len(title) <= 80 else None
 
-def recap_caption(path, suffix=None):
+TEMPLATES = {
+    "X'te daha önce...": "locative_previous",
+    "X'in önceki bölümlerinde...": "genitive_episodes",
+    "X'in önceki bölümünde...": "genitive_episode",
+    "X'in önceki sezonunda...": "genitive_season",
+    "X'te geçen sezon...": "locative_last_season",
+    "X'te geçen bölüm...": "locative_last_episode",
+    "X'te şimdiye kadar...": "locative_so_far",
+    "X'in hikâyesinde şimdiye kadar...": "genitive_story",
+}
+GENITIVE_BY_LOCATIVE = {"da":"nın","de":"nin","ta":"ın","te":"in","nda":"nın","nde":"nin"}
+
+def recap_caption(path, suffix=None, template="X'te daha önce..."):
     title=series_name(path)
     if title is None:
         raise ValueError("Bölüm adından dizi adı belirlenemedi. Kalıbı elle yazın.")
     if suffix is None:
         lookup={normalized_name(k):v for k,v in PRONUNCIATION_SUFFIXES.items()}
         suffix=lookup.get(normalized_name(title))
-    if suffix not in ("da","de","ta","te","nda","nde"):
-        raise ValueError("Bu dizinin okunuşu sözlükte yok. Türkçe eki seçerek kalıbı tamamlayın.")
-    return "<i>"+title+"'"+suffix+" daha önce...</i>"
+    if suffix not in GENITIVE_BY_LOCATIVE:
+        raise ValueError("Dizinin telaffuzu bilinmiyor. Türkçe eki elle seçin.")
+    kind=TEMPLATES.get(template)
+    if not kind:
+        raise ValueError("Önceki bölüm kalıbı tanınmadı.")
+    loc=title+"'"+suffix
+    gen=title+"'"+GENITIVE_BY_LOCATIVE[suffix]
+    options={
+        "locative_previous":loc+" daha önce...",
+        "genitive_episodes":gen+" önceki bölümlerinde...",
+        "genitive_episode":gen+" önceki bölümünde...",
+        "genitive_season":gen+" önceki sezonunda...",
+        "locative_last_season":loc+" geçen sezon...",
+        "locative_last_episode":loc+" geçen bölüm...",
+        "locative_so_far":loc+" şimdiye kadar...",
+        "genitive_story":gen+" hikâyesinde şimdiye kadar...",
+    }
+    return "<i>"+options[kind]+"</i>"
