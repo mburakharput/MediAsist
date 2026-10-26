@@ -28,6 +28,16 @@ _VOWELS = "aeıioöuü"
 _BACK = "aıou"
 _VOICELESS = "çfhkpsşt"
 
+# English final words frequently read differently from their spelling.
+# These are pronunciation endings, not show-specific manual selections.
+_PRONOUNCED_ENDINGS = {
+    "home": ("a", "m"), "bad": ("e", "d"),
+    "show": ("o", "v"), "way": ("e", "y"),
+    "house": ("a", "s"), "time": ("a", "m"),
+    "life": ("a", "f"), "world": ("ö", "d"),
+    "love": ("a", "v"), "night": ("a", "t"),
+}
+
 def _turkish_suffixes(title):
     """Best-effort inflection from the series name without user-maintained lists.
 
@@ -41,12 +51,12 @@ def _turkish_suffixes(title):
     vowels = [v for v in last if v in _VOWELS]
     if not vowels:
         raise ValueError("Dizi adının sesli harfi belirlenemedi.")
-    vowel = vowels[-1]
+    vowel, final_sound = _PRONOUNCED_ENDINGS.get(last, (vowels[-1], last[-1]))
     front = vowel not in _BACK
     rounded = vowel in "oöuü"
-    locative = ("t" if last[-1] in _VOICELESS else "d") + ("e" if front else "a")
+    locative = ("t" if final_sound in _VOICELESS else "d") + ("e" if front else "a")
     gen_vowel = ("ü" if front else "u") if rounded else ("i" if front else "ı")
-    genitive = ("n" if last[-1] in _VOWELS else "") + gen_vowel + "n"
+    genitive = ("n" if final_sound in _VOWELS else "") + gen_vowel + "n"
     return locative, genitive
 
 
