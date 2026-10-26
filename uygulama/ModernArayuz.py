@@ -911,8 +911,11 @@ class MainWindow(W.QMainWindow):
 
     def adapt_layouts(self):
         if not hasattr(self,'archive'):return
+        active_tab=self.studio_tabs.currentWidget()
         for page in [self.studio,self.review,self.pairing,self.auto_sync]:
-            page.setSizePolicy(W.QSizePolicy.Policy.Expanding if page is self.studio_tabs.currentWidget() else W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Preferred if page is self.studio_tabs.currentWidget() else W.QSizePolicy.Policy.Ignored)
+            visible=(active_tab is self.studio_workspace and page in (self.studio,self.review)) or active_tab is page
+            page.setSizePolicy(W.QSizePolicy.Policy.Expanding if visible else W.QSizePolicy.Policy.Ignored,
+                               W.QSizePolicy.Policy.Preferred if visible else W.QSizePolicy.Policy.Ignored)
         compact=self.width()<1150
         for page in [self.naming,self.archive]:
             panel=page.profile_panel;split=page.content_split
