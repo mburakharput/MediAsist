@@ -484,6 +484,9 @@ class StudioPage(W.QWidget):
         queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Listeden kaldır',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; SRT dosyasını silmez.'));queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
         self.video_panel=None;self.preview_split=W.QSplitter(C.Qt.Orientation.Horizontal);self.preview_split.setChildrenCollapsible(False)
         box,bl=card();self.editor_layout=bl
+        # The widget must grow to its controls' true minimum at high DPI;
+        # the existing workspace QScrollArea then scrolls vertically.
+        bl.setSizeConstraint(W.QLayout.SizeConstraint.SetMinimumSize)
         # The review panel can consume available height; never compress the SRT
         # editor until form controls overlap.
         # Reserve real space for the table and controls. The outer workspace is
@@ -575,7 +578,11 @@ class StudioPage(W.QWidget):
         if self.recap_auto.isChecked():
             try:
                 from AltyaziOncekiBolumKalibi import recap_caption
-                replacement=recap_caption(self.path,locative=None,genitive=None,template=self.recap_template.currentText())
+                from AltyaziOncekiBolum import existing_template
+                choice=self.recap_template.currentText()
+                if choice=='Otomatik (mevcut ifadeyi koru)':
+                    choice=existing_template(self.text.toPlainText())
+                replacement=recap_caption(self.path,locative=None,genitive=None,template=choice)
                 self.recap_template.setToolTip(replacement)
             except ValueError as error:
                 W.QMessageBox.information(self,'Dizi eki',str(error));return
