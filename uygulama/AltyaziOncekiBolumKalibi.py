@@ -24,6 +24,32 @@ TEMPLATES = {
 LOCATIVE_SUFFIXES=("da","de","ta","te")
 GENITIVE_SUFFIXES=("ın","in","un","ün","nın","nin","nun","nün")
 
+_VOWELS = "aeıioöuü"
+_BACK = "aıou"
+_VOICELESS = "çfhkpsşt"
+
+def _turkish_suffixes(title):
+    """Best-effort inflection from the series name without user-maintained lists.
+
+    Foreign names can have non-obvious pronunciation; the output remains
+    visible in the editor before it is applied.
+    """
+    word = re.findall(r"[A-Za-zÇĞİIÖŞÜçğıöşü]+", title)
+    if not word:
+        raise ValueError("Dizi adının son sözcüğünden ek üretilemedi.")
+    last = word[-1].lower().replace("i̇", "i")
+    vowels = [v for v in last if v in _VOWELS]
+    if not vowels:
+        raise ValueError("Dizi adının sesli harfi belirlenemedi.")
+    vowel = vowels[-1]
+    front = vowel not in _BACK
+    rounded = vowel in "oöuü"
+    locative = ("t" if last[-1] in _VOICELESS else "d") + ("e" if front else "a")
+    gen_vowel = ("ü" if front else "u") if rounded else ("i" if front else "ı")
+    genitive = ("n" if last[-1] in _VOWELS else "") + gen_vowel + "n"
+    return locative, genitive
+
+
 def recap_caption(path, *, locative=None, genitive=None, template="X'te daha önce..."):
     title=series_name(path)
     if not title:
@@ -32,7 +58,8 @@ def recap_caption(path, *, locative=None, genitive=None, template="X'te daha ön
     if not kind:
         raise ValueError("Önceki bölüm kalıbı tanınmadı.")
     uses_genitive=kind.startswith("genitive_")
-    suffix=genitive if uses_genitive else locative
+    inferred_locative, inferred_genitive = _turkish_suffixes(title)
+    suffix = (genitive or inferred_genitive) if uses_genitive else (locative or inferred_locative)
     valid=GENITIVE_SUFFIXES if uses_genitive else LOCATIVE_SUFFIXES
     if suffix not in valid:
         raise ValueError("Dizinin telaffuzuna uygun eki seçin.")

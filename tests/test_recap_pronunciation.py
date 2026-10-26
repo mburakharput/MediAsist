@@ -13,8 +13,15 @@ class RecapPronunciationTests(unittest.TestCase):
         self.assertEqual(recap_caption("Supernatural.S02E03.srt",genitive="ın",template="X'in önceki sezonunda..."),"<i>Supernatural'ın önceki sezonunda...</i>")
         self.assertEqual(recap_caption("Breaking.Bad.S01E02.srt",locative="de",template="X'te geçen sezon..."),"<i>Breaking Bad'de geçen sezon...</i>")
 
-    def test_unknown_title_requires_explicit_suffix(self):
-        with self.assertRaises(ValueError):recap_caption("Unlisted.Show.S01E01.srt")
+    def test_automatic_locative_and_genitive_for_turkish_title(self):
+        self.assertEqual(recap_caption("Kara.Sevda.S01E01.srt"),"<i>Kara Sevda'da daha önce...</i>")
+        self.assertEqual(recap_caption("Gönül.Dağı.S02E07.srt",template="X'in önceki bölümlerinde..."),"<i>Gönül Dağı'nın önceki bölümlerinde...</i>")
+        self.assertEqual(recap_caption("Çiçek.S01E01.srt"),"<i>Çiçek'te daha önce...</i>")
+        self.assertEqual(recap_caption("Ada.S01E01.srt",template="X'in önceki bölümlerinde..."),"<i>Ada'nın önceki bölümlerinde...</i>")
+
+    def test_unknown_title_uses_best_effort_spelling_rules(self):
+        self.assertEqual(recap_caption("Unlisted.Show.S01E01.srt"),"<i>Unlisted Show'da daha önce...</i>")
         self.assertEqual(recap_caption("Unlisted.Show.S01E01.srt",locative="da"),"<i>Unlisted Show'da daha önce...</i>")
+
 
 if __name__=="__main__":unittest.main()
