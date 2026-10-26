@@ -45,7 +45,7 @@ def transform(text, action, start=0, end=None):
         before,after=MARKERS[action]
         # SSA/ASS location prefixes are not meaningful in the middle of a cue.
         if action.startswith(("Üste al","Alta al")):
-            return POSITION.sub("",text[:start])+before+text[start:] if start==0 else text
+            return before+POSITION.sub("",text) if start==0 else text
         result=before+selected+after
     else: raise ValueError("Bilinmeyen metin işlemi")
     return text[:start]+result+text[end:]
