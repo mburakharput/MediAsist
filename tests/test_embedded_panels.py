@@ -26,7 +26,7 @@ class EmbeddedPanels(unittest.TestCase):
         layout=self.w.sidebar_layout
         self.assertLess(layout.indexOf(self.w.update_button),layout.indexOf(self.w.settings_button))
         self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.version_label)
-        self.assertEqual(self.w.version_label.text(),'10.25.3')
+        self.assertEqual(self.w.version_label.text(),'10.26.1')
     def test_only_sidebar_update_control_and_no_redundant_footer(self):
         from update_ui import install_qt
         from update_config import CONFIG
