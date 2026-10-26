@@ -104,18 +104,20 @@ def check(config):
         if exc.code==404: raise UpdateError('Güncelleme deposuna erişilemiyor.') from None
         raise UpdateError('Güncelleme servisine erişilemiyor.') from None
 
-def download(config,item):
+def download(config,item,progress=None):
     authenticate(config,item)
     # Unique per-download directory; never overwrite application or user files.
     directory=Path(tempfile.mkdtemp(prefix='verified-app-update-'))
     part=directory/'installer.partial';target=directory/item['name']
     digest=hashlib.sha256();size=0
     try:
+        if progress: progress(0,item['size'])
         with open_url(item['url']) as response,part.open('xb') as output:
             while block:=response.read(1024*1024):
                 size+=len(block)
                 if size>item['size']: raise UpdateError('İndirme boyutu beklenenden büyük.')
                 digest.update(block);output.write(block)
+                if progress: progress(size,item['size'])
         if size!=item['size'] or digest.hexdigest()!=item['sha256']: raise UpdateError('Kurulum dosyası bütünlük kontrolünden geçmedi.')
         part.rename(target);return target
     except BaseException:
@@ -173,7 +175,7 @@ def download_for_install(config,item):
 
 
 
-def download_for_repair(config):
+def download_for_repair(config,progress=None):
     # Only a signed current/newer installer can repair this exact installed app.
     item=check(dict(config,version='0.0.0'))
     if not item or version(item['version'])<version(config['version']):
