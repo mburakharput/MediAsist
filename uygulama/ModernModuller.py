@@ -467,11 +467,11 @@ class ReviewPage(W.QWidget):
         split=W.QHBoxLayout(); original,ol=card(); edited,el=card(); ol.addWidget(label('KAYNAK CÜMLE','eyebrow')); el.addWidget(label('SONUÇ / ELLE DÜZENLEME','eyebrow'))
         self.original=W.QTextEdit(); self.original.setReadOnly(True); self.edited=W.QTextEdit(); self.original.setMaximumHeight(130); self.edited.setMaximumHeight(130); ol.addWidget(self.original); el.addWidget(self.edited); split.addWidget(original); split.addWidget(edited); layout.addLayout(split)
         self.choices=combo([]); self.choices.setEditable(True); self.choices.currentTextChanged.connect(self.preview); layout.addWidget(self.choices)
-        self.note=label('Kaynak metin korunur. Kararlar yeni SRT kaydında uygulanır.','muted',True); layout.addWidget(self.note)
+        self.note=label('Onaylanan düzeltmeler kaynak SRT dosyasına uygulanabilir; bekleyen öneriler değiştirilmez.','muted',True); layout.addWidget(self.note)
         actions=W.QGridLayout()
         for index,(text,fn) in enumerate([('← Önceki',lambda:self.move(-1)),('Kabul',lambda:self.decide('Kabul')),('Reddet',lambda:self.decide('Reddet')),('Beklet',lambda:self.decide('Beklet')),('Cümleyi elle onayla',self.manual),('Sonraki →',lambda:self.move(1))]): actions.addWidget(button(text,fn),index//3,index%3)
         layout.addLayout(actions)
-        actions.addWidget(button('Onayla ve uygula',self.export,'primary',tooltip='Onaylanmış inceleme kararlarını yeni bir SRT dosyasına kaydeder.'),2,2)
+        actions.addWidget(button('Onayla ve uygula',self.export,'primary',tooltip='Onaylanan yazım düzeltmelerini özgün SRT dosyasına kaydeder; ayrı SRT oluşturmaz.'),2,2)
         self.autosave=C.QTimer(self); self.autosave.setSingleShot(True); self.autosave.setInterval(500); self.autosave.timeout.connect(self.persist)
         self.edited.textChanged.connect(self.draft_changed)
 
@@ -662,16 +662,37 @@ class ReviewPage(W.QWidget):
 
     def export(self):
         if not self.reviews or not self.guard() or not self.persist():return
-        if not self.owner.confirm('Onaylı SRT dosyaları kaydedilsin mi?',f'{len(self.reviews)} kaynak korunarak yeni sürüm kaydedilecek. Bekletilen öneriler uygulanmaz.'):return
+        if not self.owner.confirm('Yazım düzeltmelerini kaynak SRT\'ye uygula',
+            f'{len(self.reviews)} kaynak SRT dosyasına onaylanmış düzeltmeler yazılacak. '
+            'Ayrı bir SRT üretilmeyecek. Bekleyen ve reddedilen öneriler uygulanmayacak. Devam?'):
+            return
         def work(cancel,progress):
-            from SrtKayit import kaydet
-            results=[]
-            for review in self.reviews:
+            from AltyaziYazimKayit import apply_review_to_source
+            outcomes=[]
+            for index,review in enumerate(self.reviews):
                 if cancel.is_set():break
-                try:results.append(str(kaydet(review)))
-                except Exception as exc:results.append(str(review.path)+': Hata: '+str(exc))
-            return results
-        self.owner.run_task(work,lambda result:W.QMessageBox.information(self,'SRT kayıt sonucu','\n'.join(result)))
+                progress(f'Yazım düzeltmeleri yazılıyor {index+1}/{len(self.reviews)}: '+review.path.name)
+                try:
+                    apply_review_to_source(review)
+                    outcomes.append((str(review.path),True,''))
+                except Exception as exc:
+                    outcomes.append((str(review.path),False,str(exc)))
+            return outcomes
+        def finished(outcomes):
+            from OnarmaOnizleme import Review
+            saved={Path(p).resolve() for p,ok,_ in outcomes if ok}
+            if self.owner.studio.path and self.owner.studio.path.resolve() in saved:
+                self.owner.studio.load_path(self.owner.studio.path)
+            if saved:
+                refreshed=[]
+                for review in self.reviews:
+                    try:refreshed.append(Review.load(review.path))
+                    except Exception:pass
+                self.replace(refreshed)
+            report='\n'.join(Path(path).name+(': Kaydedildi' if ok else ': HATA: '+error)
+                             for path,ok,error in outcomes)
+            W.QMessageBox.information(self,'Yazım düzeltmeleri',report or 'Hiçbir dosya değişmedi.')
+        self.owner.run_task(work,finished)
 
 class MKVPage(W.QWidget):
     def __init__(self,owner):
