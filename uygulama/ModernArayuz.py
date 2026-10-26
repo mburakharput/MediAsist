@@ -483,9 +483,13 @@ class StudioPage(W.QWidget):
         self.inputs=[]
         queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Listeden kaldır',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; SRT dosyasını silmez.'));queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
         self.video_panel=None;self.preview_split=W.QSplitter(C.Qt.Orientation.Horizontal);self.preview_split.setChildrenCollapsible(False)
-        box,bl=card();self.editor_layout=bl;self.preview_split.addWidget(box);outer.addWidget(self.preview_split,1)
+        box,bl=card();self.editor_layout=bl
+        # The review panel can consume available height; never compress the SRT
+        # editor until form controls overlap.
+        self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(650)
+        outer.addWidget(self.preview_split,1)
         info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(310); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(230); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
@@ -502,27 +506,21 @@ class StudioPage(W.QWidget):
         tools.addWidget(self.format_scope,1)
         tools.addWidget(button('Uygula',self.apply_format))
         bl.addLayout(tools)
-        recapbar=W.QHBoxLayout()
-        recapbar.addWidget(label('Önceki bölüm kalıbı','muted'))
+        # A compact two-row editor avoids clipping on narrow/DPI-scaled windows.
+        recapbar=W.QGridLayout();recapbar.setHorizontalSpacing(10);recapbar.setVerticalSpacing(8)
         from AltyaziOncekiBolumKalibi import TEMPLATES
         self.recap_template=combo(list(TEMPLATES))
         self.recap_template.setEditable(True)
-        self.recap_template.setToolTip("Dizi adını veya istediğiniz tek satırlık standart ifadeyi yazabilirsiniz.")
-        recapbar.addWidget(self.recap_template,2)
-        self.recap_auto=W.QCheckBox('Dizi adını dosyadan al')
+        self.recap_template.setToolTip('Önceki bölüm ifadesi; dizi adı ve ek otomatik hesaplanır.')
+        self.recap_auto=W.QCheckBox('Dizi adını SRT dosyasından otomatik al')
         self.recap_auto.setChecked(True)
-        self.recap_auto.setToolTip('Dizi adı bölüm dosyasından okunur. Ekler sesletime göre ayrı seçilir.')
-        recapbar.addWidget(self.recap_auto)
-        self.recap_locative=combo(['de','da','te','ta'])
-        self.recap_genitive=combo(['in','ın','un','ün','nin','nın','nun','nün'])
-        self.recap_locative.setToolTip('Bulunma eki: -de/-da/-te/-ta')
-        self.recap_genitive.setToolTip('İyelik eki: -in/-ın/-un/-ün ve kaynaştırmalı biçimleri')
-        recapbar.addWidget(label('Yer eki','muted'))
-        recapbar.addWidget(self.recap_locative)
-        recapbar.addWidget(label('İyelik','muted'))
-        recapbar.addWidget(self.recap_genitive)
-        recapbar.addWidget(button('Bu satıra uygula',self.apply_recap_current))
-        recapbar.addWidget(button('Ekli bölümlerde eşleştir',self.apply_recap_episodes))
+        self.recap_auto.setToolTip('Dosya adından diziyi çıkarır, Türkçe ekleri otomatik üretir. Sonuç uygulanmadan önce düzenlenebilir.')
+        recapbar.addWidget(label('Önceki bölüm ifadesi','muted'),0,0)
+        recapbar.addWidget(self.recap_template,0,1,1,3)
+        recapbar.addWidget(self.recap_auto,1,0,1,2)
+        recapbar.addWidget(button('Bu satıra uygula',self.apply_recap_current),1,2)
+        recapbar.addWidget(button('Ekli bölümlerde eşleştir',self.apply_recap_episodes),1,3)
+        recapbar.setColumnStretch(1,2)
         bl.addLayout(recapbar)
         insertbar=W.QHBoxLayout()
         insertbar.addWidget(button('↑ Önüne boş satır',lambda:self.insert_blank(-1)))
@@ -574,7 +572,7 @@ class StudioPage(W.QWidget):
         if self.recap_auto.isChecked():
             try:
                 from AltyaziOncekiBolumKalibi import recap_caption
-                replacement=recap_caption(self.path,locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText(),template=self.recap_template.currentText())
+                replacement=recap_caption(self.path,locative=None,genitive=None,template=self.recap_template.currentText())
                 self.recap_template.setToolTip(replacement)
             except ValueError as error:
                 W.QMessageBox.information(self,'Dizi eki',str(error));return
@@ -590,7 +588,7 @@ class StudioPage(W.QWidget):
         if not paths:return
         if not self.commit():return
         try:
-            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked(),template=self.recap_template.currentText(),locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText())
+            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked(),template=self.recap_template.currentText(),locative=None,genitive=None)
             count=sum(len(hits) for _,_,_,hits in changes)
             if not count:
                 self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
@@ -737,7 +735,7 @@ class StudioPage(W.QWidget):
         self.path=path; self.saved_raw=raw; self.cues=cues; self.history=[]; self.future=[]; self.saved_cues=copy.deepcopy(cues); self.active_row=-1; self.filename.setText(path.name); self.render()
         if self.recap_auto.isChecked():
             from AltyaziOncekiBolumKalibi import recap_caption
-            try:self.recap_template.setToolTip(recap_caption(path,locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText(),template=self.recap_template.currentText()))
+            try:self.recap_template.setToolTip(recap_caption(path,locative=None,genitive=None,template=self.recap_template.currentText()))
             except ValueError:pass
 
     def render(self):
