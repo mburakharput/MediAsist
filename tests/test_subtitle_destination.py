@@ -51,6 +51,22 @@ class SubtitleDestinationTests(unittest.TestCase):
         target.unlink();b=self.sdir/'other.srt';b.write_bytes(b'other')
         rows=plan([self.video],[a,b],{str(b):str(self.video)})
         self.assertTrue(all(r['blocked'] for r in rows))
+    def test_reverse_renames_video_and_moves_subtitle_without_language_in_video_name(self):
+        sub=self.sdir/'Show.S01E01.Pilot.tr.forced.srt';sub.write_bytes(b'reverse subtitle')
+        row=plan([self.video],[sub],rename_video=True)[0]
+        self.assertFalse(row.get('blocked'));self.assertEqual(row['target'],self.vdir/'Show.S01E01.Pilot.mkv')
+        execute(row['jobs'],self.root/'logs')
+        self.assertEqual(row['target'].read_bytes(),b'unchanged video');self.assertFalse(self.video.exists())
+        self.assertEqual((self.vdir/sub.name).read_bytes(),b'reverse subtitle');self.assertFalse(sub.exists())
+    def test_reverse_multiple_subtitles_for_one_video_are_blocked(self):
+        a=self.sdir/'Show.S01E01.tr.srt';b=self.sdir/'Show.S01E01.en.srt'
+        for sub in (a,b):sub.write_bytes(b'subtitle')
+        self.assertTrue(all(r.get('blocked') for r in plan([self.video],[a,b],rename_video=True)))
+    def test_reverse_existing_video_target_is_preserved(self):
+        sub=self.sdir/'Show.S01E01.srt';sub.write_bytes(b'subtitle')
+        target=self.vdir/'Show.S01E01.mkv';target.write_bytes(b'keep existing')
+        row=plan([self.video],[sub],rename_video=True)[0]
+        self.assertTrue(row.get('blocked'));self.assertEqual(target.read_bytes(),b'keep existing')
     def test_picker_routes_rar_through_safe_importer(self):
         app=UI.W.QApplication.instance() or UI.W.QApplication([])
         from AltyaziEslemeEkrani import PairPage
