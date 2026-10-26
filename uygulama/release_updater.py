@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 import update_signature
 
 class UpdateError(RuntimeError): pass
+class PatchIncompatible(UpdateError): pass
 
 def version(value):
     if not isinstance(value,str) or not re.fullmatch(r'v?\d+(?:\.\d+){1,3}',value):
@@ -33,6 +34,8 @@ def candidate(config,release):
     if not full_tag.startswith(config['tag_prefix']): return None
     tag=full_tag[len(config['tag_prefix']):]
     if version(tag)<=version(config['version']): return None
+    patch_item=patch_candidate(config,release,tag)
+    if patch_item: return patch_item
     name=f"{config['asset_prefix']}-{tag.removeprefix('v')}-Setup-x64.exe"
     matches=[a for a in release.get('assets',[]) if a.get('name')==name and a.get('state')=='uploaded']
     if len(matches)!=1: raise UpdateError('Bu sürümün kurulum dosyası bulunamadı.')
@@ -79,7 +82,9 @@ def authenticate(config,item):
 
 def signed_item(config,item):
     item=dict(item,manifest=_read_small(item['manifest_url']),signature=_read_small(item['signature_url']))
-    authenticate(config,item);return item
+    if item.get("kind") == "patch": authenticate_patch(config,item)
+    else: authenticate(config,item)
+    return item
 
 def check(config):
     repo=config.get('repository','')
@@ -99,7 +104,10 @@ def check(config):
             if len(releases)<100: break
         else: raise UpdateError('Sürüm listesi sınırı aşıldı; elle denetleyin.')
         best=max(candidates,key=lambda x:version(x['version'])) if candidates else None
-        return signed_item(config,best) if best else None
+        try:
+            return signed_item(config,best) if best else None
+        except PatchIncompatible:
+            return check(dict(config, patches_disabled=True))
     except urllib.error.HTTPError as exc:
         if exc.code==404: raise UpdateError('Güncelleme deposuna erişilemiyor.') from None
         raise UpdateError('Güncelleme servisine erişilemiyor.') from None
@@ -167,18 +175,76 @@ try {{
     return [str(executable_ps),'-NoProfile','-NonInteractive','-EncodedCommand',base64.b64encode(script.encode('utf-16-le')).decode('ascii')]
 
 def launch_prepared(command):
+    if isinstance(command,PreparedPatch): return command.launch()
     return subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,creationflags=0x08000200)
 
-def download_for_install(config,item):
-    path=download(config,item)
+def download_for_install(config,item,progress=None):
+    if item.get("kind") == "patch":
+        return prepare_patch(config,item,progress)
+    path=download(config,item,progress)
     return installation_command(path,config,item)
 
 
 
 def download_for_repair(config,progress=None):
     # Only a signed current/newer installer can repair this exact installed app.
-    item=check(dict(config,version='0.0.0'))
+    item=check(dict(config,version='0.0.0',patches_disabled=True))
     if not item or version(item['version'])<version(config['version']):
         raise UpdateError('Bu sürüm için doğrulanmış onarım paketi bulunamadı.')
     path=download(config,item)
     return installation_command(path,config,item,repair=True)
+
+
+def patch_candidate(config, release, tag):
+    import sys
+    if config.get('patches_disabled') or not getattr(sys, 'frozen', False): return None
+    stem=f"{config['asset_prefix']}-{tag.removeprefix('v')}-patch"
+    assets=release.get('assets', [])
+    if not any(a.get('name') == stem+'.zip' for a in assets): return None
+    prefix=f"https://github.com/{config['repository']}/releases/download/{release['tag_name']}/"
+    links={}
+    for key,suffix in [('url','.zip'),('manifest_url','-manifest.json'),('signature_url','-manifest.json.sig')]:
+        found=[a for a in assets if a.get('name')==stem+suffix and a.get('state')=='uploaded']
+        if len(found)!=1 or found[0].get('browser_download_url')!=prefix+stem+suffix:
+            raise UpdateError('Yama kaynağı eşleşmiyor.')
+        links[key]=allowed_url(found[0]['browser_download_url'])
+    return dict(kind='patch',version=tag.removeprefix('v'),**links)
+
+
+def authenticate_patch(config,item):
+    try:
+        manifest=item['manifest'].encode('ascii')
+        info=_manifest_json(manifest)
+        valid=update_signature.verify(bytes.fromhex(config['signing_public_key']),manifest,bytes.fromhex(item['signature'].strip()))
+        if not valid or info['version']!=item['version'] or info['app']!=config['asset_prefix']:
+            raise ValueError()
+    except (ValueError,KeyError,TypeError,AttributeError):
+        raise UpdateError('Yama kaydı doğrulanamadı.') from None
+    if info.get('base_version')!=config.get('base_version',config['version']):
+        raise PatchIncompatible('Bu yama için tam kurulum gerekli.')
+
+
+class PreparedPatch:
+    def __init__(self,config,item,archive):
+        self.config=dict(config); self.item=dict(item); self.archive=archive
+
+    def launch(self):
+        import sys
+        from patch_runtime import Store,root_for
+        # Called only after the window has accepted closing. Reverify everything.
+        Store(root_for(self.config),self.config).activate(self.item['manifest'].encode('ascii'),self.item['signature'],self.archive)
+        return subprocess.Popen([sys.executable],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,creationflags=0x08000200)
+
+
+def prepare_patch(config,item,progress=None):
+    import sys
+    from patch_runtime import Store,root_for
+    from signed_patch import MAX_ARCHIVE
+    if not getattr(sys,'frozen',False): raise UpdateError('Yama için yeni tam kurulum gerekli.')
+    authenticate_patch(config,item)
+    with open_url(item['url']) as response:
+        archive=response.read(MAX_ARCHIVE+1)
+    info,_=Store(root_for(config),config).validate(item['manifest'].encode('ascii'),item['signature'],archive)
+    if info['version']!=item['version']: raise UpdateError('Yama sürümü eşleşmiyor.')
+    if progress: progress(len(archive),len(archive))
+    return PreparedPatch(config,item,archive)
