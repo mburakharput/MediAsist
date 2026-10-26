@@ -46,7 +46,7 @@ def preview(page,title,after):
     layout.addWidget(label('Yalnız çalışma kopyası değişir. Geri al / Yinele kullanılabilir. Yeni SRT olarak kaydet kaynak dosyanın üzerine yazmaz.','muted',True))
     actions=W.QHBoxLayout();actions.addStretch();actions.addWidget(button('Vazgeç',dialog.reject));actions.addWidget(button('Önizlemeyi uygula',dialog.accept,'primary'));layout.addLayout(actions)
     if dialog.exec()!=W.QDialog.DialogCode.Accepted:return False
-    page.snapshot();page.cues=after;page.render();page.owner.statusBar().showMessage(title+f': {len(changes)} satır çalışma kopyasına uygulandı.',8000);return True
+    page.snapshot();page.cues=after;page.render();saved=page.autosave();page.owner.statusBar().showMessage(title+f': {len(changes)} satır '+('kaynak SRT’ye kaydedildi.' if saved else 'bellekte kaldı; kayıt kontrol edilmeli.'),8000);return True
 
 def preview_action(page,dialog,title,calculate):
     try:
