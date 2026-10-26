@@ -121,6 +121,9 @@ def cleanup_unused_staging(owner):
     referenced.extend(getattr(studio,'inputs',[]))
     if getattr(studio,'path',None):referenced.append(studio.path)
     referenced.extend(getattr(review,'path',None) for review in getattr(getattr(owner,'review',None),'reviews',[]))
+    pairing=getattr(owner,'pairing',None)
+    referenced.extend(getattr(pairing,'videos',[]))
+    referenced.extend(getattr(pairing,'subtitles',[]))
     paths=[]
     for value in referenced:
         if value:
