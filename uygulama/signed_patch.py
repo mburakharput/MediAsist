@@ -7,6 +7,8 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -64,3 +66,22 @@ def verify_patch(config, manifest_bytes, signature_hex, archive_bytes):
     except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
         raise PatchError("Yama arşivi okunamadı.") from exc
     return result
+
+def stage_patch(config, manifest_bytes, signature_hex, archive_bytes):
+    """Verify, then stage outside the installed application. Never activate here.
+
+    The caller must pass this through a future trusted bootstrap that performs
+    atomic activation and rollback. No existing files or user data are changed.
+    """
+    verified = verify_patch(config, manifest_bytes, signature_hex, archive_bytes)
+    root = Path(tempfile.mkdtemp(prefix="mediassist-verified-patch-"))
+    try:
+        for relative, content in verified.items():
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("xb") as stream:
+                stream.write(content)
+        return root
+    except BaseException:
+        shutil.rmtree(root)
+        raise
