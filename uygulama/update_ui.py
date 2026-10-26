@@ -10,7 +10,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     from PySide6 import QtCore as C,QtWidgets as W
     from patch_runtime import mark_healthy
     C.QTimer.singleShot(5000, mark_healthy)
-    events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set(),progress=None)
+    events=queue.Queue();state=dict(busy=False,alive=True,item=None,announced=set(),progress=None,checked=False)
     button=getattr(window,'update_button',None)
     if button is None:
         button=W.QPushButton('Güncellemeleri kontrol et',window);window.statusBar().addPermanentWidget(button)
@@ -22,14 +22,31 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
     auto_timer=C.QTimer(window);auto_timer.setInterval(6*60*60*1000)
     startup=C.QTimer(window);startup.setSingleShot(True)
     def refresh():
-        item=state['item'];button.setEnabled(not state['busy'])
-        label=('İndiriliyor ve doğrulanıyor...' if state.get('kind') in ('install','repair') else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir · '+display_version(item['version']) if item else 'Güncellemeleri kontrol et'
-        if hasattr(window,'update_button'):
-            label=('İndiriliyor...' if state.get('kind') in ('install','repair') else 'Kontrol ediliyor...') if state['busy'] else 'Güncelleştir' if item else 'Güncellemeler'
-        if state['busy'] and state.get('progress') and state.get('kind') in ('install','repair'):
-            done,total=state['progress']
-            label=f'İndiriliyor: {done // (1024*1024)} / {total // (1024*1024)} MB'
+        item=state['item']
+        button.setEnabled(not state['busy'])
+        if state['busy']:
+            if state.get('kind') in ('install','repair'):
+                progress=state.get('progress')
+                if progress:
+                    done,total=progress
+                    pct=round(100*done/total) if total else 0
+                    label=f'İndiriliyor %{pct} · {done // (1024*1024)}/{max(1,(total + 1024*1024 - 1) // (1024*1024))} MB'
+                else:
+                    label='İndirme hazırlanıyor…'
+            else:
+                label='Kontrol ediliyor…'
+        elif item:
+            label='Güncelle · '+display_version(item['version'])
+        elif state['checked']:
+            label='Güncelsin'
+        else:
+            label='Güncellemeler'
         button.setText(label)
+        # Use both color and a version label; this stays legible in light/dark themes.
+        if item and not state['busy']:
+            button.setStyleSheet('QPushButton { background-color: #b6f5ee; color: #07534f; border: 2px solid #14a7a0; border-radius: 8px; font-weight: 700; padding: 7px 10px; } QPushButton:hover { background-color: #92ebe1; }')
+        else:
+            button.setStyleSheet('')
     def start(fn,kind,background=False):
         if state['busy'] or not state['alive']:return
         state.update(busy=True,kind=kind,background=background,progress=None);refresh()
@@ -65,7 +82,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
                 except Exception:notify('Güncelleme','Güncelleme başlatılamadı. Uygulamayı yeniden açıp tekrar deneyin.',True)
             else:defer()
             return
-        state['item']=value;refresh()
+        state['item']=value;state['checked']=True;refresh()
         if value:
             if not state['background'] or value['version'] not in state['announced']:
                 state['announced'].add(value['version']);notify('Güncelleme mevcut',display_version(value['version'])+' sürümü hazır. Soldaki Güncelleştir düğmesiyle yükleyebilirsin.')
