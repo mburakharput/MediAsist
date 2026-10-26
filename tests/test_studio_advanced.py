@@ -98,6 +98,25 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.page.text.setPlainText('Başka cümle.')
         self.page.commit()
         self.assertEqual(self.page.future,[])
+    def test_proofing_is_inside_shared_studio_workspace(self):
+        self.assertEqual(self.window.studio_tabs.tabText(0),'Metin, zamanlama ve yazım')
+        self.assertIs(self.window.studio_workspace.widget(0),self.page)
+        self.assertIs(self.window.studio_workspace.widget(1),self.window.review)
+        self.assertEqual(self.window.studio_tabs.indexOf(self.window.review),-1)
+
+    def test_proofing_uses_already_added_srt(self):
+        from OnarmaOnizleme import Review
+        with patch.object(self.window,'run_task') as task:
+            self.window.open_review()
+        self.assertTrue(task.called)
+        work,done=task.call_args.args
+        class Cancel:
+            def is_set(self):return False
+        reviews=work(Cancel(),lambda _message:None)
+        self.assertEqual([r.path for r in reviews],[self.source.resolve()])
+        done(reviews)
+        self.assertEqual([r.path for r in self.window.review.reviews],[self.source.resolve()])
+
     def test_remove_input_keeps_source_file(self):
         original=self.source.read_bytes()
         self.assertEqual(self.page.input_list.count(),1)
