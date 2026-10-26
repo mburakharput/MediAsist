@@ -17,7 +17,7 @@ def recap_matches(text, patterns=DEFAULT_PATTERNS):
         return False
     return any(re.fullmatch(pattern,plain,re.I) is not None for pattern in patterns)
 
-def planned_changes(paths, replacement, *, first_seconds=180, auto_title=False):
+def planned_changes(paths, replacement, *, first_seconds=180, auto_title=False, template="X'te daha önce..."):
     if not replacement.strip() or "\n" in replacement or "-->" in replacement:
         raise ValueError("Standart ifade tek satırlık geçerli bir metin olmalı.")
     if not 0 < first_seconds <= 3600:
@@ -25,7 +25,7 @@ def planned_changes(paths, replacement, *, first_seconds=180, auto_title=False):
     changes=[]
     for path in paths:
         raw,cues=read_srt(path)
-        target=recap_caption(path) if auto_title else replacement.strip()
+        target=recap_caption(path,template=template) if auto_title else replacement.strip()
         hits=[]
         for i,cue in enumerate(cues):
             if cue["start"]>first_seconds*1000:
