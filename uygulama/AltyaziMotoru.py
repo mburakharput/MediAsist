@@ -75,10 +75,10 @@ def save_srt_in_place(source, raw, cues):
         raise ValueError("Kaynak SRT başka bir işlemde değişti; üzerine yazılmadı.")
     validate_cues(cues)
     _text, encoding = decode(raw)
-    newline = "\\r\\n" if b"\\r\\n" in raw else "\\n"
+    newline = "\r\n" if b"\r\n" in raw else "\n"
     rendered = (newline * 2).join(
         f"{i+1}{newline}{stamp(c['start'])} --> {stamp(c['end'])}{newline}"
-        + c["text"].replace("\\r", "").replace("\\n", newline)
+        + c["text"].replace("\r", "").replace("\n", newline)
         for i, c in enumerate(cues)
     ) + newline
     try:
