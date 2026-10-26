@@ -8,7 +8,8 @@ def series_name(path):
     episode=re.search(r"(?i)(?:^|[ ._-])S[0-9]{1,2}[ ._-]*E[0-9]{1,3}(?=$|[ ._-])",stem)
     if not episode:
         return None
-    title=re.sub(r"[._]+"," ",stem[:episode.start()]).strip(" -")
+    title=re.sub(r"[._-]+"," ",stem[:episode.start()]).strip(" -")
+    if title.isascii() and title.islower():title=title.title()
     return title if 1 <= len(title) <= 80 else None
 
 TEMPLATES = {
