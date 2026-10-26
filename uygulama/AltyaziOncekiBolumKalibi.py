@@ -33,7 +33,7 @@ _VOICELESS = "çfhkpsşt"
 # English final words frequently read differently from their spelling.
 # These are pronunciation endings, not show-specific manual selections.
 _PRONOUNCED_ENDINGS = {
-    "home": ("a", "m"), "bad": ("e", "d"),
+    "home": ("o", "m"), "bad": ("e", "d"),
     "show": ("o", "v"), "way": ("e", "y"),
     "house": ("a", "s"), "time": ("a", "m"),
     "life": ("a", "f"), "world": ("ö", "d"),
