@@ -575,7 +575,7 @@ class StudioPage(W.QWidget):
             try:
                 from AltyaziOncekiBolumKalibi import recap_caption
                 replacement=recap_caption(self.path,locative=self.recap_locative.currentText(),genitive=self.recap_genitive.currentText(),template=self.recap_template.currentText())
-                self.recap_template.setCurrentText(replacement)
+                self.recap_template.setToolTip(replacement)
             except ValueError as error:
                 W.QMessageBox.information(self,'Dizi eki',str(error));return
         if not replacement or '\\n' in replacement or '-->' in replacement:
