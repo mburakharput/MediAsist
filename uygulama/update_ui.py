@@ -68,6 +68,14 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
         except queue.Empty:return
         if ok=='progress':
             state['progress']=value
+            while True:
+                try:next_ok,next_value=events.get_nowait()
+                except queue.Empty:break
+                if next_ok=='progress':
+                    state['progress']=next_value
+                else:
+                    events.put((next_ok,next_value))
+                    break
             refresh()
             return
         timer.stop();state['busy']=False;state['progress']=None;refresh()
@@ -83,10 +91,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
             else:defer()
             return
         state['item']=value;state['checked']=True;refresh()
-        if value:
-            if not state['background'] or value['version'] not in state['announced']:
-                state['announced'].add(value['version']);notify('Güncelleme mevcut',display_version(value['version'])+' sürümü hazır. Soldaki Güncelleştir düğmesiyle yükleyebilirsin.')
-        elif not state['background']:notify('Güncelleme','Güncel sürümü kullanıyorsun.')
+        # New-version status stays inside the sidebar control.
     def repair_components():
         if state['busy'] or not state['alive']:return
         if active_work():defer();return
