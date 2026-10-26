@@ -4,16 +4,16 @@ from AltyaziMotoru import read_srt, save_srt_in_place
 from AltyaziOncekiBolumKalibi import recap_caption
 
 DEFAULT_PATTERNS = (
-    r".{1,65}?(?:['’](?:da|de|ta|te)|\\s+(?:da|de|ta|te))\\s+daha\\s+önce\\.{0,3}",
-    r".{1,65}?(?:['’](?:nın|nin|nun|nün|ın|in|un|ün)|\\s+(?:nın|nin|nun|nün|ın|in|un|ün))\\s+önceki\\s+bölümlerinde\\.{0,3}",
-    r"önceki\\s+bölümler(?:de|inde)\\.{0,3}",
-    r"daha\\s+önce(?:ki\\s+bölümlerde)?\\.{0,3}",
-    r".{1,65}?(?:['’](?:da|de|ta|te)|\\s+(?:da|de|ta|te))\\s+(?:geçen\\s+(?:sezon|bölüm)|şimdiye\\s+kadar)\\.{0,3}",
+    r".{1,65}?(?:['’](?:da|de|ta|te)|\s+(?:da|de|ta|te))\s+daha\s+önce\.{0,3}",
+    r".{1,65}?(?:['’](?:nın|nin|nun|nün|ın|in|un|ün)|\s+(?:nın|nin|nun|nün|ın|in|un|ün))\s+önceki\s+bölümlerinde\.{0,3}",
+    r"önceki\s+bölümler(?:de|inde)\.{0,3}",
+    r"daha\s+önce(?:ki\s+bölümlerde)?\.{0,3}",
+    r".{1,65}?(?:['’](?:da|de|ta|te)|\s+(?:da|de|ta|te))\s+(?:geçen\s+(?:sezon|bölüm)|şimdiye\s+kadar)\.{0,3}",
 )
 
 def existing_template(text):
     """Choose the same recap wording when detectable; otherwise a safe default."""
-    plain=re.sub(r"<[^>]*>|\\{\\\\an[1-9]\\}","",text).strip().casefold()
+    plain=re.sub(r"<[^>]*>","",text).strip().casefold()
     if "önceki bölümlerinde" in plain:return "X'in önceki bölümlerinde..."
     if "önceki bölümünde" in plain:return "X'in önceki bölümünde..."
     if "önceki sezonunda" in plain:return "X'in önceki sezonunda..."
