@@ -31,7 +31,9 @@ TEMPLATES = {
     "X'te şimdiye kadar...": "locative_so_far",
     "X'in hikâyesinde şimdiye kadar...": "genitive_story",
 }
-GENITIVE_BY_LOCATIVE = {"da":"nın","de":"nin","ta":"ın","te":"in","nda":"nın","nde":"nin"}
+GENITIVE_BY_LOCATIVE = {"da":"ın","de":"in","ta":"ın","te":"in","nda":"nın","nde":"nin"}
+# English pronunciation does not always determine genitive from the locative.
+GENITIVE_OVERRIDES = {"Breaking Bad":"in","Supernatural":"ın","Game of Thrones":"un","The Walking Dead":"in","Friends":"in","Lost":"un"}
 
 def recap_caption(path, suffix=None, template="X'te daha önce..."):
     title=series_name(path)
