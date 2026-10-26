@@ -1,0 +1,15 @@
+import sys
+import unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"uygulama"))
+from AltyaziOncekiBolumKalibi import recap_caption
+
+class RecapPronunciationTests(unittest.TestCase):
+    def test_spoken_turkish_suffix_and_italic_markup(self):
+        self.assertEqual(recap_caption("Breaking.Bad.S01E02.srt"),"<i>Breaking Bad'de daha önce...</i>")
+        self.assertEqual(recap_caption("Supernatural.S02E03.srt"),"<i>Supernatural'de daha önce...</i>")
+    def test_unknown_title_requires_explicit_suffix(self):
+        with self.assertRaises(ValueError):recap_caption("Unlisted.Show.S01E01.srt")
+        self.assertEqual(recap_caption("Unlisted.Show.S01E01.srt","da"),"<i>Unlisted Show'da daha önce...</i>")
+
+if __name__=="__main__":unittest.main()
