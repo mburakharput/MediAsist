@@ -1,3 +1,10 @@
+# 10.27.1 (iç sürüm 2026.10.27.1)
+
+- İmzalı küçük Python yamaları için güvenli başlangıç altyapısı eklendi. Bu ilk geçiş tam kurulum paketiyle yapılır.
+- Yama uygulama içinden doğrulanır; kapanış kabul edilmeden etkinleştirilmez. Açılış onaylanmazsa önceki doğrulanmış yamaya veya temel kuruluma dönülür.
+- Güncelleme altyapısı, yerel araçlar ve bağımlılıklar için tam kurulum kullanılmaya devam eder.
+- 327 otomatik test ve geçici Windows kurulumunda dokuz yama kabul kontrolü geçti.
+
 # 10.26.1
 
 - Eşleştirme yönü seçilebilir: altyazı videonun adını veya video altyazının adını alır. Ters yönde de altyazı video klasörüne taşınır; dil etiketleri video adına eklenmez.
