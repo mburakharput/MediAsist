@@ -504,10 +504,14 @@ class StudioPage(W.QWidget):
         bl.addLayout(tools)
         recapbar=W.QHBoxLayout()
         recapbar.addWidget(label('Önceki bölüm kalıbı','muted'))
-        self.recap_template=combo(["Dizide daha önce…","Önceki bölümlerde…","Daha önce…"])
+        self.recap_template=combo(["Önceki bölümlerde…","Daha önce…"])
         self.recap_template.setEditable(True)
         self.recap_template.setToolTip("Dizi adını veya istediğiniz tek satırlık standart ifadeyi yazabilirsiniz.")
         recapbar.addWidget(self.recap_template,2)
+        self.recap_auto=W.QCheckBox('Dizi adı ve Türkçe ek otomatik')
+        self.recap_auto.setChecked(True)
+        self.recap_auto.setToolTip('Bilinen dizilerin adını ve telaffuza göre ekini bölüm dosyasından alır. Bilinmeyenler için kalıbı elle yazın.')
+        recapbar.addWidget(self.recap_auto)
         recapbar.addWidget(button('Bu satıra uygula',self.apply_recap_current))
         recapbar.addWidget(button('Ekli bölümlerde eşleştir',self.apply_recap_episodes))
         bl.addLayout(recapbar)
@@ -558,6 +562,13 @@ class StudioPage(W.QWidget):
     def apply_recap_current(self):
         if self.active_row<0:return
         replacement=self.recap_template.currentText().strip()
+        if self.recap_auto.isChecked():
+            try:
+                from AltyaziOncekiBolumKalibi import recap_caption
+                replacement=recap_caption(self.path)
+                self.recap_template.setCurrentText(replacement)
+            except ValueError as error:
+                W.QMessageBox.information(self,'Dizi eki',str(error));return
         if not replacement or '\\n' in replacement or '-->' in replacement:
             W.QMessageBox.warning(self,'Önceki bölüm kalıbı','Geçerli tek satırlık metin girin.');return
         self.text.setPlainText(replacement)
@@ -570,7 +581,7 @@ class StudioPage(W.QWidget):
         if not paths:return
         if not self.commit():return
         try:
-            changes=planned_changes(paths,replacement)
+            changes=planned_changes(paths,replacement,auto_title=self.recap_auto.isChecked())
             count=sum(len(hits) for _,_,_,hits in changes)
             if not count:
                 self.owner.statusBar().showMessage('İlk üç dakikada tanınan önceki bölüm kalıbı bulunamadı.',8000);return
@@ -715,6 +726,10 @@ class StudioPage(W.QWidget):
             self.input_list.blockSignals(True);self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.blockSignals(False)
         self.input_list.blockSignals(True);self.input_list.setCurrentIndex(self.inputs.index(path));self.input_list.blockSignals(False)
         self.path=path; self.saved_raw=raw; self.cues=cues; self.history=[]; self.future=[]; self.saved_cues=copy.deepcopy(cues); self.active_row=-1; self.filename.setText(path.name); self.render()
+        if self.recap_auto.isChecked():
+            from AltyaziOncekiBolumKalibi import recap_caption
+            try:self.recap_template.setCurrentText(recap_caption(path))
+            except ValueError:pass
 
     def render(self):
         from AltyaziMotoru import stamp, issues
