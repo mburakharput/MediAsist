@@ -484,12 +484,18 @@ class StudioPage(W.QWidget):
         queue=W.QHBoxLayout();queue.addWidget(button('SRT dosyası aç',self.open,'primary'));queue.addWidget(label('Eklenen altyazılar','muted'));self.input_list=W.QComboBox();self.input_list.setMinimumWidth(200);self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1);queue.addWidget(button('Listeden kaldır',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; SRT dosyasını silmez.'));queue.addWidget(button('Dosya / klasör / ZIP / RAR ekle',lambda:self.add_inputs()));outer.addLayout(queue)
         self.video_panel=None;self.preview_split=W.QSplitter(C.Qt.Orientation.Horizontal);self.preview_split.setChildrenCollapsible(False)
         box,bl=card();self.editor_layout=bl
+        # The widget must grow to its controls' true minimum at high DPI;
+        # the existing workspace QScrollArea then scrolls vertically.
+        bl.setSizeConstraint(W.QLayout.SizeConstraint.SetMinimumSize)
         # The review panel can consume available height; never compress the SRT
         # editor until form controls overlap.
-        self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(650)
+        # Reserve real space for the table and controls. The outer workspace is
+        # scrollable, so on short screens it scrolls instead of overlapping.
+        box.setMinimumHeight(900)
+        self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(920)
         outer.addWidget(self.preview_split,1)
         info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(230); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
@@ -572,7 +578,11 @@ class StudioPage(W.QWidget):
         if self.recap_auto.isChecked():
             try:
                 from AltyaziOncekiBolumKalibi import recap_caption
-                replacement=recap_caption(self.path,locative=None,genitive=None,template=self.recap_template.currentText())
+                from AltyaziOncekiBolum import existing_template
+                choice=self.recap_template.currentText()
+                if choice=='Otomatik (mevcut ifadeyi koru)':
+                    choice=existing_template(self.text.toPlainText())
+                replacement=recap_caption(self.path,locative=None,genitive=None,template=choice)
                 self.recap_template.setToolTip(replacement)
             except ValueError as error:
                 W.QMessageBox.information(self,'Dizi eki',str(error));return

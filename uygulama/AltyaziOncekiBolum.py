@@ -4,11 +4,24 @@ from AltyaziMotoru import read_srt, save_srt_in_place
 from AltyaziOncekiBolumKalibi import recap_caption
 
 DEFAULT_PATTERNS = (
-    r"(?:.{1,65}?\s+)?(?:da|de|ta|te)\s+daha\s+önce\.{0,3}",
-    r".{1,65}?(?:nın|nin|nun|nün|ın|in|un|ün)\s+önceki\s+bölümlerinde\.{0,3}",
+    r".{1,65}?(?:['’](?:da|de|ta|te)|\s+(?:da|de|ta|te))\s+daha\s+önce\.{0,3}",
+    r".{1,65}?(?:['’](?:nın|nin|nun|nün|ın|in|un|ün)|\s+(?:nın|nin|nun|nün|ın|in|un|ün))\s+önceki\s+bölümlerinde\.{0,3}",
     r"önceki\s+bölümler(?:de|inde)\.{0,3}",
     r"daha\s+önce(?:ki\s+bölümlerde)?\.{0,3}",
+    r".{1,65}?(?:['’](?:da|de|ta|te)|\s+(?:da|de|ta|te))\s+(?:geçen\s+(?:sezon|bölüm)|şimdiye\s+kadar)\.{0,3}",
 )
+
+def existing_template(text):
+    """Choose the same recap wording when detectable; otherwise a safe default."""
+    plain=re.sub(r"<[^>]*>","",text).strip().casefold()
+    if "önceki bölümlerinde" in plain:return "X'in önceki bölümlerinde..."
+    if "önceki bölümünde" in plain:return "X'in önceki bölümünde..."
+    if "önceki sezonunda" in plain:return "X'in önceki sezonunda..."
+    if "geçen sezon" in plain:return "X'te geçen sezon..."
+    if "geçen bölüm" in plain:return "X'te geçen bölüm..."
+    if "hikâyesinde" in plain:return "X'in hikâyesinde şimdiye kadar..."
+    if "şimdiye kadar" in plain:return "X'te şimdiye kadar..."
+    return "X'te daha önce..."
 
 def recap_matches(text, patterns=DEFAULT_PATTERNS):
     """Only a short, standalone recap caption is eligible, never dialogue."""
@@ -25,12 +38,13 @@ def planned_changes(paths, replacement, *, first_seconds=180, auto_title=False, 
     changes=[]
     for path in paths:
         raw,cues=read_srt(path)
-        target=recap_caption(path,locative=locative,genitive=genitive,template=template) if auto_title else replacement.strip()
         hits=[]
         for i,cue in enumerate(cues):
             if cue["start"]>first_seconds*1000:
                 break
             if recap_matches(cue["text"]):
+                chosen=existing_template(cue["text"]) if template=="Otomatik (mevcut ifadeyi koru)" else template
+                target=recap_caption(path,locative=locative,genitive=genitive,template=chosen) if auto_title else replacement.strip()
                 hits.append((i,cue["text"],target))
         if hits:
             changes.append((path,raw,cues,hits))

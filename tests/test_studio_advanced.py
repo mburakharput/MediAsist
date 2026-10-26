@@ -98,6 +98,15 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.page.text.setPlainText('Başka cümle.')
         self.page.commit()
         self.assertEqual(self.page.future,[])
+    def test_editor_minimum_size_prevents_table_overlap(self):
+        self.window.navigate('Altyazı Stüdyosu')
+        self.window.resize(980,640)
+        self.app.processEvents()
+        self.assertGreaterEqual(self.page.lines.minimumHeight(),300)
+        self.assertGreaterEqual(self.page.preview_split.minimumHeight(),920)
+        self.assertEqual(self.page.editor_layout.sizeConstraint(), UI.W.QLayout.SizeConstraint.SetMinimumSize)
+        self.assertEqual(self.page.recap_template.currentText(), 'Otomatik (mevcut ifadeyi koru)')
+
     def test_proofing_is_inside_shared_studio_workspace(self):
         self.assertEqual(self.window.studio_tabs.tabText(0),'Metin, zamanlama ve yazım')
         self.assertIs(self.window.studio_workspace.widget(0),self.page)
