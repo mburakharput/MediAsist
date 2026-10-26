@@ -48,7 +48,8 @@ def recap_caption(path, suffix=None, template="X'te daha önce..."):
     if not kind:
         raise ValueError("Önceki bölüm kalıbı tanınmadı.")
     loc=title+"'"+suffix
-    gen=title+"'"+GENITIVE_BY_LOCATIVE[suffix]
+    genitive={normalized_name(k):v for k,v in GENITIVE_OVERRIDES.items()}.get(normalized_name(title),GENITIVE_BY_LOCATIVE[suffix])
+    gen=title+"'"+genitive
     options={
         "locative_previous":loc+" daha önce...",
         "genitive_episodes":gen+" önceki bölümlerinde...",
