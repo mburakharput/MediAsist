@@ -521,6 +521,8 @@ class StudioPage(W.QWidget):
         tools.addWidget(self.format_scope,1)
         tools.addWidget(button('Uygula',self.apply_format))
         bl.addLayout(tools)
+        from AssDisAktarim import install_ass_controls
+        self.ass_controls=install_ass_controls(self,bl)
         # A compact two-row editor avoids clipping on narrow/DPI-scaled windows.
         recapbar=W.QGridLayout();recapbar.setHorizontalSpacing(10);recapbar.setVerticalSpacing(8)
         from AltyaziOncekiBolumKalibi import TEMPLATES
