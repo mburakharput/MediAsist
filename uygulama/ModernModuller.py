@@ -729,6 +729,8 @@ class MKVPage(W.QWidget):
         self.track_controller=TrackController(self,layout)
         from MKVOnayPaneli import InlineConfirmation
         self.confirmation=InlineConfirmation(self,layout)
+        from MKVDisAktarimEkrani import install as install_media_exports
+        install_media_exports(self,layout)
         self.path=label('Bir arşiv klasörü seçin.','muted',True);layout.addWidget(self.path)
         layout.addWidget(label('Belirsiz diller otomatik işlenmez; parça seçiminden elle onaylayabilirsiniz. Başarılı işlemden sonra geçici yedek kaldırılır; kalıcı yedek tercihi Ayarlar’dadır.','muted',True))
     def clear_list(self):
