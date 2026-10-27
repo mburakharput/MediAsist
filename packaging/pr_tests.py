@@ -8,7 +8,7 @@ MAPPING = {
     'AltyaziEsleme.py': ['test_integrated.py', 'test_pairing_controls.py', 'test_safety_and_zip.py', 'test_subtitle_destination.py'],
     'AltyaziEslemeEkrani.py': ['test_embedded_panels.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_subtitle_destination.py'],
     'IceriAktarmaEkrani.py': ['test_integrated.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_safety_and_zip.py'],
-    'ModernModuller.py': ['test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
+    'ModernModuller.py': ['test_archive_preview_ux.py','test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolumKalibi.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolum.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'ModernArayuz.py': ['test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],

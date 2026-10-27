@@ -382,7 +382,7 @@ class ArchivePage(W.QWidget):
                     if row['checked']:jobs.append((row['path'],row['target']))
                 except Exception as exc:row['error']=str(exc)
                 check=W.QTableWidgetItem();check.setFlags(C.Qt.ItemFlag.ItemIsEnabled|C.Qt.ItemFlag.ItemIsSelectable|C.Qt.ItemFlag.ItemIsUserCheckable);check.setCheckState(C.Qt.CheckState.Checked if row['checked'] else C.Qt.CheckState.Unchecked);self.grid.setItem(i,0,check)
-                for col,value in [(1,row['path'].name),(2,str(row['target'].parent) if row['target'] else 'Bilgileri tamamlayın'),(3,row['error'] or ('Zaten aynı' if row['path']==row['target'] else row.get('category','Hazır')))]:
+                for col,value in [(1,str(row['path'])),(2,str(row['target']) if row['target'] else 'Bilgileri tamamlayın'),(3,row['error'] or ('Zaten aynı' if row['path']==row['target'] else row.get('category','Hazır')))]:
                     item=W.QTableWidgetItem(value);item.setToolTip(value+('\nYıl kaynağı: '+row['year_source'] if col==2 and row.get('year_source') else ''));self.grid.setItem(i,col,item)
                 if row['target'] and row['checked']:
                     root=(Path(row.get('input_root',row['path'].parent)).parent if self.series_folder.isChecked() else Path(row.get('input_root',row['path'].parent))) if self.in_place.isChecked() else self.destination_root or row['base']
