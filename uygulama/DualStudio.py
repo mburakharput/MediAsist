@@ -128,8 +128,8 @@ class DualStudioWorkspace(W.QWidget):
             if other is not page and other.path and str(other.path.resolve()).casefold() == key:
                 raise ValueError('Bu altyazı diğer sütunda açık. İki bağımsız sütun için farklı dosyalar seçin.')
 
-    def editor_loaded(self, page):
-        if page is self.primary and len(page.inputs) >= 2 and self.secondary is None:
+    def editor_loaded(self, page, allow_auto=False):
+        if allow_auto and page is self.primary and len(page.inputs) >= 2 and self.secondary is None:
             self.dual_toggle.setChecked(True)
         self.save_all_button.setEnabled(len([p for p in self.editors if p.path]) == 2)
 
@@ -140,6 +140,7 @@ class DualStudioWorkspace(W.QWidget):
             from StudioAraclari import wire_studio
             page = StudioPage(self.owner, column=True)
             self.secondary = page
+            page._embedded_origins=dict(getattr(self.primary,'_embedded_origins',{}))
             wire_studio(page)
             _, self.secondary_scroll = self.make_column(page, ReviewPage(self.owner))
             candidates = [p for p in self.primary.inputs if p != self.primary.path and p.suffix.lower() == '.srt']

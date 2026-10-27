@@ -551,7 +551,8 @@ class StudioPage(W.QWidget):
         box.setMinimumHeight(900)
         self.preview_split.addWidget(box);self.preview_split.setMinimumHeight(920)
         outer.addWidget(self.preview_split,1)
-        info=W.QHBoxLayout(); self.filename=label('Bir altyazı dosyası seçin','section'); self.stats=label('0 satır','eyebrow'); info.addWidget(self.filename); info.addStretch(); info.addWidget(self.stats); info.addWidget(button('Video önizleme',self.open_video_preview)); bl.addLayout(info)
+        self.filename=label('Bir altyazı dosyası seçin','section');self.filename.setParent(self);self.filename.hide()
+        self.stats=label('0 satır','eyebrow')
         self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
@@ -602,7 +603,21 @@ class StudioPage(W.QWidget):
         insertbar.addStretch()
         bl.addLayout(insertbar)
         self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),self.save_button]);bl.addLayout(editbar)
-        bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); bl.insertLayout(1,bottom)
+        bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch();bottom.addWidget(self.stats); bl.insertLayout(0,bottom)
+
+        self.install_video_panel()
+
+    def install_video_panel(self):
+        if self.video_panel is None:
+            from VideoOnizleme import VideoPanel
+            self.video_panel=VideoPanel(self)
+            outer=self.layout();outer.insertWidget(outer.indexOf(self.preview_split),self.video_panel)
+        return self.video_panel
+
+    def open_video_path(self,path,inspect_embedded=True):
+        panel=self.install_video_panel()
+        panel.load_path(Path(path))
+        panel.scan_embedded(auto_open=inspect_embedded)
 
     def format_table_selection(self, *_):
         cursor=self.text.textCursor();cursor.clearSelection();self.text.setTextCursor(cursor)
@@ -764,7 +779,7 @@ class StudioPage(W.QWidget):
             known.add(str(path).casefold());self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.setItemData(self.input_list.count()-1,str(path),C.Qt.ItemDataRole.ToolTipRole)
         self.input_list.blockSignals(False)
         if self.path is None and self.inputs:self.select_input(0)
-        if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self)
+        if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self,allow_auto=True)
 
     def remove_input(self):
         index=self.input_list.currentIndex()
@@ -818,14 +833,7 @@ class StudioPage(W.QWidget):
             W.QMessageBox.warning(self,'Altyazı açılamadı',str(exc))
 
     def open_video_preview(self):
-        if self.video_panel is None:
-            try:
-                from VideoOnizleme import VideoPanel
-                self.video_panel=VideoPanel(self);self.preview_split.addWidget(self.video_panel)
-            except ImportError as exc:
-                W.QMessageBox.warning(self,'Video önizleme açılamadı','Video bileşenleri yüklenemedi. MediAsist güncellemesini kontrol edin.\n'+str(exc));return
-        self.video_panel.show();self.preview_split.setSizes([700,430])
-        if self.video_panel.path is None:self.video_panel.open_video()
+        self.install_video_panel().open_related_video()
 
     def open(self):
         if self.is_dirty() and not self.owner.confirm('Başka dosya açılsın mı?','Kaydedilmemiş düzenlemeler ve editördeki metin bırakılacak.'): return
@@ -838,6 +846,7 @@ class StudioPage(W.QWidget):
         if hasattr(self,'column_workspace'):self.column_workspace.check_path(self,path)
         from AltyaziMotoru import read_srt
         raw,cues=read_srt(path)
+        self.embedded_origin=getattr(self,'_embedded_origins',{}).get(str(Path(path).resolve()))
         path=Path(path).resolve()
         if path not in self.inputs:
             self.input_list.blockSignals(True);self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.blockSignals(False)
