@@ -108,7 +108,7 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.assertEqual(self.page.recap_template.currentText(), 'Otomatik (mevcut ifadeyi koru)')
 
     def test_proofing_is_inside_shared_studio_workspace(self):
-        self.assertEqual(self.window.studio_tabs.tabText(0),'Metin, zamanlama ve yazım')
+        self.assertEqual(self.window.studio_tabs.tabText(0),'Düzenleme')
         self.assertIs(self.window.studio_workspace.widget(0),self.page)
         self.assertIs(self.window.studio_workspace.widget(1),self.window.review)
         self.assertEqual(self.window.studio_tabs.indexOf(self.window.review),-1)

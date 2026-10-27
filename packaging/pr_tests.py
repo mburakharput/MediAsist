@@ -14,6 +14,7 @@ MAPPING = {
     "ModernArayuz.py": ["test_subtitle_position_tools.py", "test_pairing_controls.py", "test_studio_advanced.py", "test_embedded_panels.py", "test_modern.py"],
     "update_ui.py": ["test_embedded_panels.py", "test_modern.py"],
     "release_updater.py": ["test_embedded_panels.py"],
+    "CompactFormatMenu.py": ["test_compact_format_menu.py", "test_subtitle_position_tools.py", "test_studio_advanced.py"],
 }
 
 def main():

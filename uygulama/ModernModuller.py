@@ -96,7 +96,7 @@ class ArchivePage(W.QWidget):
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.rows=[];self.updating=False;self.extras={};self.destination_root=None
         self._auto_analysis_root='';self.last_analysis=None
-        layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(20)
+        layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(14)
         head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.check_archive,'primary')
         self.missing_button=button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links(),tooltip='Önce Arşivi kontrol et ile yayımlanmış eksikleri belirleyin. Ardından bu düğmeyle kaynak aramasını açın.');self.missing_button.setEnabled(False);head.addWidget(self.missing_button)
         self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
@@ -105,7 +105,7 @@ class ArchivePage(W.QWidget):
         self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
         integrity_bar=W.QHBoxLayout();self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button);integrity_bar.addStretch();layout.addLayout(integrity_bar)
-        body=W.QHBoxLayout();body.setSpacing(20);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(18);body.addLayout(left,1)
+        body=W.QHBoxLayout();body.setSpacing(14);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(12);body.addLayout(left,1)
         f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
         file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addStretch();fl.addLayout(file_toolbar)
         self.grid=table(['','KAYNAK DOSYA','HEDEF KLASÖR','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
@@ -721,7 +721,7 @@ class ReviewPage(W.QWidget):
 class MKVPage(W.QWidget):
     def __init__(self,owner):
         super().__init__(); self.owner=owner; self.jobs=[]; self.folder=None
-        layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(20)
+        layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(14)
         layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Ses ve altyazı parçalarını inceleyin; otomatik kuralı kullanın veya korunacakları kendiniz seçin.','muted'))
         actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
         f,fl=card(); fl.addWidget(label('İşlenecek MKV dosyaları','section'));fl.addLayout(actions); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,180);self.grid.setMinimumHeight(130);self.grid.setMaximumHeight(190);fl.addWidget(self.grid);layout.addWidget(f)
@@ -838,19 +838,21 @@ class RecoveryPage(W.QWidget):
 
 def wire_naming(page):
     """Add V24 analysis and title controls to the existing Qt profile screen."""
-    bar=W.QGridLayout();bar.setHorizontalSpacing(12);bar.setVerticalSpacing(10)
+    from ModernArayuz import ActionGrid
+    bar=ActionGrid([])
     commands=[('Analiz et',lambda:analyze_names(page),'primary'),('TMDB / IMDb ile bul',lambda:search_name(page),None),('İç başlığı eşitle',lambda:sync_titles(page),None),('Dizi eşleştir',lambda:match_series(page),None),('Analiz ve yayıncı ayarları',lambda:analysis_settings(page),None),('Profil biçimine dön',lambda:profile_format(page),None)]
     page.command_buttons={};page.command_grid=bar;page.toolbar_controls=[]
     for i,(text,fn,role) in enumerate(commands):
         control=button(text,fn,role);
         if text=='Analiz et':
             control.setText('Bölüm ve teknik bilgileri bul');control.setAccessibleName(control.text());control.setToolTip('İşaretli videoların çözünürlük, ses ve kodlama bilgilerini okur; dizilerde bölüm adını çevrimiçi arar. Yeni adları önizlemeye hazırlar. Dosya adı ancak Onayla ve uygula ile değiştirilir.')
-        bar.addWidget(control,i//4,i%4);page.command_buttons[text]=control;page.toolbar_controls.append(control)
+        page.command_buttons[text]=control;page.toolbar_controls.append(control)
+    bar.set_controls(page.toolbar_controls)
     toggle=button('Tümünü seç / kaldır',lambda:toggle_all(page))
     controls=list(page.file_actions.controls);controls.insert(2,toggle);page.file_actions.set_controls(controls)
     page.command_buttons['Tümünü seç / kaldır']=toggle
-    page.file_tools_layout.insertLayout(2,bar)
-    page.file_tools_layout.insertWidget(3,label('Bölüm ve teknik bilgileri bul: işaretli videoları inceler, dizilerde bölüm adını internetten arar ve yeni ad önizlemesini doldurur. Değişiklikleri Onayla ve uygula ile kaydedersiniz.','muted',True))
+    page.file_tools_layout.insertLayout(1,bar)
+    page.file_tools_layout.insertWidget(2,label('Bölüm ve teknik bilgileri bul: işaretli videoları inceler, dizilerde bölüm adını internetten arar ve yeni ad önizlemesini doldurur. Değişiklikleri Onayla ve uygula ile kaydedersiniz.','muted',True))
 
 def profile_format(page):
     for row in page.rows:
