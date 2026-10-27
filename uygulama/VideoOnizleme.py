@@ -111,7 +111,9 @@ class VideoPanel(W.QFrame):
         bar.addStretch();layout.addLayout(bar)
         speedbar=W.QHBoxLayout(); speedbar.addWidget(label('Hız','muted'))
         self.speed=combo(['0.5×','0.75×','1×','1.25×','1.5×','2×']);self.speed.setCurrentText('1×')
-        self.speed.currentTextChanged.connect(lambda text:self.player.setPlaybackRate(float(text.rstrip('×'))));speedbar.addWidget(self.speed)
+        self.speed.currentTextChanged.connect(lambda text:self.player.setPlaybackRate(float(text.rstrip('×'))))
+        from VideoHizi import install as install_speed
+        install_speed(self,speedbar)
         speedbar.addWidget(label('Ses','muted'));self.volume=W.QSlider(C.Qt.Orientation.Horizontal);self.volume.setRange(0,100);self.volume.setValue(50)
         self.volume.valueChanged.connect(lambda value:self.audio.setVolume(value/100));speedbar.addWidget(self.volume);layout.addLayout(speedbar)
         selected=W.QHBoxLayout();selected.addWidget(button('Satıra git',self.jump_to_cue));selected.addWidget(button('Satırı oynat',self.play_cue));layout.addLayout(selected)

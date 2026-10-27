@@ -79,6 +79,7 @@ class DualStudioWorkspace(W.QWidget):
         header.addWidget(label('Altyazı Stüdyosu', 'title'), 1)
         self.dual_toggle = button('Yan yana düzenle', lambda: None)
         self.dual_toggle.setCheckable(True)
+        self.dual_toggle.setEnabled(False)
         self.dual_toggle.setToolTip('İki farklı altyazıyı bağımsız sütunlarda açın.')
         self.dual_toggle.toggled.connect(self.toggle_dual)
         header.addWidget(self.dual_toggle)
@@ -131,6 +132,8 @@ class DualStudioWorkspace(W.QWidget):
                 raise ValueError('Bu altyazı diğer sütunda açık. İki bağımsız sütun için farklı dosyalar seçin.')
 
     def editor_loaded(self, page, allow_auto=False):
+        editable={str(p.resolve()).casefold() for p in self.primary.inputs if p.suffix.lower() in ('.srt','.sub')}
+        self.dual_toggle.setEnabled(len(editable)>=2)
         if allow_auto and page is self.primary and len(page.inputs) >= 2 and self.secondary is None:
             self.dual_toggle.setChecked(True)
         derived=any(getattr(p,'sub_origin',None) or getattr(p,'embedded_origin',None) for p in self.editors)

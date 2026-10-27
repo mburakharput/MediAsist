@@ -539,7 +539,11 @@ class StudioPage(W.QWidget):
         self.input_list.setPlaceholderText('Henüz altyazı eklenmedi');self.input_list.setAccessibleName('Eklenen altyazılar')
         self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1)
         self.remove_input_button=button('Listeden çıkar',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; altyazı dosyasını silmez.')
-        queue.addWidget(self.remove_input_button);outer.addLayout(queue)
+        queue.addWidget(self.remove_input_button)
+        from AltyaziKodlama import open_dialog as open_encoding
+        self.encoding_button=button('Kodlama',lambda:open_encoding(self),tooltip='UTF-8 veya Windows Türkçe kodlamasında ayrı altyazı kopyası oluşturun; özgün dosya korunur.')
+        self.encoding_button.setAccessibleName('Altyazı kodlamasını dönüştür')
+        queue.addWidget(self.encoding_button);outer.addLayout(queue)
         self.input_list.model().rowsInserted.connect(self.refresh_input_controls)
         self.input_list.model().rowsRemoved.connect(self.refresh_input_controls)
         self.refresh_input_controls()
@@ -582,7 +586,7 @@ class StudioPage(W.QWidget):
         self.lines.cellClicked.connect(self.format_table_selection)
         self.text.selectionChanged.connect(self.format_text_selection)
         tools.addWidget(self.format_scope,1)
-        tools.addWidget(button('Uygula',self.apply_format))
+        self.format_action.setToolTip('Menüden seçtiğiniz işlem seçili kapsama hemen uygulanır. Geri al ile geri dönebilirsiniz.')
         bl.addLayout(tools)
         from AssDisAktarim import install_ass_controls
         self.ass_controls=install_ass_controls(self,bl)
@@ -612,6 +616,13 @@ class StudioPage(W.QWidget):
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch();bottom.addWidget(self.stats); bl.insertLayout(0,bottom)
 
         self.install_video_panel()
+        from StudioYerlesimi import install as install_workbench
+        install_workbench(self,box,recapbar)
+        self.lines.cellClicked.connect(self.seek_selected_row)
+
+    def seek_selected_row(self,row,column):
+        if row==self.active_row and self.video_panel is not None and self.video_panel.path:
+            self.video_panel.jump_to_cue()
 
     def install_video_panel(self):
         if self.video_panel is None:

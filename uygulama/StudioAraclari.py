@@ -8,9 +8,16 @@ from AltyaziAraclari import two_points,fps_convert,line_wrap,replace_text,insert
 def wire_studio(page):
     page.advanced_buttons={};controls=[]
     commands=[('İki noktadan senkronla',lambda:sync_dialog(page)),('FPS dönüştür',lambda:fps_dialog(page)),('Satırları düzenle',lambda:wrap_dialog(page)),('Bul / değiştir',lambda:replace_dialog(page)),('Zamanlanmış metin ekle',lambda:insert_dialog(page))]
+    from AltyaziCakisma import open_preview as overlap_preview
+    commands.append(('Çakışmaları düzelt',lambda:overlap_preview(page)))
     for i,(text,fn) in enumerate(commands):
         control=button(text,fn);controls.append(control);page.advanced_buttons[text]=control
-    page.advanced_toolbar=ActionGrid(controls);page.editor_layout.insertLayout(1,page.advanced_toolbar)
+    page.advanced_toolbar=ActionGrid(controls)
+    from StudioYerlesimi import disclosure
+    tools=getattr(page,'secondary_tools',None)
+    if tools is not None:tools.addLayout(page.advanced_toolbar)
+    else:tools=page.advanced_toolbar
+    page.transform_toggle,page.transform_body=disclosure('Zamanlama ve toplu düzenleme',tools,page.editor_layout)
 
 def ready(page):
     if not page.cues:
@@ -31,19 +38,20 @@ def scope_control(page,layout):
         return selected
     return indices
 
-def preview(page,title,after):
+def preview(page,title,after,notice=None):
     validate_cues(after);changes=differences(page.cues,after)
     if not changes:
         page.owner.statusBar().showMessage('Bu ayarlar bir değişiklik oluşturmuyor.',6000);return False
     dialog,layout=dialog_base(page,title+' · Değişiklik önizlemesi');dialog.resize(1100,650)
     layout.addWidget(label(f'{len(changes)} değişen/eklenen satır · Henüz dosyaya kayıt yapılmadı.','muted'))
+    if notice:layout.addWidget(label(notice,'muted',True))
     grid=table(['SATIR','ÖNCE','SONRA','UYARILAR']);grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);grid.setColumnWidth(0,85);grid.setColumnWidth(3,170);grid.setRowCount(len(changes));grid.setWordWrap(True);warnings=issues(after)
     def describe(cue):return '—' if cue is None else stamp(cue['start'])+' → '+stamp(cue['end'])+'\n'+cue['text']
     for i,(old,new,before,result) in enumerate(changes):
         for col,text in enumerate([f'{old+1 if old is not None else "+"} → {new+1 if new is not None else "−"}',describe(before),describe(result),' · '.join(warnings.get(new,[]))]):
             item=W.QTableWidgetItem(text);item.setToolTip(text);grid.setItem(i,col,item)
     grid.resizeRowsToContents();layout.addWidget(grid,1)
-    layout.addWidget(label('Yalnız çalışma kopyası değişir. Geri al / Yinele kullanılabilir. Yeni SRT olarak kaydet kaynak dosyanın üzerine yazmaz.','muted',True))
+    layout.addWidget(label('Onayladığınızda açık SRT kaydedilir. Geri al / Yinele kullanılabilir. Dosya dışarıdan değişmişse üzerine yazılmaz.','muted',True))
     actions=W.QHBoxLayout();actions.addStretch();actions.addWidget(button('Vazgeç',dialog.reject));actions.addWidget(button('Önizlemeyi uygula',dialog.accept,'primary'));layout.addLayout(actions)
     if dialog.exec()!=W.QDialog.DialogCode.Accepted:return False
     page.snapshot();page.cues=after;page.render();saved=page.autosave();page.owner.statusBar().showMessage(title+f': {len(changes)} satır '+('kaynak SRT’ye kaydedildi.' if saved else 'bellekte kaldı; kayıt kontrol edilmeli.'),8000);return True
