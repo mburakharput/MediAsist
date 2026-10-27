@@ -833,6 +833,9 @@ class RecoveryPage(W.QWidget):
         bar=W.QHBoxLayout();bar.addWidget(button('Klasör seç ve tara',self.scan,'primary',tooltip='Seçtiğiniz klasördeki yedekleri ve yarım kalmış MKV işlemlerini dosyaları değiştirmeden tarar.'));bar.addWidget(button('Seçili yedeği önizle / geri yükle',self.restore));bar.addStretch()
         f,fl=card();fl.addWidget(label('Yedekler ve kurtarma sonuçları','section'));fl.addLayout(bar);self.grid=table(['DOSYA','TÜR','BOYUT','KURTARMA DURUMU','MKV YAPISI','V / S / A','AÇIKLAMA']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(3,210);self.grid.setMinimumHeight(200);fl.addWidget(self.grid);layout.addWidget(f,2)
         logbar=W.QHBoxLayout();logbar.addWidget(label('İşlem geçmişi','section'));logbar.addStretch();logbar.addWidget(button('İşlem günlüklerini göster',self.history));logbar.addWidget(button('Taşımayı / adlandırmayı geri al',self.undo_move));layout.addLayout(logbar)
+        self.history_search=W.QLineEdit();self.history_search.setPlaceholderText('İşlem geçmişinde ara (dosya, hata, hedef…)');self.history_search.setClearButtonEnabled(True)
+        self.history_search.setToolTip('Yalnızca görünümü filtreler; kayıt dosyalarını değiştirmez.')
+        self._history_text='';self.history_search.textChanged.connect(self.filter_history);layout.addWidget(self.history_search)
         self.logs=W.QTextEdit();self.logs.setReadOnly(True);self.logs.setPlaceholderText('Eski ve yeni işlem günlükleri burada gösterilir.');layout.addWidget(self.logs,1)
         self.report=label('Kurtarma taraması salt okunurdur.','muted',True);layout.addWidget(self.report)
     def scan(self):
@@ -875,6 +878,16 @@ class RecoveryPage(W.QWidget):
             if self.owner.show_plan('Doğrulanmış geçmiş işlemi geri al',jobs,True):self.owner.run_file_jobs(jobs,lambda result:self.history())
         self.owner.run_task(lambda cancel,progress:undo_plan(name,cancel,progress),done)
 
+    def show_history(self,text):
+        self._history_text=text
+        self.filter_history()
+
+    def filter_history(self,*_):
+        term=self.history_search.text().strip().casefold()
+        if not term:self.logs.setPlainText(self._history_text);return
+        matches=[line for line in self._history_text.splitlines() if term in line.casefold()]
+        self.logs.setPlainText('\n'.join(matches) if matches else 'Aramaya uygun işlem kaydı bulunamadı.')
+
     def history(self):
         root=self.folder or BASE
         def work(cancel,progress):
@@ -885,7 +898,7 @@ class RecoveryPage(W.QWidget):
                 try:chunks.append('DOSYA: '+str(path)+'\n'+path.read_text(encoding='utf8',errors='replace'))
                 except OSError as exc:chunks.append(str(exc))
             return '\n\n'.join(chunks) or 'İşlem günlüğü bulunamadı.'
-        self.owner.run_task(work,self.logs.setPlainText)
+        self.owner.run_task(work,self.show_history)
 
 def wire_naming(page):
     """Add V24 analysis and title controls to the existing Qt profile screen."""
