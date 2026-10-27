@@ -705,8 +705,9 @@ class ReviewPage(W.QWidget):
         def finished(outcomes):
             from OnarmaOnizleme import Review
             saved={Path(p).resolve() for p,ok,_ in outcomes if ok}
-            if self.owner.studio.path and self.owner.studio.path.resolve() in saved:
-                self.owner.studio.load_path(self.owner.studio.path)
+            studio=getattr(self,'studio_page',self.owner.studio)
+            if studio.path and studio.path.resolve() in saved:
+                studio.load_path(studio.path)
             if saved:
                 refreshed=[]
                 for review in self.reviews:

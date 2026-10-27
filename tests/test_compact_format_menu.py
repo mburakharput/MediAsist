@@ -115,7 +115,7 @@ class WorkspaceSpaceTests(unittest.TestCase):
         self.assertNotIn('Dosya / klasör / ZIP / RAR ekle',texts)
         self.assertEqual(texts.count('Altyazı ekle'),1)
         with patch('MedyaSecimi.choose_media') as choose:
-            page.add_subtitle_button.click();choose.assert_called_once_with(window,'Altyazı Stüdyosu')
+            page.add_subtitle_button.click();choose.assert_called_once_with(window,'Altyazı Stüdyosu',studio_page=page)
         self.assertFalse(page.remove_input_button.isEnabled())
         self.assertEqual([window.studio_tabs.tabText(i) for i in range(3)],['Düzenleme','Eşleştirme','Toplu senkron'])
         self.assertTrue(all(window.studio_tabs.tabToolTip(i) for i in range(3)))

@@ -109,8 +109,8 @@ class StudioAndLayoutTests(unittest.TestCase):
 
     def test_proofing_is_inside_shared_studio_workspace(self):
         self.assertEqual(self.window.studio_tabs.tabText(0),'Düzenleme')
-        self.assertIs(self.window.studio_workspace.widget(0),self.page)
-        self.assertIs(self.window.studio_workspace.widget(1),self.window.review)
+        self.assertIs(self.window.studio_workspace.primary_host.widget(0),self.page)
+        self.assertIs(self.window.studio_workspace.primary_host.widget(1),self.window.review)
         self.assertEqual(self.window.studio_tabs.indexOf(self.window.review),-1)
 
     def test_proofing_uses_already_added_srt(self):

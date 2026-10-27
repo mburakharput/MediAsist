@@ -5,7 +5,8 @@ from PanelWidgets import W
 from IceriAktarma import discover,enrich,VIDEO,SUB,name_data,is_archive
 from GuvenliDosya import Cancelled
 
-def import_inputs(owner,inputs,destination,recursive=True):
+def import_inputs(owner,inputs,destination,recursive=True,studio_page=None):
+    studio=studio_page or owner.studio
     known=getattr(owner,'import_matches',{})
     resolve_series=destination!='İsimlendirme' or owner.naming.kind.currentText()=='Dizi'
     seen=getattr(owner,'import_zip_versions',set());versions=set();filtered=[]
@@ -60,7 +61,7 @@ def import_inputs(owner,inputs,destination,recursive=True):
         subtitles=[p for p in found['paths'] if p.suffix.lower() in SUB]
         target='Arşiv Düzenleyici' if found['auto'] else destination
         if destination not in ('MKV Merkezi','Altyazı Stüdyosu') and not videos and subtitles:
-            owner.navigate('Altyazı Stüdyosu');owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));owner.studio.add_paths(subtitles)
+            owner.navigate('Altyazı Stüdyosu');owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));studio.add_paths(subtitles)
         elif destination=='MKV Merkezi':
             owner.navigate(destination);owner.mkv.add_paths(videos,found['origins'])
         elif destination=='Altyazı Stüdyosu':
@@ -68,7 +69,7 @@ def import_inputs(owner,inputs,destination,recursive=True):
             if (videos and subtitles) or owner.studio_tabs.currentWidget() is owner.pairing:
                 owner.studio_tabs.setCurrentWidget(owner.pairing);owner.pairing.add_paths(videos+subtitles)
             else:
-                owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));owner.studio.add_paths(subtitles)
+                owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio));studio.add_paths(subtitles)
         elif destination=='İsimlendirme' and found['origins']:
             owner.naming.add_imported(videos,found['metadata'],found['origins'])
             owner.navigate('İsimlendirme')
@@ -79,7 +80,7 @@ def import_inputs(owner,inputs,destination,recursive=True):
             page=owner.archive if destination=='Arşiv Düzenleyici' else owner.naming
             page.add_paths(videos)
             owner.navigate(target)
-            if subtitles:owner.studio.add_paths(subtitles)
+            if subtitles:studio.add_paths(subtitles)
         warnings=found['warnings']
         relevant=len(videos) if destination=='MKV Merkezi' else len(subtitles) if destination=='Altyazı Stüdyosu' and owner.studio_tabs.currentWidget() is not owner.pairing else len(videos)+len(subtitles)
         owner.statusBar().showMessage(f'{relevant} ilgili dosya bulundu. ZIP / RAR asılları korundu; hedefleri kontrol edip uygulayın.',12000)

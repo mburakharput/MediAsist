@@ -521,10 +521,11 @@ class NamingPage(W.QWidget):
         except Exception as exc: W.QMessageBox.warning(self,'İşlem durduruldu',str(exc))
 
 class StudioPage(W.QWidget):
-    def __init__(self,owner):
+    def __init__(self,owner,column=False):
         super().__init__(); self.owner=owner; self.path=None; self.cues=[]; self.history=[]; self.future=[]; self.saved_raw=None; self.saved_cues=[]; self.active_row=-1
         outer=W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(14)
-        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1); outer.addLayout(head)
+        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1)
+        if not column:outer.addLayout(head)
         self.inputs=[]
         queue=W.QHBoxLayout();queue.setSpacing(8)
         self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,'primary',tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
@@ -600,7 +601,7 @@ class StudioPage(W.QWidget):
         insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
         insertbar.addStretch()
         bl.addLayout(insertbar)
-        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',owner.open_review),self.save_button]);bl.addLayout(editbar)
+        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); bl.insertLayout(1,bottom)
 
     def format_table_selection(self, *_):
@@ -740,13 +741,18 @@ class StudioPage(W.QWidget):
                                   str(exc)+'\\nDüzenlemeler bellekte tutuluyor. Kaynak dosyayı kapatmayın.')
             return False
 
+    def open_review(self):
+        if hasattr(self,'column_workspace'):self.owner.open_review(self)
+        else:self.owner.open_review()
+
     def refresh_input_controls(self,*_):
         populated=self.input_list.count()>0
         self.input_list.setEnabled(populated);self.remove_input_button.setEnabled(populated)
 
     def add_inputs(self):
         from MedyaSecimi import choose_media
-        choose_media(self.owner,'Altyazı Stüdyosu')
+        if hasattr(self,'column_workspace'):choose_media(self.owner,'Altyazı Stüdyosu',studio_page=self)
+        else:choose_media(self.owner,'Altyazı Stüdyosu')
 
     def add_paths(self,paths):
         from IceriAktarma import SUB
@@ -758,6 +764,7 @@ class StudioPage(W.QWidget):
             known.add(str(path).casefold());self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.setItemData(self.input_list.count()-1,str(path),C.Qt.ItemDataRole.ToolTipRole)
         self.input_list.blockSignals(False)
         if self.path is None and self.inputs:self.select_input(0)
+        if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self)
 
     def remove_input(self):
         index=self.input_list.currentIndex()
@@ -792,6 +799,7 @@ class StudioPage(W.QWidget):
             self.input_list.blockSignals(False)
         if self.path is None and self.inputs:
             self.select_input(min(index,len(self.inputs)-1))
+        if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self)
         self.owner.statusBar().showMessage(
             target.name+' çalışma listesinden kaldırıldı. Kaynak dosya silinmedi.',7000)
 
@@ -805,7 +813,9 @@ class StudioPage(W.QWidget):
         try:
             if path.suffix.lower()!='.srt':raise ValueError('Dosya listelendi. Stüdyo düzenleyicisi SRT destekler; ASS/SSA/VTT/SUB/IDX için eşleştirme sekmesini kullanın.')
             self.load_path(path)
-        except Exception as exc:W.QMessageBox.warning(self,'Altyazı açılamadı',str(exc))
+        except Exception as exc:
+            self.input_list.blockSignals(True);self.input_list.setCurrentIndex(previous);self.input_list.blockSignals(False)
+            W.QMessageBox.warning(self,'Altyazı açılamadı',str(exc))
 
     def open_video_preview(self):
         if self.video_panel is None:
@@ -825,6 +835,7 @@ class StudioPage(W.QWidget):
             except Exception as exc: W.QMessageBox.warning(self,'SRT açılamadı',str(exc))
 
     def load_path(self,path):
+        if hasattr(self,'column_workspace'):self.column_workspace.check_path(self,path)
         from AltyaziMotoru import read_srt
         raw,cues=read_srt(path)
         path=Path(path).resolve()
@@ -832,6 +843,7 @@ class StudioPage(W.QWidget):
             self.input_list.blockSignals(True);self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.blockSignals(False)
         self.input_list.blockSignals(True);self.input_list.setCurrentIndex(self.inputs.index(path));self.input_list.blockSignals(False)
         self.path=path; self.saved_raw=raw; self.cues=cues; self.history=[]; self.future=[]; self.saved_cues=copy.deepcopy(cues); self.active_row=-1; self.filename.setText(path.name); self.render()
+        if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self)
         if self.recap_auto.isChecked():
             from AltyaziOncekiBolumKalibi import recap_caption
             try:self.recap_template.setToolTip(recap_caption(path,locative=None,genitive=None,template=self.recap_template.currentText()))
@@ -959,14 +971,11 @@ class MainWindow(W.QMainWindow):
         from ModernModuller import ReviewPage,MKVPage,RecoveryPage,ArchivePage,wire_naming
         self.aux_wrappers={};self.last_workspace='İsimlendirme'
         self.pages={}; self.naming=NamingPage(self); wire_naming(self.naming)
-        self.archive=ArchivePage(self); self.studio=StudioPage(self); self.review=ReviewPage(self)
+        self.archive=ArchivePage(self); self.studio=StudioPage(self,column=True); self.review=ReviewPage(self)
         from StudioAraclari import wire_studio
         wire_studio(self.studio)
-        self.studio_workspace=W.QSplitter(C.Qt.Orientation.Vertical)
-        self.studio_workspace.setChildrenCollapsible(False)
-        self.studio_workspace.addWidget(self.studio)
-        self.studio_workspace.addWidget(self.review)
-        self.review.hide()
+        from DualStudio import DualStudioWorkspace
+        self.studio_workspace=DualStudioWorkspace(self,self.studio,self.review)
         self.studio_tabs=W.QTabWidget();self.studio_tabs.setObjectName('studioTabs');self.studio_tabs.setUsesScrollButtons(True)
         self.studio_tabs.addTab(self.studio_workspace,'Düzenleme');self.studio_tabs.setTabToolTip(0,'Metin, zamanlama, yazım denetimi ve video önizleme')
         from AltyaziEslemeEkrani import PairPage
@@ -1062,12 +1071,13 @@ class MainWindow(W.QMainWindow):
             self.statusBar().showMessage('Dosya eklemek için ilgili çalışma alanını açın.',6000);return False
         self.add_media_inputs(paths,self.current_menu,getattr(self,'media_recursive',True))
 
-    def add_media_inputs(self,paths,destination,recursive=True):
+    def add_media_inputs(self,paths,destination,recursive=True,studio_page=None):
         if getattr(self,'_inline_panels',[]):
             self.statusBar().showMessage('Önce açık formu uygulayın veya kapatın.',6000);return False
         if self._task is not None:
             self.statusBar().showMessage('İşlem bitince dosyaları yeniden bırakın.',6000);return False
         from IceriAktarmaEkrani import import_inputs
+        if studio_page is not None:return import_inputs(self,paths,destination,recursive,studio_page=studio_page)
         return import_inputs(self,paths,destination,recursive)
 
     def confirm(self,title,text):
@@ -1085,16 +1095,18 @@ class MainWindow(W.QMainWindow):
         if approve: actions.addWidget(button('Onayla ve uygula',dialog.accept,'primary'))
         layout.addLayout(actions); return dialog.exec()==W.QDialog.DialogCode.Accepted
 
-    def open_review(self):
+    def open_review(self,page=None):
+        page=page or self.studio_workspace.active
+        review=page.review_panel
         self.navigate('Altyazı Stüdyosu')
         self.studio_tabs.setCurrentWidget(self.studio_workspace)
-        if not self.studio.commit():return
-        if self.review.isVisible():
-            self.review.hide()
+        if not page.commit():return
+        if review.isVisible():
+            review.hide()
             return
-        paths=[str(p) for p in self.studio.inputs if p.suffix.lower()=='.srt']
-        self.review.show()
-        self.studio_workspace.setSizes([580,410])
+        paths=[str(p) for p in ([page.path] if page.path else []) if p.suffix.lower()=='.srt']
+        review.show()
+        page.review_host.setSizes([580,410])
         if not paths:
             self.statusBar().showMessage('Yazım ve onarım için önce bir SRT ekleyin.',6000)
             return
@@ -1106,7 +1118,7 @@ class MainWindow(W.QMainWindow):
                 progress(f'Yazım kontrolüne hazırlanıyor {index+1}/{len(paths)}')
                 found.append(Review.load(path))
             return found
-        self.run_task(load,lambda reviews:self.review.replace(reviews) if reviews else None)
+        self.run_task(load,lambda reviews:review.replace(reviews) if reviews else None)
 
     def files_moved(self,jobs):
         mapping={str(s.resolve()).casefold():t for s,t in jobs if s!=t}
@@ -1170,9 +1182,12 @@ class MainWindow(W.QMainWindow):
             self.statusBar().showMessage('Poster işleminin tamamlanmasını bekleyin.',6000);event.ignore();return
         if self._task is not None:
             self.stop_task();event.ignore();return
-        if not self.review.guard() or not self.review.persist(False):event.ignore();return
-        if self.studio.is_dirty() and not self.confirm('MediAsist kapatılsın mı?','Altyazı Stüdyosu’nda kaydedilmemiş değişiklikler var.'): event.ignore(); return
-        if self.studio.video_panel is not None:self.studio.video_panel.release()
+        for page in self.studio_workspace.editors:
+            review=page.review_panel
+            if not review.guard() or not review.persist(False):event.ignore();return
+            if page.is_dirty() and not self.confirm('MediAsist kapatılsın mı?','Altyazı Stüdyosu’nda kaydedilmemiş değişiklikler var.'):event.ignore();return
+        for page in self.studio_workspace.editors:
+            if page.video_panel is not None:page.video_panel.release()
         try:
             from UygulamaAyarlari import save
             geometry=self.normalGeometry()
