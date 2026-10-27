@@ -79,9 +79,10 @@ class ExportMenuTests(unittest.TestCase):
     def test_top_menus_keep_existing_cleaning_and_add_export_merge_clip(self):
         window=self.UI.MainWindow();self.addCleanup(window.deleteLater);page=window.mkv
         actions=[action.text() for action in page.extract_menu_button.menu().actions()]
-        self.assertIn('Altyazı temizleme planı',actions);self.assertIn('Seçilen parçayı dosyaya çıkar',actions)
-        self.assertEqual(page.merge_tracks_button.text(),'Birleştir');self.assertEqual(page.clip_button.text(),'Kesit al')
+        self.assertIn('Altyazı izlerini temizle',actions);self.assertIn('Ses / video / altyazı parçasını dışa aktar',actions)
+        self.assertEqual(page.merge_tracks_button.text(),'Parçaları birleştir');self.assertEqual(page.clip_button.text(),'Video kesiti al')
         self.assertIsNotNone(page.confirmation);self.assertIsNotNone(page.clean_button)
+        self.assertEqual(page.layout().indexOf(page.extract_menu_button.parentWidget()),0)
 
 class RealMediaTests(unittest.TestCase):
     @unittest.skipUnless(E.find_tool('ffmpeg') and E.find_tool('ffprobe'),'Pinned media tools are prepared on Windows CI')
