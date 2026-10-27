@@ -115,7 +115,9 @@ class PreviewRoutingTests(unittest.TestCase):
             action.trigger()
         self.assertEqual(self.panel.embedded_tracks.currentIndex(),2);selected.assert_called_once_with(2);seek.assert_not_called()
         self.assertEqual(self.panel.other_video_button.accessibleName(),'Başka video aç')
-        self.assertIs(self.panel.other_video_button.parentWidget(),self.panel.collapse_button.parentWidget())
+        self.assertTrue(self.panel.other_video_button.isHidden())
+        self.assertEqual(self.page.input_toolbar.indexOf(self.panel.open_button),1)
+        self.assertEqual([b.text() for b in self.page.findChildren(self.UI.W.QPushButton)].count('Video önizleme'),1)
 
     def test_right_click_audio_switch_uses_native_track_without_seeking(self):
         from PySide6.QtMultimedia import QMediaMetaData

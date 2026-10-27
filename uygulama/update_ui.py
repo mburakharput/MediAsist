@@ -30,7 +30,7 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
                 if progress:
                     done,total=progress
                     pct=round(100*done/total) if total else 0
-                    label=f'İndiriliyor %{pct} · {done // (1024*1024)}/{max(1,(total + 1024*1024 - 1) // (1024*1024))} MB'
+                    label=f'İndiriliyor %{pct}'
                 else:
                     label='İndirme hazırlanıyor…'
             else:
@@ -42,6 +42,11 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
         else:
             label='Güncellemeler'
         button.setText(label)
+        if state['busy'] and state.get('kind') in ('install','repair') and state.get('progress'):
+            done,total=state['progress']
+            button.setToolTip(f'{done // (1024*1024)} / {max(1,(total + 1024*1024 - 1) // (1024*1024))} MB indirildi')
+        else:
+            button.setToolTip(label)
         # Use both color and a version label; this stays legible in light/dark themes.
         if item and not state['busy']:
             button.setStyleSheet('QPushButton { background-color: #b6f5ee; color: #07534f; border: 2px solid #14a7a0; border-radius: 8px; font-weight: 700; padding: 7px 10px; } QPushButton:hover { background-color: #92ebe1; }')
