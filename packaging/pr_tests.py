@@ -23,7 +23,7 @@ MAPPING = {
     'DualStudio.py': ['test_dual_studio.py', 'test_linked_video.py', 'test_sub_to_srt.py'],
     'VideoAltyazi.py': ['test_linked_video.py', 'test_media_inputs.py', 'test_sub_to_srt.py'],
     'MedyaDisAktarim.py': ['test_hidden_mkv.py', 'test_media_export.py', 'test_mkv_tracks.py', 'test_safety_and_zip.py'],
-    'MKVDisAktarimEkrani.py': ['test_integrated.py', 'test_media_export.py', 'test_mkv_tracks.py'],
+    'MKVDisAktarimEkrani.py': ['test_mkv_workflow.py','test_integrated.py', 'test_media_export.py', 'test_mkv_tracks.py'],
     'PanelWidgets.py': ['test_compact_format_menu.py', 'test_embedded_panels.py', 'test_inline_utilities.py', 'test_studio_advanced.py'],
     'PosterEkrani.py': ['test_inline_utilities.py', 'test_integrated.py'],
     'StudioAraclari.py': ['test_dual_studio.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py'],
