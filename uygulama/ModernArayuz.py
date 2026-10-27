@@ -34,6 +34,9 @@ QPushButton:focus { border: 2px solid #70a9bc; padding: 8px 13px; }
 QPushButton:disabled { background: #f0f5f8; color: #7c8d9e; border: 1px solid #e0e8ee; }
 QPushButton#primary:disabled { background: #e0e8ee; color: #657c90; }
 
+QPushButton#sidebar_action { text-align: center; background: #eef8fa; border: 1px solid #b6dfe5; border-radius: 10px; padding: 7px 10px; color: #4d677d; font-weight: 500; }
+QPushButton#sidebar_action:hover { background: #e0f6f8; border-color: #70a9bc; }
+QPushButton#sidebar_action:checked { background: #d4f4f7; border-color: #00a8b8; color: #07586b; font-weight: 600; }
 QPushButton#nav { text-align: left; background: #e6f8fa; border: 1px solid transparent; border-radius: 9px; padding: 14px 16px; color: #0098ab; font-weight: 500; }
 QPushButton#nav:checked { border: 1px solid #007d91; border-left: 4px solid #00b9cc; background: #007f92; color: white; font-weight: 600; padding-left: 13px; }
 QPushButton#nav:hover { background: #e0f6f8; border: 1px solid #b6dfe5; }
@@ -1043,11 +1046,16 @@ class MainWindow(W.QMainWindow):
         self.nav={}
         for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
-        sl.addStretch();self.sidebar_layout=sl;self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button);self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button)
+        sl.addStretch();self.sidebar_layout=sl;self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button)
         from update_ui import display_version
         from update_config import CONFIG
         self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');sl.addWidget(self.version_label)
-        for control in (self.settings_button,self.install_button):control.setCheckable(True);control.setObjectName('nav')
+        self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button)
+        for control in (self.settings_button,self.install_button):
+            control.setCheckable(True)
+            control.setObjectName('sidebar_action')
+            control.setSizePolicy(W.QSizePolicy.Policy.Expanding,W.QSizePolicy.Policy.Fixed)
+            control.setMinimumHeight(38)
         self.sidebar_controls=[self.update_button,self.settings_button,self.install_button]
         outer.addWidget(sidebar)
         workspace=W.QWidget(); workspace.setObjectName('workspace'); wl=W.QVBoxLayout(workspace); wl.setContentsMargins(0,0,0,0); wl.setSpacing(0)
