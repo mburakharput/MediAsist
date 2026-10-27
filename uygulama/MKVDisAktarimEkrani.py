@@ -11,15 +11,16 @@ KIND={'audio':'Ses','video':'Görüntü','subtitle':'Altyazı'}
 def install(page,layout):
     frame=W.QWidget()
     row=W.QHBoxLayout(frame);row.setContentsMargins(0,0,0,0);row.setSpacing(8)
-    page.extract_menu_button=button('Ayıkla',lambda:None,tooltip='Mevcut altyazı temizleme planı veya parçayı ayrı dosyaya çıkarma seçenekleri.')
+    page.extract_menu_button=button('Parça ayıkla ▾',lambda:None,tooltip='Ses, görüntü veya altyazıyı ayrı dosyaya çıkarma. Temizleme ayrı seçenektir.')
     menu=W.QMenu(page.extract_menu_button)
-    menu.addAction('Altyazı temizleme planı',lambda:cleaning_plan(page))
-    menu.addAction('Seçilen parçayı dosyaya çıkar',lambda:inspect_then(page,extraction_dialog))
+    menu.addAction('Altyazı izlerini temizle',lambda:cleaning_plan(page))
+    menu.addAction('Ses / video / altyazı parçasını dışa aktar',lambda:inspect_then(page,extraction_dialog))
     page.extract_menu_button.setMenu(menu);row.addWidget(page.extract_menu_button)
-    page.merge_tracks_button=button('Birleştir',lambda:inspect_then(page,merge_dialog),tooltip='Seçtiğiniz dosyalardaki ses, görüntü ve altyazı parçalarından yeni MKV oluşturun.')
-    page.clip_button=button('Kesit al',lambda:inspect_then(page,clip_dialog),tooltip='Başlangıç ve bitiş zamanı seçerek yeni MP4, MKV veya WebM kaydedin.')
+    page.merge_tracks_button=button('Parçaları birleştir',lambda:inspect_then(page,merge_dialog),tooltip='Seçtiğiniz dosyalardaki ses, görüntü ve altyazı parçalarından yeni MKV oluşturun.')
+    page.clip_button=button('Video kesiti al',lambda:inspect_then(page,clip_dialog),tooltip='Başlangıç ve bitiş zamanı seçerek yeni MP4, MKV veya WebM kaydedin.')
     row.addWidget(page.merge_tracks_button);row.addWidget(page.clip_button);row.addStretch()
-    layout.insertWidget(2,frame)
+    # Keep the primary media workflows above the file queue so they are discoverable.
+    layout.insertWidget(0,frame)
     page.track_controller.grid.cellDoubleClicked.connect(lambda *_:inspect_then(page,extraction_dialog))
 
 
