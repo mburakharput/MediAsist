@@ -82,7 +82,7 @@ class ExportMenuTests(unittest.TestCase):
         self.assertIn('Altyazı izlerini temizle',actions);self.assertIn('Ses / video / altyazı parçasını dışa aktar',actions)
         self.assertEqual(page.merge_tracks_button.text(),'Parçaları birleştir');self.assertEqual(page.clip_button.text(),'Video kesiti al')
         self.assertIsNotNone(page.confirmation);self.assertIsNotNone(page.clean_button)
-        self.assertLess(page.layout().indexOf(page.extract_menu_button.parentWidget()),page.layout().indexOf(page.grid.parentWidget()))
+        self.assertEqual(page.layout().indexOf(page.extract_menu_button.parentWidget()),0)
 
 class RealMediaTests(unittest.TestCase):
     @unittest.skipUnless(E.find_tool('ffmpeg') and E.find_tool('ffprobe'),'Pinned media tools are prepared on Windows CI')
