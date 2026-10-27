@@ -22,10 +22,12 @@ class EmbeddedPanels(unittest.TestCase):
         self.w.studio.path=None;self.w.review.reviews=[];self.w.close();self.w.deleteLater();self.app.processEvents()
         for g in reversed(self.guards):g.stop()
         self.tmp.cleanup()
-    def test_sidebar_update_before_settings_and_version_at_bottom(self):
+    def test_sidebar_update_at_bottom_below_settings_and_version(self):
         layout=self.w.sidebar_layout
-        self.assertLess(layout.indexOf(self.w.update_button),layout.indexOf(self.w.settings_button))
-        self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.version_label)
+        self.assertLess(layout.indexOf(self.w.settings_button),layout.indexOf(self.w.install_button))
+        self.assertLess(layout.indexOf(self.w.install_button),layout.indexOf(self.w.version_label))
+        self.assertLess(layout.indexOf(self.w.version_label),layout.indexOf(self.w.update_button))
+        self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.update_button)
         from update_ui import display_version
         from update_config import CONFIG
         self.assertEqual(self.w.version_label.text(),display_version(CONFIG['version']))
