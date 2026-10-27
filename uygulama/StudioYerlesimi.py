@@ -13,11 +13,13 @@ class PreviewWorkspace(W.QSplitter):
         self.setMinimumWidth(0)
 
     def resizeEvent(self, event):
-        orientation = (C.Qt.Orientation.Horizontal if self.width() >= 1050
-                       else C.Qt.Orientation.Vertical)
-        if self.orientation() != orientation:
-            self.setOrientation(orientation)
-            self.setSizes([400, 650] if orientation == C.Qt.Orientation.Horizontal else [320, 300])
+        if self.orientation()!=C.Qt.Orientation.Horizontal or not getattr(self,'_configured',False):
+            self.setOrientation(C.Qt.Orientation.Horizontal);self.setSizes([470,530]);self._configured=True
+        height=max(280,min(440,round(self.width()*.47/2)+48))
+        if self.minimumHeight()!=height:self.setMinimumHeight(height);self.setMaximumHeight(height)
+        lines=self.widget(1)
+        compact=self.width()<1000
+        for column,width in ((0,42 if compact else 55),(1,85 if compact else 120),(2,85 if compact else 120),(4,65 if compact else 90)):lines.setColumnWidth(column,width)
         super().resizeEvent(event)
 
 
@@ -46,7 +48,7 @@ def disclosure(title, content, parent_layout):
 def install(page, box, recap_layout):
     compact_video(page.video_panel)
     layout = page.editor_layout
-    layout.setSpacing(8)
+    layout.setSpacing(6)
     layout.setAlignment(C.Qt.AlignmentFlag.AlignTop)
     page.layout().setAlignment(C.Qt.AlignmentFlag.AlignTop)
     page.secondary_tools=W.QVBoxLayout()
@@ -96,26 +98,10 @@ def install(page, box, recap_layout):
     style_disclosure(page.ass_controls['toggle'])
     page.ass_controls['toggle'].setToolTip('Yazı tipi, konum, renk ve hareket ayarlarını açın. Ayrı ASS dosyasına aktarılır.')
     page.ass_controls['toggle'].setAccessibleName('Gelişmiş altyazı efektlerini aç veya kapat')
+    from ReferansYerlesim import arrange_editor
+    arrange_editor(page,heading,time_host)
 
 
 def compact_video(panel):
-    layout=panel.body.layout()
-    media_bar=layout.itemAt(7).layout()
-    speed_bar=layout.itemAt(8).layout()
-    explanation=layout.itemAt(11).widget()
-    selected=layout.itemAt(9).layout();capture=layout.itemAt(10).layout()
-    cue_controls=[]
-    for child in (selected,capture):
-        while child.count():cue_controls.append(child.takeAt(0).widget())
-        layout.removeItem(child);child.deleteLater()
-    from ModernArayuz import ActionGrid
-    layout.insertLayout(7,ActionGrid(cue_controls))
-    layout.setSpacing(4)
-    speed_bar.removeWidget(panel.speed_button)
-    media_bar.addWidget(panel.speed_button)
-    details=W.QVBoxLayout()
-    for widget in (panel.filename,panel.technical_label,panel.embedded_tracks,panel.export_copy_button,explanation):
-        layout.removeWidget(widget);details.addWidget(widget)
-    while speed_bar.count():details.addItem(speed_bar.takeAt(0))
-    layout.removeItem(speed_bar);speed_bar.deleteLater()
-    panel.details_toggle,panel.details_body=disclosure('Video ve iz ayrıntıları',details,layout)
+    from ReferansYerlesim import arrange_video
+    arrange_video(panel)

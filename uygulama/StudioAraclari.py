@@ -18,6 +18,8 @@ def wire_studio(page):
     if tools is not None:tools.addLayout(page.advanced_toolbar)
     else:tools=page.advanced_toolbar
     page.transform_toggle,page.transform_body=disclosure('Zamanlama ve toplu düzenleme',tools,page.editor_layout)
+    from ReferansYerlesim import finish_tools
+    finish_tools(page)
 
 def ready(page):
     if not page.cues:

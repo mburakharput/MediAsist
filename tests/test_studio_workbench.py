@@ -64,7 +64,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_narrow_and_wide_layout_keep_selection_and_editor(self):
         p = self.page
         p.workbench.show()
-        for width, orientation in ((700, UI.C.Qt.Orientation.Vertical),
+        for width, orientation in ((700, UI.C.Qt.Orientation.Horizontal),
                                    (1200, UI.C.Qt.Orientation.Horizontal)):
             p.workbench.resize(width, 650)
             p.workbench.resizeEvent(UI.G.QResizeEvent(UI.C.QSize(width,650),UI.C.QSize(700,650)))

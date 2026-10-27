@@ -109,7 +109,7 @@ def button(text, command, role=None, tooltip=None):
 
 
 class ActionGrid(W.QGridLayout):
-    """Related actions stay together and wrap into two columns when needed."""
+    """Related actions keep their reference columns while the window scales."""
     def __init__(self,controls):
         super().__init__();self.setHorizontalSpacing(10);self.setVerticalSpacing(8)
         self.controls=list(controls);self._columns=None;self.reflow()
@@ -124,11 +124,7 @@ class ActionGrid(W.QGridLayout):
         available=max(0,parent.width()-margins.left()-margins.right()) if parent else 0
         count=len(self.controls)
         preferred=count if count<=4 else min(4,(count+1)//2)
-        columns=1
-        minimum=max((w.minimumSizeHint().width() for w in self.controls),default=0)
-        for candidate in range(max(1,preferred),0,-1):
-            if minimum*candidate+max(0,candidate-1)*self.horizontalSpacing()<=available:
-                columns=candidate;break
+        columns=max(1,preferred)
         if columns==self._columns:return
         for control in self.controls:self.removeWidget(control)
         for index in range(max(4,self._columns or 0)):
@@ -655,19 +651,27 @@ class StudioPage(W.QWidget):
             self.format_scope.setCurrentText('Seçili metin')
 
     def apply_format(self):
-        from AltyaziBicimIslemleri import transform, is_position_action
+        from AltyaziBicimIslemleri import transform as base_transform, format_color, is_position_action, SYMBOLS, cursor_offset
         if self.active_row<0 or not self.cues:return
         if self.format_action.currentData()!='action':return
         action=self.format_action.currentText()
+        color=self.format_action.color_options()
+        def transform(value,operation,start=0,end=None):
+            return format_color(value,start=start,end=end,**color) if color else base_transform(value,operation,start,end)
         scope=self.format_scope.currentText()
         text=self.text.toPlainText()
         cursor=self.text.textCursor()
-        if is_position_action(action) and scope!='Seçili tablo satırları': start,end=0,len(text)
+        if action in SYMBOLS:
+            if scope=='Metnin başı':start=end=0
+            elif scope=='Metnin sonu':start=end=len(text)
+            else:start,end=cursor_offset(text,cursor.selectionStart()),cursor_offset(text,cursor.selectionEnd())
+            scope='Simge ekleme'
+        elif is_position_action(action) and scope!='Seçili tablo satırları': start,end=0,len(text)
         elif scope=='Seçili metin':
             if not cursor.hasSelection():
                 W.QMessageBox.information(self,'Metin seçimi','Önce düzenleme alanındaki metni seçin.');return
-            start,end=cursor.selectionStart(),cursor.selectionEnd()
-        elif scope=='İmleç konumu': start=end=cursor.position()
+            start,end=cursor_offset(text,cursor.selectionStart()),cursor_offset(text,cursor.selectionEnd())
+        elif scope=='İmleç konumu': start=end=cursor_offset(text,cursor.position())
         elif scope=='Metnin başı': start=end=0
         elif scope=='Metnin sonu': start=end=len(text)
         else: start,end=0,len(text)
@@ -1102,6 +1106,8 @@ class MainWindow(W.QMainWindow):
             self.stack.addWidget(scroll)
             if not hasattr(self,'page_wrappers'): self.page_wrappers={}
             self.page_wrappers[name]=scroll
+        from ReferansYerlesim import arrange_window
+        arrange_window(self)
         from UygulamaAyarlari import apply_preferences
         apply_preferences(self,self.preferences)
         from PanelWidgets import register
@@ -1142,8 +1148,8 @@ class MainWindow(W.QMainWindow):
         compact=self.width()<1150
         for page in [self.naming,self.archive]:
             panel=page.profile_panel;split=page.content_split
-            split.setDirection(W.QBoxLayout.Direction.TopToBottom if compact else W.QBoxLayout.Direction.LeftToRight)
-            panel.setMinimumWidth(0 if compact else getattr(page,'profile_width',280));panel.setMaximumWidth(16777215 if compact else getattr(page,'profile_width',280))
+            split.setDirection(W.QBoxLayout.Direction.LeftToRight)
+            width=round(getattr(page,'profile_width',280)*max(.72,min(1.12,self.width()/1672)));panel.setMinimumWidth(width);panel.setMaximumWidth(width)
         for page in [self.naming,self.archive,self.studio_tabs,self.mkv,self.recovery]:
             for grid in page.findChildren(W.QGridLayout):
                 if isinstance(grid,ActionGrid):grid.reflow()
@@ -1152,7 +1158,10 @@ class MainWindow(W.QMainWindow):
                 if sum(isinstance(w,W.QPushButton) for w in widgets)<3:continue
                 need=sum(w.minimumSizeHint().width() for w in widgets)+max(0,len(widgets)-1)*max(0,box.spacing())
                 parent=box.parentWidget();available=parent.width()-40 if parent else self.width()-230
-                box.setDirection(W.QBoxLayout.Direction.TopToBottom if available<need else W.QBoxLayout.Direction.LeftToRight)
+                box.setDirection(W.QBoxLayout.Direction.LeftToRight)
+
+        from ReferansYerlesim import adapt_window
+        adapt_window(self)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
