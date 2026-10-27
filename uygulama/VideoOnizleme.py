@@ -170,7 +170,7 @@ class VideoPanel(W.QFrame):
     def open_related_video(self):
         from VideoAltyazi import companion_videos
         origin=getattr(self.studio,'embedded_origin',None)
-        candidates=[Path(origin['video'])] if origin else companion_videos(self.studio.path) if self.studio.path else []
+        candidates=[Path(origin['video'])] if origin else companion_videos(Path(self.studio.sub_origin['source']) if getattr(self.studio,'sub_origin',None) else self.studio.path) if self.studio.path else []
         if len(candidates)==1:
             if self.path!=candidates[0].resolve():self.load_path(candidates[0]);self.scan_embedded(auto_open=False)
             self.body.show();self.collapse_button.show();return
@@ -219,25 +219,16 @@ class VideoPanel(W.QFrame):
             if self.path!=video or generation!=self._scan_generation:cache.cleanup();return
             self._working_caches.append(cache)
             if not hasattr(self.studio,'_embedded_origins'):self.studio._embedded_origins={}
-            self.studio._embedded_origins[str(path.resolve())]=dict(video=str(video),track=track)
-            self.studio.load_path(path);self.studio.embedded_origin=dict(video=str(video),track=track)
+            from AltyaziMotoru import read_srt
+            origin=dict(video=str(video),track=track,baseline=read_srt(path)[1])
+            self.studio._embedded_origins[str(path.resolve())]=origin
+            self.studio.load_path(path);self.studio.embedded_origin=origin
             self.export_copy_button.show()
             self.message.setText('Gömülü altyazı SRT çalışma kopyasında açıldı. Video değiştirilmez; özgün ASS efektleri bu metin görünümünde korunmayabilir.')
         self.studio.owner.run_task(lambda cancel,progress:extract_working_copy(video,track,ANA_KLASOR/'OnizlemeOnbellek',cancel),complete)
 
     def export_embedded_copy(self):
-        if not getattr(self.studio,'embedded_origin',None) or not self.studio.path:return
-        if not self.studio.commit():return
-        suggested=Path(self.studio.embedded_origin['video']).with_suffix('.srt')
-        name,_=W.QFileDialog.getSaveFileName(self,'Gömülü altyazı çalışma kopyasını kaydet',str(suggested),'SRT altyazısı (*.srt)')
-        if not name:return
-        target=Path(name)
-        if target.suffix.lower()!='.srt':target=Path(str(target)+'.srt')
-        try:
-            from GuvenliDosya import exclusive_write
-            exclusive_write(target,self.studio.path.read_bytes())
-            self.studio.owner.statusBar().showMessage('SRT kopyası kaydedildi: '+str(target),7000)
-        except Exception as error:W.QMessageBox.warning(self,'SRT kaydedilemedi',str(error))
+        return self.studio.export_srt()
 
     def open_video(self):
         initial=str(self.studio.path.parent) if self.studio.path else ''

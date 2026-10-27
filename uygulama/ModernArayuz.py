@@ -604,7 +604,7 @@ class StudioPage(W.QWidget):
         insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
         insertbar.addStretch()
         bl.addLayout(insertbar)
-        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),self.save_button]);bl.addLayout(editbar)
+        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),button('SRT olarak kaydet',self.export_srt),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch();bottom.addWidget(self.stats); bl.insertLayout(0,bottom)
 
         self.install_video_panel()
@@ -778,6 +778,7 @@ class StudioPage(W.QWidget):
     def add_paths(self,paths):
         from IceriAktarma import SUB
         known={str(p).casefold() for p in self.inputs}
+        known|={str(Path(info['source']).resolve()).casefold() for cache,info in getattr(self,'_sub_origins',{}).items() if cache.casefold() in known}
         self.input_list.blockSignals(True)
         for path in map(Path,paths):
             path=path.resolve()
@@ -832,8 +833,9 @@ class StudioPage(W.QWidget):
         if self.is_dirty() and not self.owner.confirm('Başka altyazı açılsın mı?','Kaydedilmemiş düzenlemeler bırakılacak.'):
             self.input_list.blockSignals(True);self.input_list.setCurrentIndex(previous);self.input_list.blockSignals(False);return
         try:
-            if path.suffix.lower()!='.srt':raise ValueError('Dosya listelendi. Stüdyo düzenleyicisi SRT destekler; ASS/SSA/VTT/SUB/IDX için eşleştirme sekmesini kullanın.')
-            self.load_path(path)
+            if path.suffix.lower() not in ('.srt','.sub'):raise ValueError('SRT ve metin SUB düzenlenebilir. ASS/SSA/VTT/IDX için eşleştirme sekmesini kullanın.')
+            if self.load_path(path) is False:
+                self.input_list.blockSignals(True);self.input_list.setCurrentIndex(previous);self.input_list.blockSignals(False)
         except Exception as exc:
             self.input_list.blockSignals(True);self.input_list.setCurrentIndex(previous);self.input_list.blockSignals(False)
             W.QMessageBox.warning(self,'Altyazı açılamadı',str(exc))
@@ -848,11 +850,77 @@ class StudioPage(W.QWidget):
             try: self.load_path(Path(name))
             except Exception as exc: W.QMessageBox.warning(self,'SRT açılamadı',str(exc))
 
+    def load_sub(self,path):
+        from SubMetin import working_copy,FPSRequired,matching_video_fps,VideoFPSUnclear
+        from Yollar import ANA_KLASOR
+        force_prompt=False
+        try:automatic=matching_video_fps(path,getattr(self.video_panel,'path',None))
+        except VideoFPSUnclear:automatic=None;force_prompt=True
+        try:
+            if force_prompt:raise FPSRequired('Video FPS bilgisi belirsiz.')
+            cache,converted,info=working_copy(path,ANA_KLASOR/'AltyaziCalismaKopyalari',automatic[0] if automatic else None)
+        except FPSRequired:
+            items=['24000/1001','24','25','30000/1001','30','50','60000/1001','60']
+            value,accepted=W.QInputDialog.getItem(self,'SUB zamanlaması için FPS','Kare tabanlı SUB için videonun FPS değerini seçin:',items,2,True)
+            if not accepted:return False
+            cache,converted,info=working_copy(path,ANA_KLASOR/'AltyaziCalismaKopyalari',value)
+        if automatic:info['fps_source']='video';info['video']=str(automatic[1])
+        elif info.get('fps'):info['fps_source']='SUB başlığı / kullanıcı seçimi'
+        if not hasattr(self,'_sub_caches'):
+            self._sub_caches=[]
+            self.destroyed.connect(lambda *_,caches=self._sub_caches:[item.cleanup() for item in caches])
+        self._sub_caches.append(cache)
+        if not hasattr(self,'_sub_origins'):self._sub_origins={}
+        self._sub_origins[str(converted.resolve())]=info
+        # Replace the original import-list row with its editable working copy.
+        matches=[i for i,item in enumerate(self.inputs) if item.resolve()==Path(path).resolve()]
+        self.input_list.blockSignals(True)
+        for index in reversed(matches):self.inputs.pop(index);self.input_list.removeItem(index)
+        self.input_list.blockSignals(False)
+        self.load_path(converted)
+        index=self.inputs.index(converted.resolve());self.input_list.setItemText(index,Path(path).name+' → SRT')
+        self.input_list.setItemData(index,str(Path(path).resolve())+' · '+info['format']+'; özgün SUB korunur.',C.Qt.ItemDataRole.ToolTipRole)
+        self.owner.statusBar().showMessage('Metin SUB, SRT çalışma kopyasında açıldı. '+(info['fps']+' FPS videodan alındı. ' if automatic else '')+'SRT olarak kaydet ile ayrı dosya oluşturabilirsiniz.',10000)
+        return True
+
+    def export_srt(self):
+        if not self.path or not self.cues:return
+        from SubMetin import srt_bytes
+        from GuvenliDosya import exclusive_write
+        try:
+            cues=copy.deepcopy(self.cues)
+            if 0<=self.active_row<len(cues):cues[self.active_row]=self.editor_value()
+            content=srt_bytes(cues)
+            source=Path(self.sub_origin['source']) if getattr(self,'sub_origin',None) else self.path
+            suggested=source.with_suffix('.srt') if getattr(self,'sub_origin',None) else source.with_name(source.stem+'.duzenlenmis.srt')
+            name,_=W.QFileDialog.getSaveFileName(self,'SRT olarak kaydet',str(suggested),'SRT altyazısı (*.srt)')
+            if not name:return
+            target=Path(name)
+            if target.suffix.lower()!='.srt':target=Path(str(target)+'.srt')
+            if hasattr(self,'column_workspace'):self.column_workspace.check_path(self,target)
+            exclusive_write(target,content)
+            if getattr(self,'sub_origin',None) or getattr(self,'embedded_origin',None):
+                old_path=self.path
+                if cues!=self.cues:self.snapshot()
+                self.cues=cues;self.path=target.resolve();self.saved_raw=content;self.saved_cues=copy.deepcopy(cues)
+                index=self.inputs.index(old_path) if old_path in self.inputs else -1
+                if index>=0:
+                    self.inputs[index]=self.path;self.input_list.setItemText(index,self.path.name);self.input_list.setItemData(index,str(self.path));self.input_list.setItemData(index,str(self.path),C.Qt.ItemDataRole.ToolTipRole)
+                self.sub_origin=None;self.embedded_origin=None;self.filename.setText(self.path.name);self.render()
+                if self.video_panel is not None:self.video_panel.export_copy_button.hide()
+                if hasattr(self,'column_workspace'):self.column_workspace.editor_loaded(self)
+            self.owner.statusBar().showMessage('SRT dosyası oluşturuldu: '+str(target),7000)
+            return target
+        except Exception as error:W.QMessageBox.warning(self,'SRT kaydedilemedi',str(error))
+
     def load_path(self,path):
+        path=Path(path)
+        if path.suffix.lower()=='.sub':return self.load_sub(path)
         if hasattr(self,'column_workspace'):self.column_workspace.check_path(self,path)
         from AltyaziMotoru import read_srt
         raw,cues=read_srt(path)
         self.embedded_origin=getattr(self,'_embedded_origins',{}).get(str(Path(path).resolve()))
+        self.sub_origin=getattr(self,'_sub_origins',{}).get(str(Path(path).resolve()))
         path=Path(path).resolve()
         if path not in self.inputs:
             self.input_list.blockSignals(True);self.inputs.append(path);self.input_list.addItem(path.name,str(path));self.input_list.blockSignals(False)
@@ -904,7 +972,9 @@ class StudioPage(W.QWidget):
         except ValueError:return True
 
     def is_dirty(self):
-        return self.path is not None and (self.cues!=self.saved_cues or self.editor_dirty())
+        origin=getattr(self,'sub_origin',None) or getattr(self,'embedded_origin',None)
+        working_changed=bool(origin and self.cues!=origin.get('baseline',self.saved_cues))
+        return self.path is not None and (working_changed or self.cues!=self.saved_cues or self.editor_dirty())
 
     def snapshot(self):
         self.history.append(copy.deepcopy(self.cues)); self.history=self.history[-100:];self.future=[]
@@ -949,6 +1019,7 @@ class StudioPage(W.QWidget):
         self.cues=after; self.render(); self.autosave()
 
     def save(self):
+        if getattr(self,'sub_origin',None) or getattr(self,'embedded_origin',None):return self.export_srt()
         if not self.path or not self.commit():return
         if self.autosave():
             self.owner.statusBar().showMessage('Kaynak SRT güncellendi: '+str(self.path),8000)
