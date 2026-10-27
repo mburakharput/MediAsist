@@ -4,6 +4,10 @@ import sys
 
 BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
+    'SubMetin.py': ['test_sub_to_srt.py','test_subtitle_quick_format.py','test_studio_advanced.py'],
+    'DualStudio.py': ['test_dual_studio.py','test_sub_to_srt.py','test_linked_video.py'],
+    'VideoOnizleme.py': ['test_linked_video.py','test_sub_to_srt.py','test_studio_advanced.py'],
+
     "AltyaziBicimIslemleri.py": ["test_subtitle_position_tools.py", "test_subtitle_quick_format.py", "test_studio_advanced.py"],
     "AltyaziEsleme.py": ["test_pairing_controls.py", "test_subtitle_destination.py", "test_safety_and_zip.py", "test_integrated.py"],
     "AltyaziEslemeEkrani.py": ["test_pairing_controls.py", "test_subtitle_destination.py", "test_embedded_panels.py", "test_media_inputs.py"],

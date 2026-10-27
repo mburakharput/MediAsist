@@ -14,6 +14,8 @@ def save_editors(editors):
     for page in editors:
         if page.path is None:
             continue
+        if getattr(page,'sub_origin',None) or getattr(page,'embedded_origin',None):
+            raise ValueError('Çalışma kopyalarını önce her sütundaki SRT olarak kaydet ile dosyaya aktarın.')
         path = Path(page.path)
         key = str(path.resolve()).casefold()
         if key in seen:
@@ -131,7 +133,9 @@ class DualStudioWorkspace(W.QWidget):
     def editor_loaded(self, page, allow_auto=False):
         if allow_auto and page is self.primary and len(page.inputs) >= 2 and self.secondary is None:
             self.dual_toggle.setChecked(True)
-        self.save_all_button.setEnabled(len([p for p in self.editors if p.path]) == 2)
+        derived=any(getattr(p,'sub_origin',None) or getattr(p,'embedded_origin',None) for p in self.editors)
+        self.save_all_button.setEnabled(len([p for p in self.editors if p.path]) == 2 and not derived)
+        self.save_all_button.setToolTip('Çalışma kopyalarını önce her sütunda SRT olarak kaydedin.' if derived else 'İki dosyayı denetleyerek birlikte kaydet.')
 
     def toggle_dual(self, enabled):
         if enabled and self.secondary is None:
@@ -141,9 +145,10 @@ class DualStudioWorkspace(W.QWidget):
             page = StudioPage(self.owner, column=True)
             self.secondary = page
             page._embedded_origins=dict(getattr(self.primary,'_embedded_origins',{}))
+            page._sub_origins=dict(getattr(self.primary,'_sub_origins',{}))
             wire_studio(page)
             _, self.secondary_scroll = self.make_column(page, ReviewPage(self.owner))
-            candidates = [p for p in self.primary.inputs if p != self.primary.path and p.suffix.lower() == '.srt']
+            candidates = [p for p in self.primary.inputs if p != self.primary.path and p.suffix.lower() in ('.srt','.sub')]
             if candidates:
                 page.add_paths(candidates)
         if self.secondary:
