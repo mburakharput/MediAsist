@@ -4,6 +4,7 @@ import sys
 
 BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
+    'ProfilYerlesimi.py': ['test_naming_options_ux.py','test_naming_usability.py'],
     'AltyaziCakisma.py': ['test_overlap_suggestions.py','test_studio_advanced.py'],
     'StudioYerlesimi.py': ['test_studio_workbench.py','test_dual_studio.py','test_linked_video.py','test_ass_preview.py','test_studio_advanced.py'],
     'VideoHizi.py': ['test_encoding_and_speed.py','test_linked_video.py'],
@@ -15,7 +16,7 @@ MAPPING = {
     'ModernModuller.py': ['test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolumKalibi.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolum.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
-    'ModernArayuz.py': ['test_studio_workbench.py','test_encoding_and_speed.py','test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],
+    'ModernArayuz.py': ['test_naming_options_ux.py','test_studio_workbench.py','test_encoding_and_speed.py','test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],
     'update_ui.py': ['test_embedded_panels.py', 'test_modern.py'],
     'release_updater.py': ['test_embedded_panels.py'],
     'CompactFormatMenu.py': ['test_compact_format_menu.py', 'test_subtitle_position_tools.py', 'test_studio_advanced.py'],

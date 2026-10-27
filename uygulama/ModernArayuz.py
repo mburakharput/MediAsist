@@ -274,6 +274,8 @@ class NamingPage(W.QWidget):
         rl.addWidget(button('Eşleşen altyazıları incele', self.subtitle_preview))
         rl.addWidget(button('Seçili profili güncelle', self.save_profile))
         rl.addStretch()
+        from ProfilYerlesimi import group_options
+        group_options(self,rl)
         self.notice = label('Önce hedefleri kontrol edin.\nMevcut dosyaların üzerine yazılmaz.', 'muted', True)
         pl.addWidget(self.notice)
         self.loading = False; self.load_profile()
