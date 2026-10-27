@@ -1,16 +1,16 @@
 """Explicit Qt controls for reversible, previewed subtitle transforms."""
 from PySide6 import QtWidgets as W,QtCore as C
 from PanelWidgets import W
-from ModernArayuz import label,button,combo,table
+from ModernArayuz import label,button,combo,table,ActionGrid
 from AltyaziMotoru import millis,stamp,issues
 from AltyaziAraclari import two_points,fps_convert,line_wrap,replace_text,insert_text,differences,validate_cues
 
 def wire_studio(page):
-    layout=W.QGridLayout();layout.setHorizontalSpacing(12);layout.setVerticalSpacing(10);page.advanced_buttons={}
+    page.advanced_buttons={};controls=[]
     commands=[('İki noktadan senkronla',lambda:sync_dialog(page)),('FPS dönüştür',lambda:fps_dialog(page)),('Satırları düzenle',lambda:wrap_dialog(page)),('Bul / değiştir',lambda:replace_dialog(page)),('Zamanlanmış metin ekle',lambda:insert_dialog(page))]
     for i,(text,fn) in enumerate(commands):
-        control=button(text,fn);layout.addWidget(control,i//3,i%3);page.advanced_buttons[text]=control
-    page.editor_layout.insertLayout(1,layout)
+        control=button(text,fn);controls.append(control);page.advanced_buttons[text]=control
+    page.advanced_toolbar=ActionGrid(controls);page.editor_layout.insertLayout(1,page.advanced_toolbar)
 
 def ready(page):
     if not page.cues:

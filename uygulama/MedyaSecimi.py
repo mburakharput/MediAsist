@@ -78,8 +78,10 @@ class MediaPicker(W.QDialog):
         self.paths=paths;self.accept()
     def choose_current(self):self.paths=[self.directory];self.accept()
 
-def choose_media(owner,destination):
+def choose_media(owner,destination,studio_page=None):
     dialog=MediaPicker(owner)
     if dialog.exec()!=W.QDialog.DialogCode.Accepted:dialog.deleteLater();return
     owner.media_recursive=dialog.recursive.isChecked();owner.last_media_folder=str(dialog.directory)
-    paths=list(dialog.paths);dialog.deleteLater();owner.add_media_inputs(paths,destination,owner.media_recursive)
+    paths=list(dialog.paths);dialog.deleteLater()
+    if studio_page is not None:owner.add_media_inputs(paths,destination,owner.media_recursive,studio_page=studio_page)
+    else:owner.add_media_inputs(paths,destination,owner.media_recursive)

@@ -56,14 +56,13 @@ class ModernUITests(unittest.TestCase):
             button.click(); self.app.processEvents()
             page=self.window.pages[name]
             self.assertTrue(page.isVisible(),name); self.assertTrue(button.isChecked(),name)
-            self.assertIn(name,self.window.crumb.text())
+            self.assertEqual(name,self.window.current_menu)
 
     def test_profile_reordering_and_reload(self):
         page=self.window.naming; first=page.fields.item(0).data(UI.C.Qt.ItemDataRole.UserRole)
         page.fields.setCurrentRow(0); page.move_field(1)
         self.assertEqual(page.fields.item(1).data(UI.C.Qt.ItemDataRole.UserRole),first)
-        page.profile.setCurrentText('Test profile')
-        page.save_profile(); self.assertTrue(UI.PROFILE_FILE.is_file())
+        self.assertTrue(page.create_profile('Test profile')); self.assertTrue(UI.PROFILE_FILE.is_file())
         page.fields.item(1).setCheckState(UI.C.Qt.CheckState.Unchecked)
         page.load_profile(); self.assertIn(first,page.current()['fields'])
 
