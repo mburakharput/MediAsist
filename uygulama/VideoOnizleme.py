@@ -74,11 +74,15 @@ class VideoPanel(W.QFrame):
         self.path = None; self.play_until = None;self._working_caches=[];self._scan_generation=0
         from ModernArayuz import label, button, combo
         outer = W.QVBoxLayout(self);outer.setContentsMargins(10,8,10,8);outer.setSpacing(8)
-        header = W.QHBoxLayout();self.open_button=button('Video önizleme',self.open_related_video);header.addWidget(self.open_button);header.addStretch()
+        header = W.QHBoxLayout();self.open_button=button('Video önizleme',self.open_related_video)
         self.other_video_button=button('Video aç',self.open_video,tooltip='Başka video aç');self.other_video_button.setAccessibleName('Başka video aç');header.addWidget(self.other_video_button)
-        self.collapse_button=button('Kapat',self.hide_preview);header.addWidget(self.collapse_button);outer.addLayout(header)
+        self.collapse_button=button('Kapat',self.hide_preview);header.addWidget(self.collapse_button)
+        # Only one visible video-opening action: the one beside subtitle import.
+        # Choosing another file remains possible from the video context menu.
+        self.other_video_button.hide()
         self.body=W.QWidget();layout=W.QVBoxLayout(self.body);layout.setContentsMargins(0,0,0,0);layout.setSpacing(8);outer.addWidget(self.body)
-        self.filename = label('Video seçilmedi','muted',True); layout.addWidget(self.filename)
+        self.filename = label('Video seçilmedi','muted',True)
+        titlebar=W.QHBoxLayout();titlebar.addWidget(self.filename,1);titlebar.addWidget(self.collapse_button);layout.addLayout(titlebar)
         self.technical_label=label('','muted',True);self.technical_label.setTextFormat(C.Qt.TextFormat.PlainText);self.technical_label.setAccessibleName('Video teknik bilgileri');self.technical_label.hide();layout.addWidget(self.technical_label)
         self.embedded_tracks=combo(['Harici / çalışma altyazısı']);self.embedded_tracks.setToolTip('Videonun içindeki altyazı izlerini inceleyin. Görüntü tabanlı izler ayrıca belirtilir.');self.embedded_tracks.currentIndexChanged.connect(self.embedded_selected);layout.addWidget(self.embedded_tracks)
         self.export_copy_button=button('Gömülü altyazıyı SRT olarak kaydet',self.export_embedded_copy);self.export_copy_button.hide();layout.addWidget(self.export_copy_button)
