@@ -10,7 +10,7 @@ def register(owner):
 def owner_for(widget=None):
     current = widget
     while current is not None:
-        if hasattr(current, 'stack') and hasattr(current, 'crumb'):
+        if hasattr(current, 'stack') and hasattr(current, 'nav'):
             return current
         current = current.parentWidget() if isinstance(current, Qt.QWidget) else None
     owner = _owner_ref() if _owner_ref else None
@@ -24,7 +24,6 @@ def embedded_exec(dialog):
     if owner is None:
         return int(Qt.QDialog.DialogCode.Rejected)
     previous = owner.stack.currentWidget()
-    previous_title = owner.crumb.text()
     original_parent = dialog.parentWidget()
     original_enabled = previous.isEnabled()
     controls = list(owner.nav.values()) + list(getattr(owner, 'sidebar_controls', []))
@@ -39,7 +38,7 @@ def embedded_exec(dialog):
     layout.addWidget(dialog,1 if expanding else 0)
     if not expanding:layout.addStretch(1)
     scroll=Qt.QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(host)
-    owner.stack.addWidget(scroll);owner.stack.setCurrentWidget(scroll);owner.crumb.setText(dialog.windowTitle())
+    owner.stack.addWidget(scroll);owner.stack.setCurrentWidget(scroll)
     previous.setEnabled(False)
     for control,_ in enabled:control.setEnabled(False)
     panels=getattr(owner,'_inline_panels',None)
@@ -57,7 +56,7 @@ def embedded_exec(dialog):
         dialog.finished.disconnect(finished)
         dialog.setParent(original_parent,C.Qt.WindowType.Widget);dialog.hide()
         panels.remove(dialog)
-        owner.stack.setCurrentWidget(previous);owner.crumb.setText(previous_title)
+        owner.stack.setCurrentWidget(previous)
         previous.setEnabled(original_enabled)
         for control,was_enabled in enabled:control.setEnabled(was_enabled)
         owner.stack.removeWidget(scroll);scroll.deleteLater()

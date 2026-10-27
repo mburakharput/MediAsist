@@ -96,7 +96,7 @@ class ArchivePage(W.QWidget):
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.rows=[];self.updating=False;self.extras={};self.destination_root=None
         self._auto_analysis_root='';self.last_analysis=None
-        layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(20)
+        layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(14)
         head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.check_archive,'primary')
         self.missing_button=button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links(),tooltip='Önce Arşivi kontrol et ile yayımlanmış eksikleri belirleyin. Ardından bu düğmeyle kaynak aramasını açın.');self.missing_button.setEnabled(False);head.addWidget(self.missing_button)
         self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
@@ -105,7 +105,7 @@ class ArchivePage(W.QWidget):
         self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
         integrity_bar=W.QHBoxLayout();self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button);integrity_bar.addStretch();layout.addLayout(integrity_bar)
-        body=W.QHBoxLayout();body.setSpacing(20);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(18);body.addLayout(left,1)
+        body=W.QHBoxLayout();body.setSpacing(14);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(12);body.addLayout(left,1)
         f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
         file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addStretch();fl.addLayout(file_toolbar)
         self.grid=table(['','KAYNAK DOSYA','HEDEF KLASÖR','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
@@ -115,6 +115,9 @@ class ArchivePage(W.QWidget):
         fl.addWidget(label('Hedefi klasör ağacından kontrol edin.','muted',True))
         profile_body,rl=card();right=W.QScrollArea();right.setWidgetResizable(True);right.setWidget(profile_body);right.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Ignored);right.setMinimumHeight(220);right.setFixedWidth(320);self.profile_width=320;self.profile_panel=right;self.content_split=body;body.addWidget(right);rl.setSpacing(10);rl.addWidget(label('Klasörleme profili','section'))
         from Profiller import FOLDERS
+        self.in_place=W.QCheckBox('Aynı dizi klasöründe düzenle');self.in_place.setToolTip('Sezonları mevcut klasörün içine yerleştirir; klasör adını düzenler. Mevcut başka klasörle birleştirmez.');self.in_place.toggled.connect(self.refresh);rl.addWidget(self.in_place)
+        self.undo_in_place_button=button('Son yerinde düzenlemeyi geri al',self.undo_in_place);self.undo_in_place_button.setEnabled(False);rl.addWidget(self.undo_in_place_button);self.last_in_place=None
+        rl.addWidget(button('İşlem günlüğünden geri al',self.choose_in_place_journal))
         self.folder=combo(FOLDERS);self.folder.setCurrentText('Özel Arşiv Formatım');self.folder.currentTextChanged.connect(self.folder_changed);rl.addWidget(self.folder)
         rl.addWidget(label('Klasör katmanları','muted'))
         self.series_folder=W.QCheckBox('Dizi klasörü');self.series_folder.toggled.connect(self.refresh);rl.addWidget(self.series_folder)
@@ -150,7 +153,7 @@ class ArchivePage(W.QWidget):
             roots=[p for p in folders if path.is_relative_to(p)]
             base=Path(origins[str(path)]['base']) if str(path) in origins else min(roots,key=lambda p:len(p.parts)).parent if roots else path.parent
             folder=SINGLE_FOLDER if info.get('single') else self.folder.currentText()
-            row=dict(path=path,base=base,data=data,checked=True,auto_import=True,auto_folder=folder,category=info.get('category','Kimlik doğrulanmalı'),import_error=info.get('error',''),zip_source=origins.get(str(path),{}).get('zip',''))
+            row=dict(path=path,base=base,input_root=min(roots,key=lambda p:len(p.parts)) if roots else path.parent,data=data,checked=True,auto_import=True,auto_folder=folder,category=info.get('category','Kimlik doğrulanmalı'),import_error=info.get('error',''),zip_source=origins.get(str(path),{}).get('zip',''))
             self.rows.append(row);known.add(str(path).casefold())
         self.subtitles.setChecked(True);self.refresh()
 
@@ -331,7 +334,7 @@ class ArchivePage(W.QWidget):
             try:
                 containing=[root for root in roots if path.is_relative_to(root)]
                 base=min(containing,key=lambda root:len(root.parts)).parent if containing else path.parent
-                self.rows.append(dict(path=path,base=base,data=__import__('IceriAktarma').name_data(path,'Dizi'),checked=True));known.add(str(path).casefold())
+                self.rows.append(dict(path=path,base=base,input_root=min(containing,key=lambda p:len(p.parts)) if containing else path.parent,data=__import__('IceriAktarma').name_data(path,'Dizi'),checked=True));known.add(str(path).casefold())
             except Exception as exc:errors.append(path.name+': '+str(exc))
         self.refresh()
         if errors:W.QMessageBox.warning(self,'Eklenemeyen dosyalar','\n'.join(errors))
@@ -363,6 +366,8 @@ class ArchivePage(W.QWidget):
                     data=dict(row['data']);data['number']=data.get('number') or '0'
                     if single:data['season']=data.get('season') or '1'
                     root=self.destination_root or row['base']
+                    source_root=Path(row.get('input_root',row['path'].parent))
+                    if self.in_place.isChecked():root=source_root.parent if self.series_folder.isChecked() else source_root
                     if row.get('auto_import'):
                         profile=dict(self.owner.naming.current(),folder=row.get('auto_folder',self.folder.currentText()),include_series_folder=self.series_folder.isChecked(),include_season_folder=self.season_folder.isChecked())
                         if 'episode' not in profile['fields'] and not all(k in profile['fields'] for k in ('season_code','episode_code')):profile['fields']=['title','episode','episode_title']+[k for k in profile['fields'] if k not in ('title','episode_title','season_code','episode_code')]
@@ -370,13 +375,17 @@ class ArchivePage(W.QWidget):
                         row['target']=target_for(root/row['path'].name,data,profile,'Dizi')
                         if row.get('import_error'):row['error']=row['import_error']
                     else:row['target']=target_for(root/row['path'].name,data,self.current(),'Dizi').with_name(row['path'].name)
+                    if self.in_place.isChecked():
+                        row['target']=row['target'].with_name(row['path'].name)
+                        row['inplace_root']=source_root
+                        row['inplace_destination']=root/row['target'].relative_to(root).parts[0] if self.series_folder.isChecked() else source_root
                     if row['checked']:jobs.append((row['path'],row['target']))
                 except Exception as exc:row['error']=str(exc)
                 check=W.QTableWidgetItem();check.setFlags(C.Qt.ItemFlag.ItemIsEnabled|C.Qt.ItemFlag.ItemIsSelectable|C.Qt.ItemFlag.ItemIsUserCheckable);check.setCheckState(C.Qt.CheckState.Checked if row['checked'] else C.Qt.CheckState.Unchecked);self.grid.setItem(i,0,check)
                 for col,value in [(1,row['path'].name),(2,str(row['target'].parent) if row['target'] else 'Bilgileri tamamlayın'),(3,row['error'] or ('Zaten aynı' if row['path']==row['target'] else row.get('category','Hazır')))]:
                     item=W.QTableWidgetItem(value);item.setToolTip(value+('\nYıl kaynağı: '+row['year_source'] if col==2 and row.get('year_source') else ''));self.grid.setItem(i,col,item)
                 if row['target'] and row['checked']:
-                    root=self.destination_root or row['base']
+                    root=(Path(row.get('input_root',row['path'].parent)).parent if self.series_folder.isChecked() else Path(row.get('input_root',row['path'].parent))) if self.in_place.isChecked() else self.destination_root or row['base']
                     key=str(root);parent=nodes.get(key)
                     if parent is None:parent=W.QTreeWidgetItem(self.tree,[key]);nodes[key]=parent
                     relative=row['target'].relative_to(root)
@@ -460,10 +469,49 @@ class ArchivePage(W.QWidget):
             from EsAltyazi import companion_jobs
             jobs+=companion_jobs(jobs)
         return selected,jobs
+    def choose_in_place_journal(self):
+        name,_=W.QFileDialog.getOpenFileName(self,'Yerinde düzenleme günlüğü seçin',str(BASE/'Raporlar'),'Yerinde düzenleme (MediAsist_Yerinde_*.json)')
+        if name:
+            self.last_in_place=Path(name);self.undo_in_place_button.setEnabled(True);self.undo_in_place()
+
+    def undo_in_place(self):
+        if not self.last_in_place:return
+        if not self.owner.confirm('Yerinde düzenleme geri alınsın mı?','Dosyalar ve dizi klasörü önceki adlarına döndürülecek. Mevcut dosyaların üzerine yazılmaz.'):return
+        from YerindeArsiv import undo_in_place
+        def completed(result):
+            self.owner.files_moved(result['moved'])
+            old_root,new_root=result['root_rename']
+            for page in (self.owner.naming,self):
+                for row in page.rows:
+                    if row['path'].is_relative_to(old_root):row['path']=new_root/row['path'].relative_to(old_root)
+                    if Path(row.get('input_root',row['path'].parent))==old_root:row['input_root']=new_root
+                page.refresh()
+            self.last_in_place=None;self.undo_in_place_button.setEnabled(False)
+            self.owner.statusBar().showMessage('Yerinde düzenleme geri alındı.',7000)
+        self.owner.run_task(lambda cancel,progress:undo_in_place(self.last_in_place,BASE/'Raporlar',cancel,progress),completed)
+
     def apply(self):
         from Profiller import validate,execute
         try:
-            selected,jobs=self.jobs();errors=validate(jobs)
+            selected,jobs=self.jobs()
+            if self.in_place.isChecked():
+                from YerindeArsiv import prepare,execute_in_place
+                roots={r['inplace_root'] for r in selected};destinations={r['inplace_destination'] for r in selected}
+                if len(roots)!=1 or len(destinations)!=1:raise ValueError('Yerinde düzenlemede tek bir dizi klasörü ve tek hedef dizi adı seçin.')
+                root,new_root,_,_=prepare(next(iter(roots)),next(iter(destinations)),jobs)
+                if not self.owner.show_plan('Aynı klasörde düzenle · son kontrol',[(root,new_root),*jobs],True):return
+                completed_ids={id(row) for row in selected}
+                def completed(result):
+                    self.owner.files_moved(result['moved'])
+                    for page in (self.owner.naming,self):
+                        for row in page.rows:
+                            if row['path'].is_relative_to(root):row['path']=new_root/row['path'].relative_to(root)
+                            if Path(row.get('input_root',row['path'].parent))==root:row['input_root']=new_root
+                    self.rows=[row for row in self.rows if id(row) not in completed_ids];self.last_in_place=result['journal'];self.undo_in_place_button.setEnabled(True);self.refresh()
+                    self.owner.statusBar().showMessage('Aynı klasörde düzenlendi. Günlük: '+str(result['journal']),10000)
+                self.owner.run_task(lambda cancel,progress:execute_in_place(root,new_root,jobs,BASE/'Raporlar',cancel,progress),completed)
+                return
+            errors=validate(jobs)
             if errors:raise ValueError('\n'.join(errors))
             if not any(s!=t for s,t in jobs):return
             if not self.owner.show_plan('Arşiv düzeni · son hedef ve ad kontrolü',jobs,True):return
@@ -705,8 +753,9 @@ class ReviewPage(W.QWidget):
         def finished(outcomes):
             from OnarmaOnizleme import Review
             saved={Path(p).resolve() for p,ok,_ in outcomes if ok}
-            if self.owner.studio.path and self.owner.studio.path.resolve() in saved:
-                self.owner.studio.load_path(self.owner.studio.path)
+            studio=getattr(self,'studio_page',self.owner.studio)
+            if studio.path and studio.path.resolve() in saved:
+                studio.load_path(studio.path)
             if saved:
                 refreshed=[]
                 for review in self.reviews:
@@ -721,7 +770,7 @@ class ReviewPage(W.QWidget):
 class MKVPage(W.QWidget):
     def __init__(self,owner):
         super().__init__(); self.owner=owner; self.jobs=[]; self.folder=None
-        layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(20)
+        layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(14)
         layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Ses ve altyazı parçalarını inceleyin; otomatik kuralı kullanın veya korunacakları kendiniz seçin.','muted'))
         actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
         f,fl=card(); fl.addWidget(label('İşlenecek MKV dosyaları','section'));fl.addLayout(actions); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,180);self.grid.setMinimumHeight(130);self.grid.setMaximumHeight(190);fl.addWidget(self.grid);layout.addWidget(f)
@@ -729,6 +778,8 @@ class MKVPage(W.QWidget):
         self.track_controller=TrackController(self,layout)
         from MKVOnayPaneli import InlineConfirmation
         self.confirmation=InlineConfirmation(self,layout)
+        from MKVDisAktarimEkrani import install as install_media_exports
+        install_media_exports(self,layout)
         self.path=label('Bir arşiv klasörü seçin.','muted',True);layout.addWidget(self.path)
         layout.addWidget(label('Belirsiz diller otomatik işlenmez; parça seçiminden elle onaylayabilirsiniz. Başarılı işlemden sonra geçici yedek kaldırılır; kalıcı yedek tercihi Ayarlar’dadır.','muted',True))
     def clear_list(self):
@@ -838,19 +889,21 @@ class RecoveryPage(W.QWidget):
 
 def wire_naming(page):
     """Add V24 analysis and title controls to the existing Qt profile screen."""
-    bar=W.QGridLayout();bar.setHorizontalSpacing(12);bar.setVerticalSpacing(10)
+    from ModernArayuz import ActionGrid
+    bar=ActionGrid([])
     commands=[('Analiz et',lambda:analyze_names(page),'primary'),('TMDB / IMDb ile bul',lambda:search_name(page),None),('İç başlığı eşitle',lambda:sync_titles(page),None),('Dizi eşleştir',lambda:match_series(page),None),('Analiz ve yayıncı ayarları',lambda:analysis_settings(page),None),('Profil biçimine dön',lambda:profile_format(page),None)]
     page.command_buttons={};page.command_grid=bar;page.toolbar_controls=[]
     for i,(text,fn,role) in enumerate(commands):
         control=button(text,fn,role);
         if text=='Analiz et':
             control.setText('Bölüm ve teknik bilgileri bul');control.setAccessibleName(control.text());control.setToolTip('İşaretli videoların çözünürlük, ses ve kodlama bilgilerini okur; dizilerde bölüm adını çevrimiçi arar. Yeni adları önizlemeye hazırlar. Dosya adı ancak Onayla ve uygula ile değiştirilir.')
-        bar.addWidget(control,i//4,i%4);page.command_buttons[text]=control;page.toolbar_controls.append(control)
+        page.command_buttons[text]=control;page.toolbar_controls.append(control)
+    bar.set_controls(page.toolbar_controls)
     toggle=button('Tümünü seç / kaldır',lambda:toggle_all(page))
     controls=list(page.file_actions.controls);controls.insert(2,toggle);page.file_actions.set_controls(controls)
     page.command_buttons['Tümünü seç / kaldır']=toggle
-    page.file_tools_layout.insertLayout(2,bar)
-    page.file_tools_layout.insertWidget(3,label('Bölüm ve teknik bilgileri bul: işaretli videoları inceler, dizilerde bölüm adını internetten arar ve yeni ad önizlemesini doldurur. Değişiklikleri Onayla ve uygula ile kaydedersiniz.','muted',True))
+    page.file_tools_layout.insertLayout(1,bar)
+    page.file_tools_layout.insertWidget(2,label('Bölüm ve teknik bilgileri bul: işaretli videoları inceler, dizilerde bölüm adını internetten arar ve yeni ad önizlemesini doldurur. Değişiklikleri Onayla ve uygula ile kaydedersiniz.','muted',True))
 
 def profile_format(page):
     for row in page.rows:

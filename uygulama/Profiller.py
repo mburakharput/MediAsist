@@ -393,6 +393,8 @@ def execute(jobs, journal_dir, cancel=None, progress=None):
                 try:
                     if source.exists():
                         raise FileExistsError(str(source))
+                    if file_digest(target)!=fingerprints[str(source)]:
+                        raise ValueError('Hedef dosya değişmiş; güvenli geri alma durduruldu.')
                     move_file(target, source)
                     record('rolled_back', source, target)
                 except Exception as exc:

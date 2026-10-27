@@ -147,5 +147,4 @@ def open_posters(page,automatic=False):
     panel.setParent(owner.stack);panel.setWindowFlags(C.Qt.WindowType.Widget);panel.setObjectName('workspace')
     scroll=W.QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(panel)
     owner.poster_panel=panel;owner.poster_scroll=scroll;owner.stack.addWidget(scroll);owner.stack.setCurrentWidget(scroll)
-    owner.crumb.setText('Çalışma alanı / Arşiv Düzenleyici / Poster')
     if automatic:C.QTimer.singleShot(0,panel.auto_find)
