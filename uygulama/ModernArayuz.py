@@ -547,6 +547,9 @@ class StudioPage(W.QWidget):
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch(); outer.addLayout(bottom)
         outer.addWidget(label('Video önizleme ile satır zamanını görüntü üzerinde doğrulayın. Word denetimi ve inceleme araçları aynı çalışma ekranında açılır.','muted',True))
 
+    def refresh_video_preview(self):
+        if self.video_panel is not None:self.video_panel.preview_current_cue()
+
     def format_table_selection(self, *_):
         cursor=self.text.textCursor();cursor.clearSelection();self.text.setTextCursor(cursor)
         self.format_scope.setCurrentText('Seçili tablo satırları')
@@ -584,13 +587,14 @@ class StudioPage(W.QWidget):
                 self.lines.clearSelection()
                 for row in rows:
                     self.lines.selectionModel().select(self.lines.model().index(row,0), C.QItemSelectionModel.SelectionFlag.Select | C.QItemSelectionModel.SelectionFlag.Rows)
-                self.autosave()
+                self.autosave();self.refresh_video_preview()
             except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
             return
         try:
             result=transform(text,action,start,end)
             self.text.setPlainText(result)
             if not self.commit():return
+            self.refresh_video_preview()
             self.owner.statusBar().showMessage(action+' uygulandı ve kaydedildi.',5000)
         except Exception as exc:W.QMessageBox.warning(self,'İşlem uygulanamadı',str(exc))
 

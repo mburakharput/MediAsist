@@ -16,7 +16,9 @@ def visible_text(cues, position):
 class VideoSurface(W.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.frame = G.QImage(); self.subtitle = ''
+        self.frame = G.QImage(); self.subtitle = '';self.entries=[];self.position_ms=0
+        from SubtitleRendu import SubtitlePainter
+        self.subtitle_painter=SubtitlePainter()
         self.setMinimumSize(300, 190)
         self.setSizePolicy(W.QSizePolicy.Policy.Expanding, W.QSizePolicy.Policy.Expanding)
 
@@ -25,10 +27,19 @@ class VideoSurface(W.QWidget):
         if not image.isNull(): self.frame = image; self.update()
 
     def set_subtitle(self, text):
-        if text != self.subtitle: self.subtitle = text; self.update()
+        self.subtitle=text
+        self.entries=[(dict(text=text,start=0,end=360000000),{})] if text else []
+        self.update()
+
+    def set_entries(self,entries,position):
+        animated=any(options.get('placement')=='move' or options.get('fade_in') or options.get('fade_out') for _,options in entries)
+        changed=entries!=self.entries or (animated and position!=self.position_ms)
+        self.entries=entries;self.position_ms=position;self.subtitle='\n'.join(cue['text'] for cue,_ in entries)
+        if changed:self.update()
 
     def paintEvent(self, event):
         painter = G.QPainter(self); painter.fillRect(self.rect(), G.QColor('#0c1929'))
+        rect=C.QRectF(self.rect())
         if not self.frame.isNull():
             size = self.frame.size().scaled(self.size(), C.Qt.AspectRatioMode.KeepAspectRatio)
             rect = C.QRect(C.QPoint((self.width()-size.width())//2, (self.height()-size.height())//2), size)
@@ -36,18 +47,7 @@ class VideoSurface(W.QWidget):
         else:
             painter.setPen(G.QColor('#acc7d7'))
             painter.drawText(self.rect(), C.Qt.AlignmentFlag.AlignCenter, 'Video seçin')
-        if self.subtitle:
-            # SRT markup is displayed as plain text; it never loads external assets.
-            text = self.subtitle
-            if '<' in text:
-                text=html.unescape(re.sub(r'<[^>]*>','',text))
-            font = G.QFont('Segoe UI'); font.setPixelSize(max(16, min(28, self.width()//28))); font.setBold(True)
-            painter.setFont(font)
-            flags = C.Qt.AlignmentFlag.AlignHCenter | C.Qt.AlignmentFlag.AlignBottom | C.Qt.TextFlag.TextWordWrap
-            area = self.rect().adjusted(16, 10, -16, -14)
-            bounds = painter.boundingRect(area, flags, text)
-            painter.fillRect(bounds.adjusted(-8,-5,8,5), G.QColor(0,0,0,185))
-            painter.setPen(G.QColor('white')); painter.drawText(area, flags, text)
+        if self.entries:self.subtitle_painter.draw(painter,C.QRectF(rect),self.entries,self.position_ms)
         painter.end()
 
 
@@ -122,7 +122,17 @@ class VideoPanel(W.QFrame):
             try:
                 draft=self.studio.editor_value();cues=[draft if i==row else cue for i,cue in enumerate(cues)]
             except ValueError:pass
-        self.surface.set_subtitle(visible_text(cues,position) if self.path else '')
+        controls=getattr(self.studio,'ass_controls',None)
+        options,rows=controls['preview_options']() if controls and controls['toggle'].isChecked() else ({},set())
+        entries=[(cue,dict(options) if i in rows else {}) for i,cue in enumerate(cues) if cue['start']<=position<cue['end']]
+        self.surface.set_entries(entries,position)
+
+    def preview_current_cue(self):
+        if not self.path:return
+        cue=self.cue()
+        if cue and not cue['start']<=self.player.position()<cue['end']:
+            self.player.pause();self.seek(cue['start'])
+        self.update_subtitle()
 
     def playback_changed(self,state):
         self.play_button.setText('Duraklat' if state==QMediaPlayer.PlaybackState.PlayingState else 'Oynat')
