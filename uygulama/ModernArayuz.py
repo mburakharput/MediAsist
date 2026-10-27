@@ -86,6 +86,9 @@ QMenu::item:selected { background: #e6f8fa; }
 QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
 '''
 
+from GorselTema import REFERENCE_STYLE
+STYLE += REFERENCE_STYLE
+
 def label(text, role=None, wrap=False):
     item = W.QLabel(text)
     if role: item.setObjectName(role)
@@ -533,7 +536,7 @@ class StudioPage(W.QWidget):
         if not column:outer.addLayout(head)
         self.inputs=[]
         queue=W.QHBoxLayout();queue.setSpacing(8)
-        self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,'primary',tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
+        self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
         queue.addWidget(self.add_subtitle_button);queue.addWidget(label('Altyazılar','muted'))
         self.input_toolbar=queue
         self.input_list=W.QComboBox();self.input_list.setMinimumWidth(140);self.input_list.setMinimumContentsLength(18)
@@ -614,7 +617,7 @@ class StudioPage(W.QWidget):
         insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
         insertbar.addStretch()
         bl.addLayout(insertbar)
-        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),button('SRT olarak kaydet',self.export_srt),self.save_button]);bl.addLayout(editbar)
+        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit,'primary'),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),button('SRT olarak kaydet',self.export_srt),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch();bottom.addWidget(self.stats); bl.insertLayout(0,bottom)
 
         self.install_video_panel()

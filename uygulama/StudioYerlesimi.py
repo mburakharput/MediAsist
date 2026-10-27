@@ -26,6 +26,8 @@ def disclosure(title, content, parent_layout):
     toggle = W.QToolButton()
     toggle.setText(title)
     toggle.setCheckable(True)
+    from GorselTema import style_disclosure
+    style_disclosure(toggle)
     toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     toggle.setArrowType(Qt.ArrowType.RightArrow)
     toggle.setAccessibleName(title)
@@ -90,6 +92,8 @@ def install(page, box, recap_layout):
     # Secondary tools stay available without taking space from the current row.
     layout.removeItem(recap_layout)
     page.recap_toggle, page.recap_body = disclosure('Önceki bölüm araçları', recap_layout, layout)
+    from GorselTema import style_disclosure
+    style_disclosure(page.ass_controls['toggle'])
     page.ass_controls['toggle'].setToolTip('Yazı tipi, konum, renk ve hareket ayarlarını açın. Ayrı ASS dosyasına aktarılır.')
     page.ass_controls['toggle'].setAccessibleName('Gelişmiş altyazı efektlerini aç veya kapat')
 

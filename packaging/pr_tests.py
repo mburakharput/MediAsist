@@ -4,6 +4,7 @@ import sys
 
 BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
+    'GorselTema.py': ['test_theme_paths.py','test_compact_format_menu.py','test_studio_workbench.py','test_encoding_and_speed.py','test_studio_advanced.py'],
     'ProfilYerlesimi.py': ['test_naming_options_ux.py','test_naming_usability.py'],
     'AltyaziCakisma.py': ['test_overlap_suggestions.py','test_studio_advanced.py'],
     'StudioYerlesimi.py': ['test_studio_workbench.py','test_dual_studio.py','test_linked_video.py','test_ass_preview.py','test_studio_advanced.py'],
