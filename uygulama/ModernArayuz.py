@@ -530,6 +530,7 @@ class StudioPage(W.QWidget):
         queue=W.QHBoxLayout();queue.setSpacing(8)
         self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,'primary',tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
         queue.addWidget(self.add_subtitle_button);queue.addWidget(label('Altyazılar','muted'))
+        self.input_toolbar=queue
         self.input_list=W.QComboBox();self.input_list.setMinimumWidth(140);self.input_list.setMinimumContentsLength(18)
         self.input_list.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.input_list.setPlaceholderText('Henüz altyazı eklenmedi');self.input_list.setAccessibleName('Eklenen altyazılar')
@@ -613,6 +614,8 @@ class StudioPage(W.QWidget):
         if self.video_panel is None:
             from VideoOnizleme import VideoPanel
             self.video_panel=VideoPanel(self)
+            # The preview action belongs beside 'Altyazı ekle', not in a second video toolbar.
+            self.input_toolbar.insertWidget(1,self.video_panel.open_button)
             outer=self.layout();outer.insertWidget(outer.indexOf(self.preview_split),self.video_panel)
         return self.video_panel
 
