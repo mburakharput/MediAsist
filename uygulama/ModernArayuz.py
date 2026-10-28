@@ -206,7 +206,7 @@ class NamingPage(W.QWidget):
         outer = W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(14)
         head = W.QHBoxLayout(); titles = W.QVBoxLayout()
         self.title = label('İsimlendirme tasarımcısı', 'title'); titles.addWidget(self.title)
-        titles.addWidget(label('Bileşenleri seçin, sıralayın. Sonucu uygulamadan önce görün.', 'muted'))
+        titles.addWidget(label('Dosya adlarını uygulamadan önce önizleyin.', 'muted'))
         head.addLayout(titles,1); outer.addLayout(head)
         # All primary file-entry actions share the left-aligned row below the title.
         self.file_entry_toolbar=W.QHBoxLayout();self.file_entry_toolbar.setSpacing(8)
@@ -247,7 +247,7 @@ class NamingPage(W.QWidget):
         self.component_summary=label('','muted');self.component_summary.setSizePolicy(W.QSizePolicy.Policy.Ignored,W.QSizePolicy.Policy.Preferred);fieldlayout.addWidget(self.component_summary)
         self.components_dialog=W.QDialog(self);self.components_dialog.setWindowTitle('Dosya adı bileşenleri');self.components_dialog.resize(620,700)
         editor_layout=W.QVBoxLayout(self.components_dialog);editor_layout.setContentsMargins(24,24,24,24);editor_layout.setSpacing(14);editor_layout.addWidget(label('Sürükleyin, sıralayın, kullanacaklarınızı seçin.','section'))
-        editor_layout.addWidget(label('Seçimler canlı önizlemeye yansır. Kalıcı saklamak için Profili kaydet düğmesini kullanın.','muted',True))
+        editor_layout.addWidget(label('Değişiklikler önizlemede gösterilir.','muted',True))
         self.fields = W.QListWidget(); self.fields.setDragDropMode(W.QAbstractItemView.DragDropMode.InternalMove)
         self.fields.setDefaultDropAction(C.Qt.DropAction.MoveAction)
         self.fields.itemChanged.connect(self.refresh); self.fields.model().rowsMoved.connect(self.refresh)
@@ -275,7 +275,7 @@ class NamingPage(W.QWidget):
         self.year = W.QCheckBox('Yayın yılını paranteze al'); self.year.toggled.connect(self.refresh); rl.addWidget(self.year)
         self.sync_title=W.QCheckBox('Adlandırırken MKV iç başlığını eşitle');rl.addWidget(self.sync_title)
         self.subtitles = W.QCheckBox('Altyazıyı videoyla adlandır'); self.subtitles.toggled.connect(self.refresh); self.subtitles.setToolTip('Aynı klasörde videoyla aynı temel adı taşıyan altyazılar yeni video adına uyar. Adları farklıysa Altyazı Stüdyosu → Video–altyazı eşleştir bölümünü kullanın.'); rl.addWidget(self.subtitles)
-        rl.addWidget(label('Örnek: Film.mkv ile Film.tr.srt birlikte yeniden adlandırılır. Altyazı metni değişmez.','muted',True))
+        rl.addWidget(label('Eş altyazı adları birlikte güncellenir.','muted',True))
         rl.addWidget(button('Eşleşen altyazıları incele', self.subtitle_preview))
         rl.addWidget(button('Seçili profili güncelle', self.save_profile))
         rl.addStretch()
@@ -534,7 +534,7 @@ class StudioPage(W.QWidget):
     def __init__(self,owner,column=False):
         super().__init__(); self.owner=owner; self.path=None; self.cues=[]; self.history=[]; self.future=[]; self.saved_raw=None; self.saved_cues=[]; self.active_row=-1
         outer=W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(14)
-        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1)
+        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Satırları düzenleyin ve önizleyin.','muted')); head.addLayout(titles,1)
         if not column:outer.addLayout(head)
         self.inputs=[]
         queue=W.QHBoxLayout();queue.setSpacing(8)
