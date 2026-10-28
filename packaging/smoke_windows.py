@@ -30,5 +30,6 @@ if __name__=='__main__':
         passed=(data.get('ok') is True if app=='MediAsist' else all(data.get(k) is True for k in ['frozen','icon','image_model','face_model','exiftool','old_sources_hidden']) if app=='Mizansen' else data.get('status')=='ok' and data.get('version')==config['version'] if app=='PlaylistStudio' else data.get('channels')==0 and data.get('updater') is True and data.get('version')==config['version'])
         if not passed:raise SystemExit('Frozen startup report did not pass the required checks')
         # Public-safe evidence excludes local paths, user settings and logs.
-        report.write_text(json.dumps(dict(app=app,version=config['version'],commit=os.environ.get('GITHUB_SHA','local-unverified'),isolated_startup=True),indent=2)+'\n')
+        from ci_environment import build_commit
+        report.write_text(json.dumps(dict(app=app,version=config['version'],commit=build_commit(),isolated_startup=True),indent=2)+'\n')
         print(app,'isolated frozen startup passed')
