@@ -73,7 +73,7 @@ QTextEdit, QPlainTextEdit { background: #f8fafc; border: 1px solid #e4edf2; bord
 QSplitter::handle { background: transparent; width: 15px; }
 QStatusBar { background: #f5f8fb; color: #7d8e9d; font-size: 11px; border: none; }
 QDialog { background: #f5f8fb; }
-QToolTip { background: #315e70; color: white; border: none; border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+QToolTip { background: #f0f7fa; color: #29485e; border: 1px solid #cfdee7; border-radius: 6px; padding: 5px 8px; font-size: 9pt; }
 QTabWidget::pane { border: none; background: transparent; }
 QTabBar::tab { background: #edf3f7; color: #6b8195; border: none; padding: 8px 14px; margin: 0 6px 6px 0; border-radius: 9px; }
 QTabBar::tab:selected { background: #e0f6f8; color: #008fa5; border-bottom: 2px solid #00b9cc; font-weight: 600; }
