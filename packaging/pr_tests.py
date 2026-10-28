@@ -1,8 +1,8 @@
 """Run focused PR tests; unknown/shared changes conservatively run all tests."""
 import subprocess
 import sys
+from pathlib import Path
 
-BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
     'ReferansYerlesim.py': ['test_reference_composition.py','test_subtitle_export_formats.py','test_studio_workbench.py','test_studio_advanced.py','test_dual_studio.py','test_linked_video.py','test_compact_format_menu.py','test_encoding_and_speed.py'],
     'ReferansSimgeleri.py': ['test_reference_composition.py','test_theme_paths.py'],
@@ -64,8 +64,10 @@ def main():
             safe = False
             break
     if not safe or not selected:
-        print("Unknown/shared changes: running entire regression suite.", flush=True)
-        return subprocess.call([sys.executable, *BASE])
+        print("Unknown/shared changes: running every regression file in a separate process.", flush=True)
+        selected = {path.name for path in Path("tests").glob("test_*.py")}
+        if not selected:
+            raise RuntimeError("No regression test files found")
     print("Changed:", changed, "\\nFocused tests:", sorted(selected), flush=True)
     for filename in sorted(selected):
         code = subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", filename, "-v"])
