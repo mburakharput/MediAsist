@@ -12,6 +12,9 @@ class SharedDualToolsTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):cls.app=W.QApplication.instance() or W.QApplication([])
  def test_clicked_subtitle_selects_matching_shared_actions(self):
+  errors=[];previous=sys.excepthook
+  sys.excepthook=lambda kind,error,trace:errors.append(error)
+  self.addCleanup(setattr,sys,'excepthook',previous)
   owner=UI.MainWindow();owner.resize(1450,850);owner.show()
   self.addCleanup(owner.close)
   workspace=owner.studio_workspace
@@ -31,5 +34,6 @@ class SharedDualToolsTests(unittest.TestCase):
   self.assertIs(owner.shared_studio_tools.stack.currentWidget(),owner.shared_studio_tools.panels[right])
   left.lines.cellClicked.emit(0,3)
   self.assertIs(workspace.active,left)
+  self.assertEqual(errors,[],'Qt callback errors must not be ignored during secondary-column construction')
 
 if __name__=='__main__':unittest.main()

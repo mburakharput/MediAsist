@@ -152,11 +152,11 @@ class DualStudioWorkspace(W.QWidget):
             from ModernModuller import ReviewPage
             from StudioAraclari import wire_studio
             page = StudioPage(self.owner, column=True)
-            self.secondary = page
             page._embedded_origins=dict(getattr(self.primary,'_embedded_origins',{}))
             page._sub_origins=dict(getattr(self.primary,'_sub_origins',{}))
             wire_studio(page)
             _, self.secondary_scroll = self.make_column(page, ReviewPage(self.owner))
+            self.secondary = page
             candidates = [p for p in self.primary.inputs if p != self.primary.path and p.suffix.lower() in ('.srt','.sub')]
             if candidates:
                 page.add_paths(candidates)

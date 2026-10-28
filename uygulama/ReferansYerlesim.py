@@ -86,8 +86,8 @@ class FileBar(W.QFrame):
     def resizeEvent(self,event):
         workspace=getattr(self.page,'column_workspace',None)
         if workspace is not None:
-            scroll=workspace.primary_scroll if self.page is workspace.primary else workspace.secondary_scroll
-            self.reflow(scroll.viewport().width())
+            scroll=workspace.primary_scroll if self.page is workspace.primary else getattr(workspace,'secondary_scroll',None)
+            self.reflow(scroll.viewport().width() if scroll is not None else 480)
         else:self.reflow()
         super().resizeEvent(event)
 
