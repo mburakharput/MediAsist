@@ -1077,7 +1077,21 @@ class MainWindow(W.QMainWindow):
         from update_ui import display_version
         from update_config import CONFIG
         self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button)
-        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');self.version_label.setAlignment(C.Qt.AlignmentFlag.AlignLeft|C.Qt.AlignmentFlag.AlignVCenter);sl.addWidget(self.version_label)
+        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');self.version_label.setAlignment(C.Qt.AlignmentFlag.AlignLeft|C.Qt.AlignmentFlag.AlignVCenter)
+        # Installed release version opens its matching published Windows installer.
+        from html import escape as html_escape
+        from urllib.parse import quote
+        release_version=CONFIG['version'];release_tag=CONFIG['tag_prefix']+release_version
+        installer_name=CONFIG['asset_prefix']+'-'+release_version+'-Setup-x64.exe'
+        installer_url=('https://github.com/'+CONFIG['repository']+'/releases/download/'
+                       +quote(release_tag,safe='')+'/'+quote(installer_name,safe=''))
+        self.version_label.setTextFormat(C.Qt.TextFormat.RichText)
+        self.version_label.setText('<a href="'+html_escape(installer_url,quote=True)+'">'+html_escape(display_version(release_version))+'</a>')
+        self.version_label.setOpenExternalLinks(True)
+        self.version_label.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.version_label.setToolTip('Bu sürümün Windows kurulum dosyasını GitHub üzerinden indir.')
+        self.version_label.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        sl.addWidget(self.version_label)
         for control in (self.settings_button,self.install_button):
             control.setCheckable(True)
             control.setObjectName('sidebar_action')
