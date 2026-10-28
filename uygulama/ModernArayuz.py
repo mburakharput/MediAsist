@@ -1076,8 +1076,8 @@ class MainWindow(W.QMainWindow):
         sl.addStretch();self.sidebar_layout=sl;self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button)
         from update_ui import display_version
         from update_config import CONFIG
-        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');sl.addWidget(self.version_label)
         self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button)
+        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');self.version_label.setAlignment(C.Qt.AlignmentFlag.AlignLeft|C.Qt.AlignmentFlag.AlignVCenter);sl.addWidget(self.version_label)
         for control in (self.settings_button,self.install_button):
             control.setCheckable(True)
             control.setObjectName('sidebar_action')
