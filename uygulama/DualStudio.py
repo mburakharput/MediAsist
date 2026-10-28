@@ -133,6 +133,12 @@ class DualStudioWorkspace(W.QWidget):
 
     def editor_loaded(self, page, allow_auto=False):
         editable={str(p.resolve()).casefold() for p in self.primary.inputs if p.suffix.lower() in ('.srt','.sub')}
+        # When the last subtitle is removed from both columns, do not leave
+        # two blank editors and their scrollbars on screen.
+        any_loaded=any(editor.path or editor.inputs for editor in self.editors)
+        if not any_loaded and self.dual_toggle.isChecked():
+            self.dual_toggle.setChecked(False)
+            self.active=self.primary
         self.dual_toggle.setEnabled(len(editable)>=2)
         if allow_auto and page is self.primary and len(page.inputs) >= 2 and self.secondary is None:
             self.dual_toggle.setChecked(True)
