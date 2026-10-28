@@ -31,7 +31,7 @@ class PreviewWorkspace(W.QSplitter):
         time_width=max(110,lines.fontMetrics().horizontalAdvance('00:00:00,000')+34)
         if compact:
             font=G.QFont(lines.font());font.setPixelSize(10);time_width=G.QFontMetrics(font).horizontalAdvance('00:00:00,000')+12
-        for column,width in ((0,34 if compact else 55),(1,time_width if compact or narrow else 120),(2,time_width if compact or narrow else 120),(4,48 if compact else 65 if narrow else 90)):lines.setColumnWidth(column,width)
+        for column,width in ((0,52 if compact else 55),(1,time_width if compact or narrow else 120),(2,time_width if compact or narrow else 120)):lines.setColumnWidth(column,width)
 
     def resizeEvent(self, event):
         self.fit_preview(getattr(self,'compact_preview',False))

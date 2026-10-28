@@ -124,3 +124,16 @@ class ReferenceCompositionTests(unittest.TestCase):
   self.assertIs(p.insert_row_buttons[0].parentWidget(),p.row_editor)
   self.assertFalse(self.window.shared_studio_tools.isVisible())
   self.assertEqual(self.a.read_bytes(),before);self.assertEqual(second.read_bytes(),before)
+
+ def test_warning_icon_replaces_status_column_without_changing_subtitles(self):
+  p=self.page;before=self.a.read_bytes()
+  p.cues=[dict(start=1000,end=3000,text='Normal satır'),dict(start=2500,end=4000,text='Çakışan satır')]
+  p.render()
+  self.assertEqual(p.lines.columnCount(),4)
+  self.assertEqual(p.lines.horizontalHeaderItem(3).text(),'METİN')
+  self.assertTrue(any(not p.lines.item(row,0).icon().isNull() for row in range(2)))
+  self.assertTrue(any('Uyarı:' in p.lines.item(row,0).toolTip() for row in range(2)))
+  p.cues=[dict(start=1000,end=3000,text='Normal satır')];p.render()
+  self.assertTrue(p.lines.item(0,0).icon().isNull())
+  self.assertNotIn('Uyarı:',p.lines.item(0,0).toolTip())
+  self.assertEqual(self.a.read_bytes(),before)

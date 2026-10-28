@@ -563,7 +563,7 @@ class StudioPage(W.QWidget):
         outer.addWidget(self.preview_split,1)
         self.filename=label('Bir altyazı dosyası seçin','section');self.filename.setParent(self);self.filename.hide()
         self.stats=label('0 satır','eyebrow')
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150);  self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
@@ -963,8 +963,14 @@ class StudioPage(W.QWidget):
         from AltyaziMotoru import stamp, issues
         index=max(0,self.lines.currentRow()); self.lines.blockSignals(True); self.lines.setRowCount(len(self.cues)); found=issues(self.cues)
         for i,cue in enumerate(self.cues):
-            for j,value in enumerate([str(i+1),stamp(cue['start']),stamp(cue['end']),cue['text'].replace('\n',' / '),' · '.join(found.get(i,[])) or 'Uygun']):
-                item=W.QTableWidgetItem(value); item.setToolTip(value); self.lines.setItem(i,j,item)
+            warning=' · '.join(found.get(i,[]))
+            for j,value in enumerate([str(i+1),stamp(cue['start']),stamp(cue['end']),cue['text'].replace('\n',' / ')]):
+                item=W.QTableWidgetItem(value)
+                item.setToolTip(value+('\nUyarı: '+warning if warning else ''))
+                if warning:
+                    item.setData(C.Qt.ItemDataRole.AccessibleDescriptionRole,warning)
+                    if j==0:item.setIcon(self.style().standardIcon(W.QStyle.StandardPixmap.SP_MessageBoxWarning))
+                self.lines.setItem(i,j,item)
         self.stats.setText(f'{len(self.cues)} satır · {len(found)} uyarılı satır')
         if self.cues:
             index=min(index,len(self.cues)-1); self.lines.setCurrentCell(index,3); self.load_editor(index)
