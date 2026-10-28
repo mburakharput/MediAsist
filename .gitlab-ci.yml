@@ -19,6 +19,7 @@ windows_source_tests:
         $ErrorActionPreference = 'Stop'
         try {
           if ($env:OS -ne 'Windows_NT' -or $env:GITLAB_CI -ne 'true' -or $env:CI_SERVER_HOST -ne 'gitlab.com') { throw 'Disposable GitLab Windows runner required' }
+          & ./packaging/prepare_gitlab_media.ps1
           py -3.13 -m pip install -r requirements-build.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           py -3.13 packaging/qt_dll_diagnostics.py
