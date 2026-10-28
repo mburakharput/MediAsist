@@ -208,12 +208,17 @@ class NamingPage(W.QWidget):
         self.title = label('İsimlendirme tasarımcısı', 'title'); titles.addWidget(self.title)
         titles.addWidget(label('Bileşenleri seçin, sıralayın. Sonucu uygulamadan önce görün.', 'muted'))
         head.addLayout(titles,1); outer.addLayout(head)
+        # All primary file-entry actions share the left-aligned row below the title.
+        self.file_entry_toolbar=W.QHBoxLayout();self.file_entry_toolbar.setSpacing(8)
+        self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')
+        self.file_entry_toolbar.addWidget(self.add_button);self.file_entry_toolbar.addStretch()
+        outer.addLayout(self.file_entry_toolbar)
         split = W.QHBoxLayout(); split.setSpacing(14); outer.addLayout(split, 1)
         main = W.QVBoxLayout(); main.setSpacing(12); split.addLayout(main, 1)
         files, fl = card(); main.addWidget(files, 1)
         fl.setSpacing(9); self.file_tools_layout = fl
         row = W.QHBoxLayout(); row.addWidget(label('Dosyalarınız', 'section')); row.addStretch()
-        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); self.add_button = button('Dosya / klasör / ZIP / RAR ekle', self.add, 'primary'); row.addWidget(self.add_button); fl.addLayout(row)
+        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); fl.addLayout(row)
         self.apply_button = button('Onayla ve uygula', self.apply, 'primary')
         self.files = DropTable(); self.files.setHorizontalHeaderLabels(['', 'MEVCUT DOSYA', 'YENİ AD / HEDEF', 'DURUM'])
         self.files.verticalHeader().hide(); self.files.setShowGrid(False)
