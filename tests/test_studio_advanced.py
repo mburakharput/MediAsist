@@ -102,8 +102,9 @@ class StudioAndLayoutTests(unittest.TestCase):
         self.window.navigate('Altyazı Stüdyosu')
         self.window.resize(980,640)
         self.app.processEvents()
-        self.assertGreaterEqual(self.page.lines.minimumHeight(),300)
-        self.assertGreaterEqual(self.page.preview_split.minimumHeight(),920)
+        self.assertGreaterEqual(self.page.lines.minimumHeight(),220)
+        self.assertEqual(self.page.preview_split.minimumHeight(),0)
+        self.assertLessEqual(self.page.lines.mapTo(self.page,UI.C.QPoint(0,self.page.lines.height())).y(),self.page.start.mapTo(self.page,UI.C.QPoint(0,0)).y())
         self.assertEqual(self.page.editor_layout.sizeConstraint(), UI.W.QLayout.SizeConstraint.SetMinimumSize)
         self.assertEqual(self.page.recap_template.currentText(), 'Otomatik (mevcut ifadeyi koru)')
 
@@ -158,6 +159,8 @@ class StudioAndLayoutTests(unittest.TestCase):
         with patch.object(naming.components_dialog,'exec',return_value=UI.W.QDialog.DialogCode.Accepted) as execute:naming.component_button.click();execute.assert_called_once()
         first=naming.fields.item(0).data(UI.C.Qt.ItemDataRole.UserRole);naming.fields.setCurrentRow(0);naming.move_field(1);self.assertEqual(naming.fields.item(1).data(UI.C.Qt.ItemDataRole.UserRole),first)
         self.window.navigate('Altyazı Stüdyosu');self.window.studio_tabs.setCurrentWidget(self.page);self.app.processEvents()
+        self.page.transform_toggle.setChecked(True)
+        self.app.processEvents()
         for control in self.page.advanced_buttons.values():self.assertTrue(control.isVisible());self.assertIsNone(control.menu())
 
 if __name__=='__main__':unittest.main(verbosity=2)

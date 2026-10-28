@@ -1,38 +1,49 @@
 """Run focused PR tests; unknown/shared changes conservatively run all tests."""
 import subprocess
 import sys
+from pathlib import Path
 
-BASE = ["-m", "unittest", "discover", "-s", "tests", "-v"]
 MAPPING = {
-    'AltyaziBicimIslemleri.py': ['test_studio_advanced.py', 'test_subtitle_position_tools.py', 'test_subtitle_quick_format.py'],
+    'AltyaziCeviriBaglantisi.py': ['test_translation_connection.py','test_reference_composition.py','test_dual_studio.py'],
+    'OrtakStudioAraclari.py': ['test_reference_composition.py','test_dual_studio.py','test_studio_workbench.py','test_compact_format_menu.py'],
+    'ReferansYerlesim.py': ['test_translation_connection.py','test_reference_composition.py','test_subtitle_export_formats.py','test_studio_workbench.py','test_studio_advanced.py','test_dual_studio.py','test_linked_video.py','test_compact_format_menu.py','test_encoding_and_speed.py'],
+    'ReferansSimgeleri.py': ['test_reference_icons.py','test_reference_composition.py','test_theme_paths.py'],
+    'AltyaziDisAktar.py': ['test_subtitle_export_formats.py','test_subtitle_quick_format.py'],
+    'GorselTema.py': ['test_theme_paths.py','test_compact_format_menu.py','test_studio_workbench.py','test_encoding_and_speed.py','test_studio_advanced.py'],
+    'ProfilYerlesimi.py': ['test_naming_options_ux.py','test_naming_usability.py'],
+    'AltyaziCakisma.py': ['test_overlap_suggestions.py','test_studio_advanced.py'],
+    'StudioYerlesimi.py': ['test_studio_workbench.py','test_dual_studio.py','test_linked_video.py','test_ass_preview.py','test_studio_advanced.py'],
+    'VideoHizi.py': ['test_encoding_and_speed.py','test_linked_video.py'],
+    'AltyaziKodlama.py': ['test_encoding_and_speed.py','test_subtitle_quick_format.py'],
+    'AltyaziBicimIslemleri.py': ['test_symbols_and_colors.py','test_reference_composition.py','test_studio_advanced.py', 'test_subtitle_position_tools.py', 'test_subtitle_quick_format.py'],
     'AltyaziEsleme.py': ['test_integrated.py', 'test_pairing_controls.py', 'test_safety_and_zip.py', 'test_subtitle_destination.py'],
     'AltyaziEslemeEkrani.py': ['test_embedded_panels.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_subtitle_destination.py'],
     'IceriAktarmaEkrani.py': ['test_integrated.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_safety_and_zip.py'],
-    'ModernModuller.py': ['test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
+    'ModernModuller.py': ['test_history_search.py','test_archive_preview_ux.py','test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolumKalibi.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolum.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
-    'ModernArayuz.py': ['test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],
+    'ModernArayuz.py': ['test_symbols_and_colors.py','test_reference_composition.py','test_naming_options_ux.py','test_studio_workbench.py','test_encoding_and_speed.py','test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],
     'update_ui.py': ['test_embedded_panels.py', 'test_modern.py'],
     'release_updater.py': ['test_embedded_panels.py'],
-    'CompactFormatMenu.py': ['test_compact_format_menu.py', 'test_subtitle_position_tools.py', 'test_studio_advanced.py'],
+    'CompactFormatMenu.py': ['test_symbols_and_colors.py','test_reference_composition.py','test_compact_format_menu.py', 'test_subtitle_position_tools.py', 'test_studio_advanced.py'],
     'SubtitleRendu.py': ['test_ass_preview.py', 'test_studio_advanced.py'],
-    'VideoOnizleme.py': ['test_ass_preview.py', 'test_linked_video.py', 'test_live_preview.py', 'test_studio_advanced.py', 'test_sub_to_srt.py'],
+    'VideoOnizleme.py': ['test_encoding_and_speed.py','test_ass_preview.py', 'test_linked_video.py', 'test_live_preview.py', 'test_studio_advanced.py', 'test_sub_to_srt.py'],
     'AssDisAktarim.py': ['test_ass_preview.py', 'test_studio_advanced.py', 'test_subtitle_quick_format.py'],
     'YerindeArsiv.py': ['test_inplace_archive.py', 'test_regressions.py', 'test_safety_and_zip.py'],
     'SubMetin.py': ['test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_quick_format.py'],
-    'DualStudio.py': ['test_dual_studio.py', 'test_linked_video.py', 'test_sub_to_srt.py'],
+    'DualStudio.py': ['test_studio_workbench.py','test_encoding_and_speed.py','test_dual_studio.py', 'test_linked_video.py', 'test_sub_to_srt.py'],
     'VideoAltyazi.py': ['test_linked_video.py', 'test_media_inputs.py', 'test_sub_to_srt.py'],
     'MedyaDisAktarim.py': ['test_hidden_mkv.py', 'test_media_export.py', 'test_mkv_tracks.py', 'test_safety_and_zip.py'],
-    'MKVDisAktarimEkrani.py': ['test_integrated.py', 'test_media_export.py', 'test_mkv_tracks.py'],
+    'MKVDisAktarimEkrani.py': ['test_mkv_workflow.py','test_integrated.py', 'test_media_export.py', 'test_mkv_tracks.py'],
     'PanelWidgets.py': ['test_compact_format_menu.py', 'test_embedded_panels.py', 'test_inline_utilities.py', 'test_studio_advanced.py'],
     'PosterEkrani.py': ['test_inline_utilities.py', 'test_integrated.py'],
-    'StudioAraclari.py': ['test_dual_studio.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py'],
+    'StudioAraclari.py': ['test_overlap_suggestions.py','test_studio_workbench.py','test_encoding_and_speed.py','test_dual_studio.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py'],
     'Profiller.py': ['test_engines.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_naming_usability.py', 'test_regressions.py', 'test_safety_and_zip.py'],
 }
 
-def main():
+def main(full=False):
     try:
-        changed = subprocess.check_output(
+        changed = [] if full else subprocess.check_output(
             ["git", "diff", "--name-only", "HEAD^1", "HEAD"],
             text=True, stderr=subprocess.DEVNULL,
         ).splitlines()
@@ -55,8 +66,10 @@ def main():
             safe = False
             break
     if not safe or not selected:
-        print("Unknown/shared changes: running entire regression suite.", flush=True)
-        return subprocess.call([sys.executable, *BASE])
+        print("Unknown/shared changes: running every regression file in a separate process.", flush=True)
+        selected = {path.name for path in Path("tests").glob("test_*.py")}
+        if not selected:
+            raise RuntimeError("No regression test files found")
     print("Changed:", changed, "\\nFocused tests:", sorted(selected), flush=True)
     for filename in sorted(selected):
         code = subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", filename, "-v"])
@@ -65,4 +78,4 @@ def main():
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(full='--all' in sys.argv[1:]))

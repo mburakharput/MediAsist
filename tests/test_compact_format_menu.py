@@ -36,12 +36,22 @@ class CompactFormatTests(unittest.TestCase):
         T.QTest.mouseClick(self.picker, C.Qt.MouseButton.LeftButton)
         self.app.processEvents()
         self.assertTrue(self.picker.popup.isVisible())
-        self.assertEqual(self.picker.tabs.count(), 5)
+        self.assertEqual(self.picker.tabs.count(), 6)
         self.assertEqual(set(self.picker.action_buttons), set(ACTIONS))
         self.assertLessEqual(self.picker.popup.width(), 520)
         self.assertLessEqual(self.picker.popup.height(), 300)
         self.assertTrue(self.picker.screen().availableGeometry().contains(self.picker.popup.geometry()))
         self.picker.hidePopup()
+
+    def test_popup_matches_trigger_width_and_has_no_close_cross(self):
+        self.picker.showPopup();self.app.processEvents()
+        self.assertEqual(self.picker.popup.width(),self.picker.width())
+        self.assertFalse([button for button in self.picker.popup.findChildren(W.QToolButton) if button.text()=='×'])
+        T.QTest.mouseClick(self.picker,C.Qt.MouseButton.LeftButton);self.app.processEvents()
+        self.assertFalse(self.picker.popup.isVisible())
+        self.picker.showPopup();self.app.processEvents()
+        T.QTest.mouseClick(self.page.text,C.Qt.MouseButton.LeftButton);self.app.processEvents()
+        self.assertFalse(self.picker.popup.isVisible())
 
     def test_click_applies_only_selected_editor_text_and_closes(self):
         self.page.format_scope.setCurrentText('Seçili metin')

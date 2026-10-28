@@ -71,6 +71,10 @@ class PairingTests(unittest.TestCase):
         self.assertGreater(left/(left+right),.35)
         self.assertGreater(right/(left+right),.35)
         self.assertFalse(self.page.pair_split.childrenCollapsible())
+        for width in (900,1200):
+            self.page.resize(width,700);self.app.processEvents();self.page.match_actions.reflow()
+            self.assertEqual(self.page.match_actions._columns,2)
+            self.assertEqual([self.page.match_actions.getItemPosition(self.page.match_actions.indexOf(w))[:2] for w in self.page.match_actions.controls],[(0,0),(0,1),(1,0),(1,1)])
     def test_mixed_folder_drop_opens_pairing_and_preserves_originals(self):
         videos,subs=self.files(2);owner=self.owner
         owner.studio=W.QWidget();owner.studio.add_paths=Mock();owner.studio_workspace=W.QWidget()

@@ -86,6 +86,9 @@ QMenu::item:selected { background: #e6f8fa; }
 QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
 '''
 
+from GorselTema import REFERENCE_STYLE
+STYLE += REFERENCE_STYLE
+
 def label(text, role=None, wrap=False):
     item = W.QLabel(text)
     if role: item.setObjectName(role)
@@ -106,9 +109,10 @@ def button(text, command, role=None, tooltip=None):
 
 
 class ActionGrid(W.QGridLayout):
-    """Related actions stay together and wrap into two columns when needed."""
-    def __init__(self,controls):
+    """Related actions keep their reference columns while the window scales."""
+    def __init__(self,controls,columns=None):
         super().__init__();self.setHorizontalSpacing(10);self.setVerticalSpacing(8)
+        self.reference_columns=columns
         self.controls=list(controls);self._columns=None;self.reflow()
 
     def set_controls(self,controls):
@@ -120,12 +124,8 @@ class ActionGrid(W.QGridLayout):
         margins=parent.layout().contentsMargins() if parent and parent.layout() else C.QMargins(16,0,16,0)
         available=max(0,parent.width()-margins.left()-margins.right()) if parent else 0
         count=len(self.controls)
-        preferred=count if count<=4 else min(4,(count+1)//2)
-        columns=1
-        minimum=max((w.minimumSizeHint().width() for w in self.controls),default=0)
-        for candidate in range(max(1,preferred),0,-1):
-            if minimum*candidate+max(0,candidate-1)*self.horizontalSpacing()<=available:
-                columns=candidate;break
+        preferred=self.reference_columns or (count if count<=4 else min(4,(count+1)//2))
+        columns=max(1,preferred)
         if columns==self._columns:return
         for control in self.controls:self.removeWidget(control)
         for index in range(max(4,self._columns or 0)):
@@ -274,6 +274,8 @@ class NamingPage(W.QWidget):
         rl.addWidget(button('Eşleşen altyazıları incele', self.subtitle_preview))
         rl.addWidget(button('Seçili profili güncelle', self.save_profile))
         rl.addStretch()
+        from ProfilYerlesimi import group_options
+        group_options(self,rl)
         self.notice = label('Önce hedefleri kontrol edin.\nMevcut dosyaların üzerine yazılmaz.', 'muted', True)
         pl.addWidget(self.notice)
         self.loading = False; self.load_profile()
@@ -531,7 +533,7 @@ class StudioPage(W.QWidget):
         if not column:outer.addLayout(head)
         self.inputs=[]
         queue=W.QHBoxLayout();queue.setSpacing(8)
-        self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,'primary',tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
+        self.add_subtitle_button=button('Altyazı ekle',self.add_inputs,tooltip='SRT dosyası, birden fazla altyazı, klasör veya ZIP / RAR arşivi ekleyin.')
         queue.addWidget(self.add_subtitle_button);queue.addWidget(label('Altyazılar','muted'))
         self.input_toolbar=queue
         self.input_list=W.QComboBox();self.input_list.setMinimumWidth(140);self.input_list.setMinimumContentsLength(18)
@@ -539,7 +541,11 @@ class StudioPage(W.QWidget):
         self.input_list.setPlaceholderText('Henüz altyazı eklenmedi');self.input_list.setAccessibleName('Eklenen altyazılar')
         self.input_list.currentIndexChanged.connect(self.select_input);queue.addWidget(self.input_list,1)
         self.remove_input_button=button('Listeden çıkar',self.remove_input,tooltip='Yalnızca çalışma listesinden kaldırır; altyazı dosyasını silmez.')
-        queue.addWidget(self.remove_input_button);outer.addLayout(queue)
+        queue.addWidget(self.remove_input_button)
+        from AltyaziKodlama import open_dialog as open_encoding
+        self.encoding_button=button('Kodlama',lambda:open_encoding(self),tooltip='UTF-8 veya Windows Türkçe kodlamasında ayrı altyazı kopyası oluşturun; özgün dosya korunur.')
+        self.encoding_button.setAccessibleName('Altyazı kodlamasını dönüştür')
+        queue.addWidget(self.encoding_button);outer.addLayout(queue)
         self.input_list.model().rowsInserted.connect(self.refresh_input_controls)
         self.input_list.model().rowsRemoved.connect(self.refresh_input_controls)
         self.refresh_input_controls()
@@ -557,7 +563,7 @@ class StudioPage(W.QWidget):
         outer.addWidget(self.preview_split,1)
         self.filename=label('Bir altyazı dosyası seçin','section');self.filename.setParent(self);self.filename.hide()
         self.stats=label('0 satır','eyebrow')
-        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN','DURUM']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150); self.lines.setColumnWidth(4,170); self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
+        self.lines=table(['SATIR','BAŞLANGIÇ','BİTİŞ','METİN']); self.lines.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.ResizeMode.Stretch); self.lines.setColumnWidth(0,64); self.lines.setColumnWidth(1,150); self.lines.setColumnWidth(2,150);  self.lines.setMinimumHeight(300); self.lines.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows); self.lines.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection); self.lines.currentCellChanged.connect(self.select); bl.addWidget(self.lines,3)
         timebar=W.QHBoxLayout(); self.start=W.QLineEdit(); self.end=W.QLineEdit(); self.start.setPlaceholderText('00:00:00,000'); self.end.setPlaceholderText('00:00:00,000')
         timebar.addWidget(label('Başlangıç','muted')); timebar.addWidget(self.start); timebar.addSpacing(15); timebar.addWidget(label('Bitiş','muted')); timebar.addWidget(self.end); self.cps=label('— karakter/sn','eyebrow'); timebar.addWidget(self.cps); bl.addLayout(timebar)
         self.text=W.QTextEdit(); self.text.setPlaceholderText('Bir altyazı satırı seçtiğinizde metin burada görünür.'); self.text.setMinimumHeight(55); self.text.setMaximumHeight(90); bl.addWidget(self.text,0)
@@ -582,7 +588,7 @@ class StudioPage(W.QWidget):
         self.lines.cellClicked.connect(self.format_table_selection)
         self.text.selectionChanged.connect(self.format_text_selection)
         tools.addWidget(self.format_scope,1)
-        tools.addWidget(button('Uygula',self.apply_format))
+        self.format_action.setToolTip('Menüden seçtiğiniz işlem seçili kapsama hemen uygulanır. Geri al ile geri dönebilirsiniz.')
         bl.addLayout(tools)
         from AssDisAktarim import install_ass_controls
         self.ass_controls=install_ass_controls(self,bl)
@@ -608,10 +614,17 @@ class StudioPage(W.QWidget):
         insertbar.addWidget(label('Boş satır, metin ve zaman girilince kaydedilir.','muted'))
         insertbar.addStretch()
         bl.addLayout(insertbar)
-        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),button('SRT olarak kaydet',self.export_srt),self.save_button]);bl.addLayout(editbar)
+        self.save_button=button('Dosyayı kaydet',self.save,'primary',tooltip='Açık SRT dosyasındaki düzenlemeleri kaydeder. Dosya dışarıdan değişmişse üzerine yazmaz.');editbar=ActionGrid([button('Satırı güncelle',self.commit,'primary'),button('Geri al',self.undo),button('Yinele',self.redo),button('Yazım ve onarımı aç / kapat',self.open_review),button('SRT olarak kaydet',self.export_srt),self.save_button]);bl.addLayout(editbar)
         bottom=W.QHBoxLayout(); bottom.addWidget(button('Hata analizi',self.analyze)); self.shift=W.QSpinBox(); self.shift.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons); self.shift.setRange(-3600000,3600000); self.shift.setSuffix(' ms'); self.shift.setSingleStep(100); self.shift.setToolTip('Negatif: daha erken, pozitif: daha geç'); bottom.addWidget(self.shift); bottom.addWidget(button('Zamanı kaydır',self.shift_time)); bottom.addStretch();bottom.addWidget(self.stats); bl.insertLayout(0,bottom)
 
         self.install_video_panel()
+        from StudioYerlesimi import install as install_workbench
+        install_workbench(self,box,recapbar)
+        self.lines.cellClicked.connect(self.seek_selected_row)
+
+    def seek_selected_row(self,row,column):
+        if row==self.active_row and self.video_panel is not None and self.video_panel.path:
+            self.video_panel.jump_to_cue()
 
     def install_video_panel(self):
         if self.video_panel is None:
@@ -639,19 +652,27 @@ class StudioPage(W.QWidget):
             self.format_scope.setCurrentText('Seçili metin')
 
     def apply_format(self):
-        from AltyaziBicimIslemleri import transform, is_position_action
+        from AltyaziBicimIslemleri import transform as base_transform, format_color, is_position_action, SYMBOLS, cursor_offset
         if self.active_row<0 or not self.cues:return
         if self.format_action.currentData()!='action':return
         action=self.format_action.currentText()
+        color=self.format_action.color_options()
+        def transform(value,operation,start=0,end=None):
+            return format_color(value,start=start,end=end,**color) if color else base_transform(value,operation,start,end)
         scope=self.format_scope.currentText()
         text=self.text.toPlainText()
         cursor=self.text.textCursor()
-        if is_position_action(action) and scope!='Seçili tablo satırları': start,end=0,len(text)
+        if action in SYMBOLS:
+            if scope=='Metnin başı':start=end=0
+            elif scope=='Metnin sonu':start=end=len(text)
+            else:start,end=cursor_offset(text,cursor.selectionStart()),cursor_offset(text,cursor.selectionEnd())
+            scope='Simge ekleme'
+        elif is_position_action(action) and scope!='Seçili tablo satırları': start,end=0,len(text)
         elif scope=='Seçili metin':
             if not cursor.hasSelection():
                 W.QMessageBox.information(self,'Metin seçimi','Önce düzenleme alanındaki metni seçin.');return
-            start,end=cursor.selectionStart(),cursor.selectionEnd()
-        elif scope=='İmleç konumu': start=end=cursor.position()
+            start,end=cursor_offset(text,cursor.selectionStart()),cursor_offset(text,cursor.selectionEnd())
+        elif scope=='İmleç konumu': start=end=cursor_offset(text,cursor.position())
         elif scope=='Metnin başı': start=end=0
         elif scope=='Metnin sonu': start=end=len(text)
         else: start,end=0,len(text)
@@ -942,8 +963,14 @@ class StudioPage(W.QWidget):
         from AltyaziMotoru import stamp, issues
         index=max(0,self.lines.currentRow()); self.lines.blockSignals(True); self.lines.setRowCount(len(self.cues)); found=issues(self.cues)
         for i,cue in enumerate(self.cues):
-            for j,value in enumerate([str(i+1),stamp(cue['start']),stamp(cue['end']),cue['text'].replace('\n',' / '),' · '.join(found.get(i,[])) or 'Uygun']):
-                item=W.QTableWidgetItem(value); item.setToolTip(value); self.lines.setItem(i,j,item)
+            warning=' · '.join(found.get(i,[]))
+            for j,value in enumerate([str(i+1),stamp(cue['start']),stamp(cue['end']),cue['text'].replace('\n',' / ')]):
+                item=W.QTableWidgetItem(value)
+                item.setToolTip(value+('\nUyarı: '+warning if warning else ''))
+                if warning:
+                    item.setData(C.Qt.ItemDataRole.AccessibleDescriptionRole,warning)
+                    if j==0:item.setIcon(self.style().standardIcon(W.QStyle.StandardPixmap.SP_MessageBoxWarning))
+                self.lines.setItem(i,j,item)
         self.stats.setText(f'{len(self.cues)} satır · {len(found)} uyarılı satır')
         if self.cues:
             index=min(index,len(self.cues)-1); self.lines.setCurrentCell(index,3); self.load_editor(index)
@@ -1086,6 +1113,8 @@ class MainWindow(W.QMainWindow):
             self.stack.addWidget(scroll)
             if not hasattr(self,'page_wrappers'): self.page_wrappers={}
             self.page_wrappers[name]=scroll
+        from ReferansYerlesim import arrange_window
+        arrange_window(self)
         from UygulamaAyarlari import apply_preferences
         apply_preferences(self,self.preferences)
         from PanelWidgets import register
@@ -1126,8 +1155,8 @@ class MainWindow(W.QMainWindow):
         compact=self.width()<1150
         for page in [self.naming,self.archive]:
             panel=page.profile_panel;split=page.content_split
-            split.setDirection(W.QBoxLayout.Direction.TopToBottom if compact else W.QBoxLayout.Direction.LeftToRight)
-            panel.setMinimumWidth(0 if compact else getattr(page,'profile_width',280));panel.setMaximumWidth(16777215 if compact else getattr(page,'profile_width',280))
+            split.setDirection(W.QBoxLayout.Direction.LeftToRight)
+            width=round(getattr(page,'profile_width',280)*max(.72,min(1.12,self.width()/1672)));panel.setMinimumWidth(width);panel.setMaximumWidth(width)
         for page in [self.naming,self.archive,self.studio_tabs,self.mkv,self.recovery]:
             for grid in page.findChildren(W.QGridLayout):
                 if isinstance(grid,ActionGrid):grid.reflow()
@@ -1136,7 +1165,10 @@ class MainWindow(W.QMainWindow):
                 if sum(isinstance(w,W.QPushButton) for w in widgets)<3:continue
                 need=sum(w.minimumSizeHint().width() for w in widgets)+max(0,len(widgets)-1)*max(0,box.spacing())
                 parent=box.parentWidget();available=parent.width()-40 if parent else self.width()-230
-                box.setDirection(W.QBoxLayout.Direction.TopToBottom if available<need else W.QBoxLayout.Direction.LeftToRight)
+                box.setDirection(W.QBoxLayout.Direction.LeftToRight)
+
+        from ReferansYerlesim import adapt_window
+        adapt_window(self)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
