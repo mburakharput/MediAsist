@@ -90,6 +90,13 @@ def show_settings(owner):
     from PosterMotoru import load_token,save_token
     token=W.QLineEdit(load_token(KEYFILE));initial_token=token.text();token.setEchoMode(W.QLineEdit.EchoMode.Password);token.setPlaceholderText('API anahtarı veya okuma erişim belirteci');fl.addWidget(token)
     fl.addWidget(label('Değiştirilen anahtar bu Windows hesabı için şifrelenerek saklanır. Anahtar alanını boşaltıp kaydederek saklanan anahtarı silebilirsiniz.','muted',True));layout.addWidget(f)
+    f,fl=card();fl.addWidget(label('Çeviri bağlantısı','section'))
+    fl.addWidget(label('Gemini veya Microsoft Translator anahtarını yalnız bu oturumda kullanın. Çevir komutu sadece seçilen metni sağlayıcıya gönderir.','muted',True))
+    from AltyaziCeviriBaglantisi import open_connection,session
+    def open_translation_settings():
+        open_connection(owner.studio)
+    fl.addWidget(button('Çeviri sağlayıcısı ve API anahtarı…',open_translation_settings))
+    layout.addWidget(f)
     f,fl=card();fl.addWidget(label('Uygulama ve araçlar','section'));fl.addWidget(button('Bileşenleri kontrol et',owner.show_installation_status));fl.addWidget(label('Yerel ayarlar: '+str(SETTINGS_FILE.parent),'muted',True));layout.addWidget(f);layout.addStretch()
     def commit_settings():
         updated=dict(values)
