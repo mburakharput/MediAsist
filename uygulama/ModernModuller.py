@@ -883,9 +883,10 @@ class RecoveryPage(W.QWidget):
         self.filter_history()
 
     def filter_history(self,*_):
-        term=self.history_search.text().strip().casefold()
+        def search_key(value):return value.casefold().replace('\u0307','').replace('ı','i')
+        term=search_key(self.history_search.text().strip())
         if not term:self.logs.setPlainText(self._history_text);return
-        matches=[line for line in self._history_text.splitlines() if term in line.casefold()]
+        matches=[line for line in self._history_text.splitlines() if term in search_key(line)]
         self.logs.setPlainText('\n'.join(matches) if matches else 'Aramaya uygun işlem kaydı bulunamadı.')
 
     def history(self):
