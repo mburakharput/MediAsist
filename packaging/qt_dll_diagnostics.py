@@ -49,7 +49,7 @@ def main():
     output.mkdir(exist_ok=True)
     (output/"dll-report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
     # Fresh process avoids masking import failures with the diagnostic preloads.
-    result = subprocess.run([sys.executable, "-c", "from PySide6.QtMultimedia import QMediaPlayer; print('QtMultimedia fresh import OK')"])
+    result = subprocess.run([sys.executable, "-c", "from PySide6.QtCore import QCoreApplication; from PySide6.QtMultimedia import QMediaPlayer, QMediaFormat; app=QCoreApplication([]); fmt=QMediaFormat(); codecs=fmt.supportedVideoCodecs(QMediaFormat.ConversionMode.Decode); print('Qt video decode codecs:', codecs, flush=True); raise SystemExit(0 if codecs else 'No usable Qt video backend')"])
     handle.close()
     return result.returncode
 
