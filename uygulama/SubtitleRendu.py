@@ -62,7 +62,11 @@ class SubtitlePainter:
     def __init__(self):self.cache={}
     def document(self,text,options,rect,alignment):
         scale=rect.height()/max(1,options.get('height',1080))
-        key=(text,tuple(sorted(options.items())),round(rect.width(),2),round(rect.height(),2),alignment)
+        # Accessibility preferences affect only the on-screen preview.
+        app=G.QGuiApplication.instance()
+        factor={'Normal':1.0,'Büyük':1.2,'Çok büyük':1.45}.get(app.property('subtitle_preview_size') if app else None,1.0)
+        scale*=factor
+        key=(text,tuple(sorted(options.items())),round(rect.width(),2),round(rect.height(),2),alignment, G.QGuiApplication.instance().property('subtitle_preview_size') if G.QGuiApplication.instance() else None, G.QGuiApplication.instance().property('subtitle_preview_contrast') if G.QGuiApplication.instance() else None)
         if key in self.cache:return self.cache[key]
         document=G.QTextDocument();document.setDocumentMargin(0)
         font=G.QFont(options.get('font','Arial'));font.setPixelSize(max(1,round(options.get('size',48)*scale)))
@@ -74,7 +78,8 @@ class SubtitlePainter:
         cursor=G.QTextCursor(document);cursor.select(G.QTextCursor.SelectionType.Document)
         block=G.QTextBlockFormat();block.setAlignment((C.Qt.AlignmentFlag.AlignLeft,C.Qt.AlignmentFlag.AlignHCenter,C.Qt.AlignmentFlag.AlignRight)[(alignment-1)%3]);cursor.mergeBlockFormat(block)
         fmt=G.QTextCharFormat();outline=G.QPen(G.QColor(options.get('border_color','#000000')))
-        outline.setWidthF(max(0,options.get('outline',2)*scale));outline.setJoinStyle(C.Qt.PenJoinStyle.RoundJoin)
+        contrast=app.property('subtitle_preview_contrast') if app else None
+        outline.setWidthF(max(1.0 if contrast is not False else 0,options.get('outline',2)*scale));outline.setJoinStyle(C.Qt.PenJoinStyle.RoundJoin)
         fmt.setTextOutline(outline if options.get('outline',2)>0 else G.QPen(C.Qt.PenStyle.NoPen));cursor.mergeCharFormat(fmt)
         document.setTextWidth(max(10,rect.width()*.92))
         document.setTextWidth(min(rect.width()*.92,max(1,document.idealWidth())))
