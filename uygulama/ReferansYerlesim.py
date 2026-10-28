@@ -109,25 +109,36 @@ class RowEditor(W.QFrame):
         install_translation(page,format_grid,2+len(insert_controls))
         format_grid.setColumnStretch(0,2);format_grid.setColumnStretch(1,1)
         format_layout.setParent(None);self.footer.addLayout(format_grid,1)
-        self.buttons=W.QHBoxLayout();self.buttons.setSpacing(8)
-        for control in actions.controls:
-            actions.removeWidget(control);self.buttons.addWidget(control)
+        self.buttons=W.QGridLayout();self.buttons.setSpacing(6)
+        self.action_controls=list(actions.controls)
+        for i,control in enumerate(self.action_controls):
+            actions.removeWidget(control);self.buttons.addWidget(control,0,i)
             if control is page.save_button:control.setObjectName('')
         self.footer.addLayout(self.buttons)
         self.footer.setAlignment(self.buttons,C.Qt.AlignmentFlag.AlignBottom)
         self.grid.addLayout(self.footer,3,0,1,3);self._wide=None;self.reflow()
     def reflow(self,width=None):
-        if self._wide:return
-        self._wide=True
-        for w in self.labels+self.fields:self.grid.removeWidget(w)
-        self.grid.removeItem(self.footer)
-        for i in range(3):self.grid.setColumnStretch(i,0)
-        for i,(label,field) in enumerate(zip(self.labels,self.fields)):
-            self.grid.addWidget(label,1,i);self.grid.addWidget(field,2,i)
-        self.grid.setColumnStretch(0,1);self.grid.setColumnStretch(1,1);self.grid.setColumnStretch(2,3)
-        self.grid.addLayout(self.footer,3,0,1,3)
-
-        self.footer.setDirection(W.QBoxLayout.Direction.LeftToRight)
+        # Reflow on every size change: the previous one-time wide layout hid
+        # trailing actions when the editor was placed in a narrow window.
+        width=width or self.width()
+        narrow=width<1050
+        columns=2 if width<690 else (3 if narrow else len(self.action_controls))
+        if self._wide is None:
+            for w in self.labels+self.fields:self.grid.removeWidget(w)
+            self.grid.removeItem(self.footer)
+            for i in range(3):self.grid.setColumnStretch(i,0)
+            for i,(label,field) in enumerate(zip(self.labels,self.fields)):
+                self.grid.addWidget(label,1,i);self.grid.addWidget(field,2,i)
+            self.grid.setColumnStretch(0,1);self.grid.setColumnStretch(1,1);self.grid.setColumnStretch(2,3)
+            self.grid.addLayout(self.footer,3,0,1,3)
+        if self._wide==columns:return
+        self._wide=columns
+        self.footer.setDirection(W.QBoxLayout.Direction.TopToBottom if narrow else W.QBoxLayout.Direction.LeftToRight)
+        for control in self.action_controls:self.buttons.removeWidget(control)
+        for index,control in enumerate(self.action_controls):
+            self.buttons.addWidget(control,index//columns,index%columns)
+            control.setSizePolicy(W.QSizePolicy.Policy.Expanding,W.QSizePolicy.Policy.Fixed)
+        self.grid.invalidate()
     def minimumSizeHint(self):
         return super().minimumSizeHint()
 
