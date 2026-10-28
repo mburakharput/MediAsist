@@ -12,7 +12,7 @@ def install(window):
     menu.addAction('Word ile Türkçe denetimi',lambda:review_active(window,True))
     control.setMenu(menu)
     # QToolButton is not required: QPushButton supports pop-up QMenu.
-    window.studio.input_toolbar.addWidget(control)
+    window.studio.file_bar.insertWidget(len(window.studio.file_bar.controls),control)
     window.studio_turkish_check_button=control
 
 def review_active(window,use_word):
