@@ -34,6 +34,9 @@ class SidebarUpdateStatusTests(unittest.TestCase):
     def test_progress_keeps_mb_details_in_tooltip(self):
         self.assertIn("label=f'İndiriliyor %{pct}'",SOURCE)
         self.assertIn('button.setToolTip',SOURCE)
+        self.assertIn('button.fontMetrics().horizontalAdvance(label)>available',SOURCE)
+        self.assertIn("label=f'İndir %{pct}'",SOURCE)
+        self.assertIn("label=f'%{pct}'",SOURCE)
 
     def test_progress_queue_is_coalesced(self):
         self.assertIn("if next_ok=='progress':", SOURCE)
