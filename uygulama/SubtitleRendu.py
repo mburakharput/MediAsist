@@ -61,7 +61,9 @@ def placement(rect,width,height,alignment,options,elapsed,duration):
 class SubtitlePainter:
     def __init__(self):self.cache={}
     def document(self,text,options,rect,alignment):
-        scale=rect.height()/max(1,options.get('height',1080))
+        # Tiny preview panes would otherwise shrink 48px ASS text to ~12px.
+        # Keep it legible in the player; exported subtitle dimensions are unchanged.
+        scale=max(0.42,rect.height()/max(1,options.get('height',1080)))
         key=(text,tuple(sorted(options.items())),round(rect.width(),2),round(rect.height(),2),alignment)
         if key in self.cache:return self.cache[key]
         document=G.QTextDocument();document.setDocumentMargin(0)

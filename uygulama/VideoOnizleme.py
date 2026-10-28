@@ -31,6 +31,12 @@ class ClickSeekSlider(W.QSlider):
 
 
 class VideoSurface(W.QWidget):
+    clicked=C.Signal()
+    def mouseReleaseEvent(self,event):
+        if event.button()==C.Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit();event.accept();return
+        super().mouseReleaseEvent(event)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame = G.QImage(); self.subtitle = '';self.entries=[];self.position_ms=0
@@ -87,6 +93,9 @@ class VideoPanel(W.QFrame):
         self.embedded_tracks=combo(['Harici / çalışma altyazısı']);self.embedded_tracks.setToolTip('Videonun içindeki altyazı izlerini inceleyin. Görüntü tabanlı izler ayrıca belirtilir.');self.embedded_tracks.currentIndexChanged.connect(self.embedded_selected);layout.addWidget(self.embedded_tracks)
         self.export_copy_button=button('Gömülü altyazıyı SRT olarak kaydet',self.export_embedded_copy);self.export_copy_button.hide();layout.addWidget(self.export_copy_button)
         self.surface = VideoSurface();self.surface.setMaximumHeight(320); layout.addWidget(self.surface,1)
+        self.surface.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        self.surface.setToolTip('Videoyu oynatmak veya duraklatmak için görüntüye tıklayın.')
+        self.surface.clicked.connect(self.toggle)
         self.surface.setContextMenuPolicy(C.Qt.ContextMenuPolicy.CustomContextMenu);self.surface.customContextMenuRequested.connect(self.show_video_menu)
         self.player = QMediaPlayer(self); self.audio = QAudioOutput(self); self.audio.setVolume(.5)
         self.player.setAudioOutput(self.audio); self.sink = QVideoSink(self)
@@ -317,7 +326,10 @@ class VideoPanel(W.QFrame):
 
     def jump_to_cue(self):
         cue=self.cue()
-        if cue:self.player.pause();self.seek(cue['start'])
+        if cue:
+            self.seek(cue['start'])
+            self.play_until=None
+            self.player.play()
 
     def play_cue(self):
         cue=self.cue()
