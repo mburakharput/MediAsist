@@ -104,5 +104,5 @@ def show_settings(owner):
                 elif KEYFILE.exists():KEYFILE.unlink()
             save(updated);apply_preferences(owner,updated);owner.return_to_workspace();owner.statusBar().showMessage('Ayarlar kaydedildi. Tema uygulandı; açılış tercihleri sonraki açılışta kullanılır.',10000)
         except Exception as exc:W.QMessageBox.warning(owner,'Ayarlar kaydedilemedi',str(exc))
-    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Vazgeç',owner.return_to_workspace));bar.addWidget(button('Kaydet ve uygula',commit_settings,'primary'));outer.addLayout(bar)
+    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Kaydet ve uygula',commit_settings,'primary'));outer.addLayout(bar)
     owner.show_auxiliary('Ayarlar',dialog)

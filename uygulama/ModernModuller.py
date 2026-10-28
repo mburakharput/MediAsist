@@ -88,7 +88,7 @@ def show_installation_status(owner):
     layout.addWidget(label('Önce mevcut bileşenler taranır. Hazırsa indirme yapılmaz. Eksik bileşenler için imzalı kurulum paketiyle mevcut kurulum onarılır; ayrı bir araç kurulmaz. Word isteğe bağlıdır ve otomatik yüklenmez.','muted',True))
     def word_test():
         owner.open_review();owner.review.diagnose()
-    bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();bar.addWidget(button('Çalışma alanına dön',owner.return_to_workspace,'primary'));layout.addLayout(bar)
+    bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
     owner.show_auxiliary('Bileşenler',dialog)
 
 class ArchivePage(W.QWidget):
@@ -278,7 +278,7 @@ class ArchivePage(W.QWidget):
         if any(row['candidates'] for row in rows):note+=' Belirsiz dizi eşleşmesini çözmek için ilgili satıra çift tıklayın.'
         if result['warnings']:note+=f" {len(result['warnings'])} çevrimiçi uyarı; mevcut önbellek korunmuştur."
         layout.addWidget(label(note,'muted',True))
-        actions=W.QHBoxLayout();actions.addWidget(button('Önbelleği yenile',lambda:self.start_analysis(folder,True)));actions.addWidget(button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links([rows[i.row()] for i in view.selectionModel().selectedRows()] or rows)));actions.addStretch();actions.addWidget(button('Çalışma alanına dön',self.owner.return_to_workspace));layout.addLayout(actions);self.owner.show_auxiliary('Arşiv analizi',dialog)
+        actions=W.QHBoxLayout();actions.addWidget(button('Önbelleği yenile',lambda:self.start_analysis(folder,True)));actions.addWidget(button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links([rows[i.row()] for i in view.selectionModel().selectedRows()] or rows)));actions.addStretch();layout.addLayout(actions);self.owner.show_auxiliary('Arşiv analizi',dialog)
     def open_integrity(self):
         from DosyaButunluguEkrani import IntegrityPage
         self.owner.show_auxiliary('Dosya bütünlüğü / kopyalar',IntegrityPage(self.owner))
