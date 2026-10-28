@@ -103,6 +103,8 @@ class RowEditor(W.QFrame):
         format_grid.addWidget(page.format_action,0,0);format_grid.addWidget(page.format_scope,0,1)
         page.format_action.setMaximumWidth(260);page.format_scope.setMaximumWidth(200)
         for column,control in enumerate(insert_controls,2):format_grid.addWidget(control,0,column)
+        from AltyaziCeviriBaglantisi import install as install_translation
+        install_translation(page,format_grid,2+len(insert_controls))
         format_grid.setColumnStretch(0,2);format_grid.setColumnStretch(1,1)
         format_layout.setParent(None);self.footer.addLayout(format_grid,1)
         self.buttons=W.QHBoxLayout();self.buttons.setSpacing(8)

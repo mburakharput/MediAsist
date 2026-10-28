@@ -4,8 +4,9 @@ import sys
 from pathlib import Path
 
 MAPPING = {
+    'AltyaziCeviriBaglantisi.py': ['test_translation_connection.py','test_reference_composition.py','test_dual_studio.py'],
     'OrtakStudioAraclari.py': ['test_reference_composition.py','test_dual_studio.py','test_studio_workbench.py','test_compact_format_menu.py'],
-    'ReferansYerlesim.py': ['test_reference_composition.py','test_subtitle_export_formats.py','test_studio_workbench.py','test_studio_advanced.py','test_dual_studio.py','test_linked_video.py','test_compact_format_menu.py','test_encoding_and_speed.py'],
+    'ReferansYerlesim.py': ['test_translation_connection.py','test_reference_composition.py','test_subtitle_export_formats.py','test_studio_workbench.py','test_studio_advanced.py','test_dual_studio.py','test_linked_video.py','test_compact_format_menu.py','test_encoding_and_speed.py'],
     'ReferansSimgeleri.py': ['test_reference_icons.py','test_reference_composition.py','test_theme_paths.py'],
     'AltyaziDisAktar.py': ['test_subtitle_export_formats.py','test_subtitle_quick_format.py'],
     'GorselTema.py': ['test_theme_paths.py','test_compact_format_menu.py','test_studio_workbench.py','test_encoding_and_speed.py','test_studio_advanced.py'],
