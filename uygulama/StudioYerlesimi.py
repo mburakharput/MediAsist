@@ -26,11 +26,12 @@ class PreviewWorkspace(W.QSplitter):
         parent=self.parentWidget()
         if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
         lines=self.widget(1)
-        lines.setStyleSheet('QTableWidget { font-size: 10px; } QTableWidget::item { padding: 3px; } QHeaderView::section { font-size: 9px; padding: 3px; }' if compact else '')
+        # Retain the theme's readable font even when comparing two subtitles.
+        lines.setStyleSheet('QTableWidget::item { padding: 3px; } QHeaderView::section { padding: 3px; }' if compact else '')
         narrow=self.width()<1000
         time_width=max(110,lines.fontMetrics().horizontalAdvance('00:00:00,000')+34)
         if compact:
-            font=G.QFont(lines.font());font.setPixelSize(10);time_width=G.QFontMetrics(font).horizontalAdvance('00:00:00,000')+12
+            time_width=lines.fontMetrics().horizontalAdvance('00:00:00,000')+14
         for column,width in ((0,52 if compact else 55),(1,time_width if compact or narrow else 120),(2,time_width if compact or narrow else 120)):lines.setColumnWidth(column,width)
 
     def resizeEvent(self, event):

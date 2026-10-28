@@ -23,7 +23,13 @@ class SharedStudioTools(W.QFrame):
                         page.editor_layout.removeWidget(widget);layout.addWidget(widget)
                     self.panels[page]=panel;self.stack.addWidget(panel);page.shared_tools_panel=panel
                     if not getattr(page,'_shared_tools_wired',False):
-                        page.input_list.currentIndexChanged.connect(lambda *_,page=page:self.update_target(page));page._shared_tools_wired=True
+                        page.input_list.currentIndexChanged.connect(lambda *_,page=page:self.update_target(page))
+                        # Clicking a subtitle row must switch the target even if Qt
+                        # retains focus on the shared action buttons.
+                        page.lines.cellClicked.connect(lambda *_,page=page:self.select(page))
+                        page.lines.currentCellChanged.connect(lambda *_,page=page:self.select(page))
+                        page.text.cursorPositionChanged.connect(lambda page=page:self.select(page) if page.text.hasFocus() else None)
+                        page._shared_tools_wired=True
             self.enabled=True;self.show();self.select(self.workspace.active)
         elif self.enabled:
             self.enabled=False
