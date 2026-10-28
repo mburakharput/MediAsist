@@ -13,18 +13,18 @@ from EsAltyazi import companion_jobs
 from Yollar import ANA_KLASOR as BASE, KAYNAK_KLASORU as ASSETS
 PROFILE_FILE = BASE / 'Ayarlar' / 'profiller.json'
 STYLE = '''
-QWidget { font-family: "Calibri", "Segoe UI"; font-size: 14px; color: #17324d; }
+QWidget { font-family: "Segoe UI", "Calibri"; font-size: 10pt; color: #17324d; }
 QMainWindow, QWidget#workspace { background: #f5f8fb; }
 QFrame#sidebar { background: white; border: none; }
 QFrame#card { background: white; border: 1px solid #e4ebf1; border-radius: 16px; }
 QFrame#hero { background: #315e70; border-radius: 18px; }
 QFrame#preview { background: #edfafa; border: 1px solid #c9eeee; border-radius: 12px; }
 QLabel { background: transparent; border: none; }
-QLabel#title { font-size: 25px; font-weight: 600; color: #102e49; }
-QLabel#brandName { font-size: 20px; font-weight: 700; color: #102e49; }
-QLabel#section { font-size: 16px; font-weight: 600; }
-QLabel#muted { color: #647b8c; font-size: 12px; }
-QLabel#eyebrow { color: #009eae; font-size: 10px; font-weight: 600; }
+QLabel#title { font-size: 18pt; font-weight: 600; color: #102e49; }
+QLabel#brandName { font-size: 15pt; font-weight: 700; color: #102e49; }
+QLabel#section { font-size: 12pt; font-weight: 600; }
+QLabel#muted { color: #647b8c; font-size: 9pt; }
+QLabel#eyebrow { color: #009eae; font-size: 9pt; font-weight: 600; }
 QPushButton { background: #eef8fa; border: 1px solid #b6dfe5; border-radius: 11px; padding: 7px 12px; font-weight: 500; color: #4d677d; }
 QPushButton:hover { background: #e0f6f8; border-color: #70a9bc; }
 QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
@@ -1332,7 +1332,7 @@ def configure_app(app):
     for filename in ['calibri.ttf','calibrib.ttf','calibrii.ttf','calibril.ttf','SegUIVar.ttf','segoeui.ttf','segoeuib.ttf','seguisb.ttf','segoeuii.ttf','seguisym.ttf']:
         if (fonts/filename).is_file(): G.QFontDatabase.addApplicationFont(str(fonts/filename))
     family = 'Calibri' if 'Calibri' in G.QFontDatabase.families() else 'Segoe UI'
-    font = G.QFont(family,11); font.setHintingPreference(G.QFont.HintingPreference.PreferNoHinting); app.setFont(font)
+    font = G.QFont(family,10); font.setHintingPreference(G.QFont.HintingPreference.PreferNoHinting); app.setFont(font)
     app.setStyle('Fusion');app.setProperty('mediasist_theme',None)
     app.setApplicationName('MediAsist');app.setOrganizationName('MediAsist')
     app.setWindowIcon(G.QIcon(str(ASSETS/'tasarim'/'MediAsist.ico')))
