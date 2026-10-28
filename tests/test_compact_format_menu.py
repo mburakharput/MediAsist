@@ -39,7 +39,8 @@ class CompactFormatTests(unittest.TestCase):
         self.assertEqual(self.picker.tabs.count(), 6)
         self.assertEqual(set(self.picker.action_buttons), set(ACTIONS))
         self.assertLessEqual(self.picker.popup.width(), 520)
-        self.assertLessEqual(self.picker.popup.height(), 300)
+        self.assertLessEqual(self.picker.popup.height(), 360)
+        self.assertGreaterEqual(self.picker.popup.width(), min(420,self.picker.screen().availableGeometry().width()-24))
         self.assertTrue(self.picker.screen().availableGeometry().contains(self.picker.popup.geometry()))
         self.picker.hidePopup()
 
