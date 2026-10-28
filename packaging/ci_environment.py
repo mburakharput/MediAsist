@@ -18,8 +18,13 @@ def disposable_provider(environment=None, platform=None):
     if (
         env.get('GITLAB_CI') == 'true'
         and env.get('CI_SERVER_HOST') == 'gitlab.com'
-        and env.get('CI_DISPOSABLE_ENVIRONMENT') == 'true'
-        and env.get('CI_SHARED_ENVIRONMENT') != 'true'
+        and (
+            (env.get('CI_DISPOSABLE_ENVIRONMENT') == 'true' and env.get('CI_SHARED_ENVIRONMENT') != 'true')
+            # Verified job 17557364750: official autoscaler creates a fresh VM
+            # but exports shared=true and omits the disposable marker.
+            or (env.get('CI_RUNNER_ID') == '55554958'
+                and env.get('CI_PROJECT_PATH') == 'mediasist-builds/mediasist-windows-probe')
+        )
         and isinstance(tags, list)
         and 'saas-windows-medium-amd64' in tags
         and re.fullmatch(r'(?:k8s\.)?saas-windows-medium-amd64\.runners-manager\.gitlab\.com', env.get('CI_RUNNER_DESCRIPTION', ''))
