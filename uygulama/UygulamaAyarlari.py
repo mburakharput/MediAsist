@@ -56,7 +56,12 @@ def startup_size(settings,area):
     return min(width,area.width()),min(height,max(400,area.height()-32))
 
 def apply_preferences(window,values):
-    window.preferences=clean(values);window.media_recursive=window.preferences['recursive'];window.archive.poster_auto.setChecked(window.preferences['poster_auto']);window.pairing.tags.setChecked(window.preferences['subtitle_tags']);apply_theme(window.preferences['theme'])
+    window.preferences=clean(values)
+    app=W.QApplication.instance()
+    if app is not None:
+        point={'Küçük':9,'Normal':10,'Büyük':12}[window.preferences['ui_font_size']]
+        font=G.QFont(app.font());font.setPointSize(point);app.setFont(font)
+    window.media_recursive=window.preferences['recursive'];window.archive.poster_auto.setChecked(window.preferences['poster_auto']);window.pairing.tags.setChecked(window.preferences['subtitle_tags']);apply_theme(window.preferences['theme'])
     if getattr(window,'current_menu',None)=='Arşiv Düzenleyici':C.QTimer.singleShot(0,window.archive.auto_analyze_saved_root)
 
 def show_settings(owner):
@@ -116,5 +121,11 @@ def show_settings(owner):
                 elif KEYFILE.exists():KEYFILE.unlink()
             save(updated);apply_preferences(owner,updated);owner.return_to_workspace();owner.statusBar().showMessage('Ayarlar kaydedildi. Tema uygulandı; açılış tercihleri sonraki açılışta kullanılır.',10000)
         except Exception as exc:W.QMessageBox.warning(owner,'Ayarlar kaydedilemedi',str(exc))
-    bar=W.QHBoxLayout();bar.addStretch();bar.addWidget(button('Vazgeç',owner.return_to_workspace));bar.addWidget(button('Kaydet ve uygula',commit_settings,'primary'));outer.addLayout(bar)
+    def restore_defaults():
+        from PySide6.QtWidgets import QMessageBox
+        if QMessageBox.question(dialog,'Varsayılan tercihler','Yalnız görünüm, altyazı ve diğer uygulama tercihleri sıfırlansın mı? API anahtarları, profiller ve dosyalar korunur.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
+        reset=dict(DEFAULTS);reset['archive_root']=values.get('archive_root','')
+        reset['last_width']=values.get('last_width',1180);reset['last_height']=values.get('last_height',760)
+        save(reset);apply_preferences(owner,reset);owner.return_to_workspace()
+    bar=W.QHBoxLayout();bar.addWidget(button('Varsayılan tercihleri yükle',restore_defaults,tooltip='API anahtarlarını, profilleri ve kaynak dosyaları silmeden tercihleri sıfırlar.'));bar.addStretch();bar.addWidget(button('Vazgeç',owner.return_to_workspace));bar.addWidget(button('Kaydet ve uygula',commit_settings,'primary'));outer.addLayout(bar)
     owner.show_auxiliary('Ayarlar',dialog)
