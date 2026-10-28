@@ -18,6 +18,8 @@ class VideoVisibilityTests(unittest.TestCase):
             page.workbench.fit_preview(False);self.app.processEvents()
             self.assertTrue(page.video_panel.isHidden())
             self.assertTrue(page.lines.isVisible())
+            page.workbench.fit_preview(True)
+            self.assertEqual(page.lines.columnWidth(1),page.lines.fontMetrics().horizontalAdvance('00:00:00,000')+14)
             self.assertIn(page.preview_icon_button,page.file_bar.controls)
             self.assertIn(page.remove_video_button,page.file_bar.controls)
             self.assertIs(page.remove_video_button.parentWidget(),page.file_bar)

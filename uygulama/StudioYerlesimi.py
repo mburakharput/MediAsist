@@ -17,6 +17,7 @@ class PreviewWorkspace(W.QSplitter):
         if self.orientation()!=C.Qt.Orientation.Horizontal:self.setOrientation(C.Qt.Orientation.Horizontal)
         has_video=bool(getattr(self.widget(0),'path',None))
         self.widget(0).setVisible(has_video)
+        self.fit_columns(compact)
         if not has_video:
             self._preview_fit=None
             # Subtitle-only editing gets the entire row width, not a blank player.
@@ -24,7 +25,6 @@ class PreviewWorkspace(W.QSplitter):
             self.setMinimumHeight(height);self.setMaximumHeight(height)
             parent=self.parentWidget()
             if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
-            self.widget(1).setStyleSheet('')
             return
         signature=(compact,self.width())
         if getattr(self,'_preview_fit',None)!=signature:
@@ -36,6 +36,7 @@ class PreviewWorkspace(W.QSplitter):
         if self.minimumHeight()!=height:self.setMinimumHeight(height);self.setMaximumHeight(height)
         parent=self.parentWidget()
         if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
+    def fit_columns(self,compact):
         lines=self.widget(1)
         # Retain the theme's readable font even when comparing two subtitles.
         lines.setStyleSheet('QTableWidget::item { padding: 3px; } QHeaderView::section { padding: 3px; }' if compact else '')
