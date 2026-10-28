@@ -84,3 +84,43 @@ class ReferenceCompositionTests(unittest.TestCase):
   QtTest.QTest.keyClicks(p.text,'abc');self.assertTrue(p.text.toPlainText().endswith('abc'))
   QtTest.QTest.keyClick(p.text,UI.C.Qt.Key.Key_Z,UI.C.Qt.KeyboardModifier.ControlModifier)
   self.assertEqual(p.text.toPlainText(),'Örnek satır');self.assertEqual(p.cues[0]['text'],'Örnek satır')
+
+ def test_dual_preview_shrinks_to_viewport_and_menus_have_no_heading_gap(self):
+  p=self.page;before=self.a.read_bytes()
+  second=self.a.with_name('b.srt');second.write_bytes(before)
+  p.text.setPlainText('Taslak metin')
+  p.add_paths([second]);workspace=self.window.studio_workspace
+  self.assertIsNotNone(workspace.secondary)
+  for width in (1672,1360):
+   self.window.resize(width,940)
+   for _ in range(10):self.app.processEvents()
+   self.window.adapt_layouts()
+   for page,scroll in [(workspace.primary,workspace.primary_scroll),(workspace.secondary,workspace.secondary_scroll)]:
+    bench=page.workbench
+    self.assertTrue(bench.compact_preview)
+    self.assertLessEqual(bench.width(),scroll.viewport().width(),str((bench.minimumWidth(),bench.maximumWidth(),page is workspace.primary,self.window._reference_fit_signature[:3])))
+    self.assertGreater(bench.sizes()[0]/sum(bench.sizes()),.40)
+    self.assertLess(bench.sizes()[0]/sum(bench.sizes()),.51)
+    self.assertGreater(bench.sizes()[1]/sum(bench.sizes()),.49)
+    self.assertFalse([w for w in page.row_editor.findChildren(UI.W.QLabel) if w.text() in ('Metin işlemi','Kapsam') and not w.isHidden()])
+    self.assertTrue(self.window.shared_studio_tools.isAncestorOf(page.format_action))
+  right=workspace.secondary;right.lines.setFocus()
+  for _ in range(4):self.app.processEvents()
+  self.assertIs(workspace.active,right)
+  self.assertIn('b.srt',self.window.shared_studio_tools.target.text())
+  self.assertTrue(right.format_action.isVisible());self.assertFalse(p.format_action.isVisible())
+  right.format_action.choose('Kalın')
+  self.assertIn('<b>',right.cues[0]['text']);self.assertNotIn('<b>',p.cues[0]['text'])
+  from PySide6 import QtTest
+  right.format_scope.setFocus();self.app.processEvents()
+  QtTest.QTest.keyClick(right.format_scope,UI.C.Qt.Key.Key_Z,UI.C.Qt.KeyboardModifier.ControlModifier)
+  self.assertEqual(right.cues[0]['text'],'Örnek satır')
+  p.lines.setFocus()
+  for _ in range(4):self.app.processEvents()
+  self.assertIs(workspace.active,p);self.assertTrue(p.format_action.isVisible());self.assertFalse(right.format_action.isVisible())
+  workspace.dual_toggle.setChecked(False)
+  for _ in range(10):self.app.processEvents()
+  self.assertFalse(p.workbench.compact_preview)
+  self.assertIs(p.insert_row_buttons[0].parentWidget(),p.row_editor)
+  self.assertFalse(self.window.shared_studio_tools.isVisible())
+  self.assertEqual(self.a.read_bytes(),before);self.assertEqual(second.read_bytes(),before)

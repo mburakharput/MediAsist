@@ -87,6 +87,7 @@ class FileBar(W.QFrame):
 class RowEditor(W.QFrame):
     def __init__(self,page,heading,time_host,format_layout,actions,insert_controls):
         super().__init__();self.setObjectName('referenceEditor');self.page=page
+        self.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Fixed)
         self.grid=W.QGridLayout(self);self.grid.setContentsMargins(12,8,12,8);self.grid.setSpacing(6)
         self.grid.addWidget(heading,0,0,1,3)
         self.labels=[W.QLabel(text) for text in ('Başlangıç','Bitiş','Metin')]
@@ -99,10 +100,9 @@ class RowEditor(W.QFrame):
             widget=format_layout.itemAt(i).widget()
             if isinstance(widget,W.QLabel):widget.hide()
         format_grid=W.QGridLayout();format_grid.setHorizontalSpacing(12)
-        format_grid.addWidget(W.QLabel('Metin işlemi'),0,0);format_grid.addWidget(W.QLabel('Kapsam'),0,1)
-        format_grid.addWidget(page.format_action,1,0);format_grid.addWidget(page.format_scope,1,1)
+        format_grid.addWidget(page.format_action,0,0);format_grid.addWidget(page.format_scope,0,1)
         page.format_action.setMaximumWidth(260);page.format_scope.setMaximumWidth(200)
-        for column,control in enumerate(insert_controls,2):format_grid.addWidget(control,1,column)
+        for column,control in enumerate(insert_controls,2):format_grid.addWidget(control,0,column)
         format_grid.setColumnStretch(0,2);format_grid.setColumnStretch(1,1)
         format_layout.setParent(None);self.footer.addLayout(format_grid,1)
         self.buttons=W.QHBoxLayout();self.buttons.setSpacing(8)
@@ -203,7 +203,7 @@ def arrange_video(panel):
     clock=W.QLabel();clock.setObjectName('transportClock');clock.setMinimumWidth(108)
     def update_clock(*_):
         def stamp(ms):seconds=max(0,ms)//1000;return f'{seconds//60:02}:{seconds%60:02}'
-        clock.setText(stamp(panel.player.position())+' / '+stamp(panel.player.duration()))
+        clock.setText(stamp(panel.player.position()) if getattr(panel,'reference_compact',False) else stamp(panel.player.position())+' / '+stamp(panel.player.duration()))
         clock.setToolTip(panel.clock.text())
     panel.player.errorOccurred.connect(lambda error,text:panel.studio.owner.statusBar().showMessage('Video açılamadı: '+text,10000))
     panel.player.positionChanged.connect(update_clock);panel.player.durationChanged.connect(update_clock);update_clock();bar.addWidget(clock)
@@ -216,6 +216,7 @@ def arrange_video(panel):
     for widget in (panel.filename,panel.technical_label,panel.embedded_tracks,panel.export_copy_button,panel.volume,panel.message):form.addWidget(widget)
     action=W.QWidgetAction(menu);action.setDefaultWidget(details);menu.addAction(action);options.setMenu(menu);bar.addWidget(options)
     layout.addWidget(transport)
+    panel._reference_update_clock=update_clock
     panel.transport=transport;panel.transport_menu=menu;panel.transport_clock=clock;panel.transport_options=options
     panel.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Preferred)
     body.hide()
@@ -242,6 +243,8 @@ def arrange_window(window):
     for control,name in [(window.settings_button,'settings'),(window.install_button,'components'),(window.update_button,'update')]:
         control.setIcon(icon(name));control.setProperty('referenceSidebarAction',True);control.setStyleSheet('QPushButton { text-align: left; border-color: transparent; }')
 
+    from OrtakStudioAraclari import SharedStudioTools
+    window.shared_studio_tools=SharedStudioTools(window)
     window._reference_icons=IconTheme(window)
     window._reference_fit=ViewportFit(window)
     adapt_window(window)
@@ -250,9 +253,10 @@ def arrange_window(window):
 def adapt_window(window):
     if not hasattr(window,'studio_workspace'):return
     workspace=window.studio_workspace
-    signature=(window.width(),window.height(),W.QApplication.instance().styleSheet(),tuple((id(page),(workspace.primary_scroll if page is workspace.primary else workspace.secondary_scroll).viewport().width()) for page in workspace.editors))
+    signature=(window.width(),window.height(),workspace.dual_toggle.isChecked(),W.QApplication.instance().styleSheet(),tuple((id(page),(workspace.primary_scroll if page is workspace.primary else workspace.secondary_scroll).viewport().width()) for page in workspace.editors))
     if getattr(window,'_reference_fit_signature',None)==signature:return
     window._reference_fit_signature=signature
+    window.shared_studio_tools.sync(workspace.secondary is not None and workspace.dual_toggle.isChecked())
     apply_scale(window)
     for page in workspace.editors:
         scroll=workspace.primary_scroll if page is workspace.primary else workspace.secondary_scroll
@@ -260,9 +264,26 @@ def adapt_window(window):
         if fit is not None and id(scroll.viewport()) not in fit.watched:
             scroll.viewport().installEventFilter(fit);fit.watched.add(id(scroll.viewport()))
         available=max(480,scroll.viewport().width())
+        compact=workspace.secondary is not None and workspace.dual_toggle.isChecked()
+        panel=page.video_panel;panel.reference_compact=compact
+        if compact:
+            panel.setMinimumWidth(190);panel.surface.setMinimumSize(190,120)
+            panel.transport.layout().setContentsMargins(4,3,4,3);panel.transport.layout().setSpacing(2)
+            for button in (panel.play_button,panel.previous_cue_button,panel.next_cue_button,panel.mute_button):button.setFixedSize(20,26);button.setIconSize(C.QSize(16,16))
+            panel.position.setMinimumWidth(20);panel.transport_clock.setMinimumWidth(34);panel.speed_button.setMinimumWidth(28)
+            panel.speed_button.setToolButtonStyle(C.Qt.ToolButtonStyle.ToolButtonIconOnly)
+            page.workbench_host.setFixedWidth(max(440,available-34))
+            page.row_editor.setFixedWidth(max(440,available-34))
+        else:
+            panel.transport.layout().setContentsMargins(8,5,8,5);panel.transport.layout().setSpacing(5)
+            panel.speed_button.setToolButtonStyle(C.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            page.workbench_host.setMinimumWidth(0);page.workbench_host.setMaximumWidth(16777215)
+            page.row_editor.setMinimumWidth(0);page.row_editor.setMaximumWidth(16777215)
+        panel._reference_update_clock()
+        page.workbench.fit_preview(compact)
         page.file_bar.reflow(available)
         page.row_editor.reflow(max(400,available-34))
-        page.row_editor.setMinimumWidth(0);page.row_editor.layout().invalidate();page.row_editor.layout().activate()
+        page.row_editor.layout().invalidate();page.row_editor.layout().activate()
         box=page.preview_split.widget(0);box.setMinimumWidth(0);box.layout().invalidate();box.layout().activate()
         page.preview_split.setMinimumWidth(0);page.setMinimumWidth(0);page.layout().invalidate();page.layout().activate()
 

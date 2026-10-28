@@ -19,7 +19,11 @@ PATHS={
 }
 
 def icon(name,color=None):
-    if color is None:color='#dbe6f0' if W.QApplication.palette().color(G.QPalette.ColorRole.Window).lightness()<128 else '#102e49'
+    if color is None:
+        app=W.QApplication.instance()
+        theme=app.property('mediasist_theme')
+        dark=theme=='Koyu' if theme in ('Koyu','Açık') else app.palette().color(G.QPalette.ColorRole.Window).lightness()<128
+        color='#dbe6f0' if dark else '#102e49'
     svg=f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{PATHS[name]}</g></svg>'
     pix=G.QPixmap(48,48);pix.setDevicePixelRatio(2);pix.fill(C.Qt.GlobalColor.transparent)
     painter=G.QPainter(pix);QtSvg.QSvgRenderer(C.QByteArray(svg.encode())).render(painter,C.QRectF(0,0,24,24));painter.end()

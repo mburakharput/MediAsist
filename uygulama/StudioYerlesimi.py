@@ -1,5 +1,5 @@
 """Responsive subtitle workbench; moving controls never replaces editor state."""
-from PySide6 import QtCore as C, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 
 class PreviewWorkspace(W.QSplitter):
@@ -12,15 +12,31 @@ class PreviewWorkspace(W.QSplitter):
         self.setStretchFactor(1, 2)
         self.setMinimumWidth(0)
 
-    def resizeEvent(self, event):
-        if self.orientation()!=C.Qt.Orientation.Horizontal or not getattr(self,'_configured',False):
-            self.setOrientation(C.Qt.Orientation.Horizontal);self.setSizes([470,530]);self._configured=True
-        height=max(280,min(440,round(self.width()*.47/2)+48))
+    def fit_preview(self, compact=False):
+        self.compact_preview=compact
+        if self.orientation()!=C.Qt.Orientation.Horizontal:self.setOrientation(C.Qt.Orientation.Horizontal)
+        signature=(compact,self.width())
+        if getattr(self,'_preview_fit',None)!=signature:
+            self._preview_fit=signature
+            ratio=.45 if compact else .47
+            self.setSizes([round(self.width()*ratio),round(self.width()*(1-ratio))])
+        video_width=self.sizes()[0]
+        height=max(220 if compact else 280,min(340 if compact else 440,round(video_width*9/16)+48))
         if self.minimumHeight()!=height:self.setMinimumHeight(height);self.setMaximumHeight(height)
+        parent=self.parentWidget()
+        if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
         lines=self.widget(1)
-        compact=self.width()<1000
-        for column,width in ((0,42 if compact else 55),(1,85 if compact else 120),(2,85 if compact else 120),(4,65 if compact else 90)):lines.setColumnWidth(column,width)
+        lines.setStyleSheet('QTableWidget { font-size: 10px; } QTableWidget::item { padding: 3px; } QHeaderView::section { font-size: 9px; padding: 3px; }' if compact else '')
+        narrow=self.width()<1000
+        time_width=max(110,lines.fontMetrics().horizontalAdvance('00:00:00,000')+34)
+        if compact:
+            font=G.QFont(lines.font());font.setPixelSize(10);time_width=G.QFontMetrics(font).horizontalAdvance('00:00:00,000')+12
+        for column,width in ((0,34 if compact else 55),(1,time_width if compact or narrow else 120),(2,time_width if compact or narrow else 120),(4,48 if compact else 65 if narrow else 90)):lines.setColumnWidth(column,width)
+
+    def resizeEvent(self, event):
+        self.fit_preview(getattr(self,'compact_preview',False))
         super().resizeEvent(event)
+
 
 
 def disclosure(title, content, parent_layout):
@@ -74,7 +90,8 @@ def install(page, box, recap_layout):
     page.layout().removeWidget(page.video_panel)
     page.workbench = PreviewWorkspace(page.video_panel, page.lines)
     page.lines.setMinimumHeight(220)
-    layout.insertWidget(0, page.workbench, 3)
+    page.workbench_host=W.QWidget();page.workbench_host.setProperty('previewHost',True);host_layout=W.QVBoxLayout(page.workbench_host);host_layout.setContentsMargins(0,0,0,0);host_layout.addWidget(page.workbench)
+    layout.insertWidget(0, page.workbench_host, 3)
     box.setMinimumHeight(0)
     page.preview_split.setMinimumHeight(0)
     # Keep time and text adjacent, with a clear label above the active row.

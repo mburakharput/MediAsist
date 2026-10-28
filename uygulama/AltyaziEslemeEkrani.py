@@ -26,7 +26,7 @@ class PairPage(W.QWidget):
         for control in (self.tags,self.forced,self.sdh):
             control.setChecked(True);control.toggled.connect(self.refresh);options.addWidget(control)
         options.addStretch();outer.addLayout(options);self.direction.currentIndexChanged.connect(self.refresh)
-        matchbar=ActionGrid([button('Elle eşleştir',self.manual_pair),button('Otomatik eşleştir',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='Seçilen yönde adlandırır; altyazıları videoların yanına taşır. Önce son işlem planını gösterir.')]);fl.addLayout(matchbar)
+        matchbar=ActionGrid([button('Elle eşleştir',self.manual_pair),button('Otomatik eşleştir',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='Seçilen yönde adlandırır; altyazıları videoların yanına taşır. Önce son işlem planını gösterir.')],columns=2);self.match_actions=matchbar;fl.addLayout(matchbar)
         outer.addWidget(label('Video kendi klasöründe kalır; altyazı yanına kaydedilir. Mevcut dosyaların üzerine yazılmaz.','muted',True))
         self.note=label('Dosyaları veya klasörleri bu alana sürükleyebilirsiniz. Belirsiz eşleşmeler uygulanmaz.','muted',True);outer.addWidget(self.note)
     def add_files(self,video):

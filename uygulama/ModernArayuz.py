@@ -110,8 +110,9 @@ def button(text, command, role=None, tooltip=None):
 
 class ActionGrid(W.QGridLayout):
     """Related actions keep their reference columns while the window scales."""
-    def __init__(self,controls):
+    def __init__(self,controls,columns=None):
         super().__init__();self.setHorizontalSpacing(10);self.setVerticalSpacing(8)
+        self.reference_columns=columns
         self.controls=list(controls);self._columns=None;self.reflow()
 
     def set_controls(self,controls):
@@ -123,7 +124,7 @@ class ActionGrid(W.QGridLayout):
         margins=parent.layout().contentsMargins() if parent and parent.layout() else C.QMargins(16,0,16,0)
         available=max(0,parent.width()-margins.left()-margins.right()) if parent else 0
         count=len(self.controls)
-        preferred=count if count<=4 else min(4,(count+1)//2)
+        preferred=self.reference_columns or (count if count<=4 else min(4,(count+1)//2))
         columns=max(1,preferred)
         if columns==self._columns:return
         for control in self.controls:self.removeWidget(control)
