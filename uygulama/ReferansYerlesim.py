@@ -206,7 +206,9 @@ def arrange_video(panel):
     panel.position.setMinimumWidth(60);bar.addWidget(panel.position,1)
     clock=W.QLabel();clock.setObjectName('transportClock');clock.setMinimumWidth(108)
     def update_clock(*_):
-        def stamp(ms):seconds=max(0,ms)//1000;return f'{seconds//60:02}:{seconds%60:02}'
+        def stamp(ms):
+            seconds=max(0,ms)//1000
+            return f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
         clock.setText(stamp(panel.player.position()) if getattr(panel,'reference_compact',False) else stamp(panel.player.position())+' / '+stamp(panel.player.duration()))
         clock.setToolTip(panel.clock.text())
     panel.player.errorOccurred.connect(lambda error,text:panel.studio.owner.statusBar().showMessage('Video açılamadı: '+text,10000))
