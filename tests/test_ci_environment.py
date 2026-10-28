@@ -42,6 +42,21 @@ class DisposableEnvironmentTests(unittest.TestCase):
         self.assertEqual(build_commit(dict(CI_COMMIT_SHA='a' * 40)), 'local-unverified')
         self.assertEqual(build_commit(dict(GITHUB_SHA='not-a-commit')), 'local-unverified')
 
+    def test_verified_official_autoscaler_metadata(self):
+        env = self.gitlab()
+        env.pop('CI_DISPOSABLE_ENVIRONMENT')
+        env.update(CI_SHARED_ENVIRONMENT='true', CI_RUNNER_ID='55554958',
+                   CI_PROJECT_PATH='mediasist-builds/mediasist-windows-probe')
+        self.assertEqual(require_disposable_windows(env, 'nt'), 'gitlab')
+        for key in ('CI_RUNNER_ID', 'CI_PROJECT_PATH', 'CI_RUNNER_DESCRIPTION',
+                    'CI_RUNNER_TAGS', 'CI_JOB_ID', 'CI_SERVER_HOST', 'GITLAB_CI'):
+            invalid = dict(env); invalid.pop(key)
+            with self.subTest(missing=key), self.assertRaises(SystemExit):
+                require_disposable_windows(invalid, 'nt')
+        for change in ({'CI_RUNNER_ID':'123'}, {'CI_PROJECT_PATH':'other/project'}):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                require_disposable_windows(dict(env, **change), 'nt')
+
 
 if __name__ == '__main__':
     unittest.main()
