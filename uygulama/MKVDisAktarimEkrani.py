@@ -20,7 +20,20 @@ def install(page,layout):
     page.clip_button=button('Video kesiti al',lambda:inspect_then(page,clip_dialog),tooltip='Başlangıç ve bitiş zamanı seçerek yeni MP4, MKV veya WebM kaydedin.')
     row.addWidget(page.merge_tracks_button);row.addWidget(page.clip_button);row.addStretch()
     # Keep the primary media workflows above the file queue so they are discoverable.
-    layout.insertWidget(0,frame)
+    page.operation_tabs=W.QTabWidget()
+    tasks=[
+        ('Ayıkla','Listeden dosyayı seçin; temizleme planını inceleyin veya bir parçayı ayrı dosyaya çıkarın.',page.extract_menu_button),
+        ('Birleştir','Listeden başlangıç dosyasını seçin; diğer dosyaları ekleyip aktarılacak izleri işaretleyin.',page.merge_tracks_button),
+        ('Kesit al','Listeden videoyu seçin; başlangıç, bitiş ve çıktı biçimini belirleyin.',page.clip_button),
+    ]
+    for title,description,control in tasks:
+        row.removeWidget(control)
+        tab=W.QWidget();body=W.QVBoxLayout(tab)
+        body.addWidget(label(description,'muted',True))
+        body.addWidget(control,0,C.Qt.AlignmentFlag.AlignLeft)
+        page.operation_tabs.addTab(tab,title)
+    frame.deleteLater()
+    layout.insertWidget(0,page.operation_tabs)
     page.track_controller.grid.cellDoubleClicked.connect(lambda *_:inspect_then(page,extraction_dialog))
 
 
