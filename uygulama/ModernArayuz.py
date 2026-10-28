@@ -1071,13 +1071,27 @@ class MainWindow(W.QMainWindow):
         self.logo_label.setAlignment(C.Qt.AlignmentFlag.AlignCenter);self.logo_label.setFixedHeight(48);sl.addWidget(self.logo_label)
         self.brand_name=label('MediAsist');self.brand_name.setObjectName('brandName');self.brand_name.setAlignment(C.Qt.AlignmentFlag.AlignCenter);self.brand_name.setFixedHeight(26);sl.addWidget(self.brand_name);sl.addSpacing(4)
         self.nav={}
-        for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
+        for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','İşlem Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
         sl.addStretch();self.sidebar_layout=sl;self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button)
         from update_ui import display_version
         from update_config import CONFIG
-        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');sl.addWidget(self.version_label)
         self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button)
+        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');self.version_label.setAlignment(C.Qt.AlignmentFlag.AlignLeft|C.Qt.AlignmentFlag.AlignVCenter)
+        # Installed release version opens its matching published Windows installer.
+        from html import escape as html_escape
+        from urllib.parse import quote
+        release_version=CONFIG['version'];release_tag=CONFIG['tag_prefix']+release_version
+        installer_name=CONFIG['asset_prefix']+'-'+release_version+'-Setup-x64.exe'
+        installer_url=('https://github.com/'+CONFIG['repository']+'/releases/download/'
+                       +quote(release_tag,safe='')+'/'+quote(installer_name,safe=''))
+        self.version_label.setTextFormat(C.Qt.TextFormat.RichText)
+        self.version_label.setText('<a href="'+html_escape(installer_url,quote=True)+'">'+html_escape(display_version(release_version))+'</a>')
+        self.version_label.setOpenExternalLinks(True)
+        self.version_label.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.version_label.setToolTip('Bu sürümün Windows kurulum dosyasını GitHub üzerinden indir.')
+        self.version_label.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        sl.addWidget(self.version_label)
         for control in (self.settings_button,self.install_button):
             control.setCheckable(True)
             control.setObjectName('sidebar_action')
@@ -1089,7 +1103,8 @@ class MainWindow(W.QMainWindow):
         self.stop_button=button('Durdur',self.stop_task)
         self.statusBar().addPermanentWidget(self.stop_button);self.stop_button.hide()
         self.notice_panel=W.QFrame();self.notice_panel.setObjectName('card');nl=W.QHBoxLayout(self.notice_panel)
-        self.notice_text=W.QPlainTextEdit();self.notice_text.setReadOnly(True);self.notice_text.setMaximumHeight(125);nl.addWidget(self.notice_text,1)
+        self.notice_text=W.QLabel();self.notice_text.setWordWrap(False);self.notice_text.setObjectName('noticeText');self.notice_text.setMaximumHeight(32);nl.addWidget(self.notice_text,1)
+        self.notice_panel.setMaximumHeight(54)
         nl.addWidget(button('Kapat',self.notice_panel.hide));wl.addWidget(self.notice_panel);self.notice_panel.hide()
         self.stack=W.QStackedWidget(); self.stack.setContentsMargins(18,18,18,12); wl.addWidget(self.stack,1); outer.addWidget(workspace,1)
         from ModernModuller import ReviewPage,MKVPage,RecoveryPage,ArchivePage,wire_naming
@@ -1107,7 +1122,9 @@ class MainWindow(W.QMainWindow):
         from OtomatikSenkronEkrani import AutoSyncPage
         self.auto_sync=AutoSyncPage(self);self.studio_tabs.addTab(self.auto_sync,'Toplu senkron');self.studio_tabs.setTabToolTip(2,'Birden fazla altyazıyı ses analiziyle otomatik senkronla')
         self.mkv=MKVPage(self); self.recovery=RecoveryPage(self)
-        for name,widget in [('Arşiv Düzenleyici',self.archive),('İsimlendirme',self.naming),('Altyazı Stüdyosu',self.studio_tabs),('MKV Merkezi',self.mkv),('Kurtarma Merkezi',self.recovery)]:
+        from IslemMerkezi import OperationCenter
+        self.operation_center=OperationCenter(self)
+        for name,widget in [('Arşiv Düzenleyici',self.archive),('İsimlendirme',self.naming),('Altyazı Stüdyosu',self.studio_tabs),('MKV Merkezi',self.mkv),('İşlem Merkezi',self.operation_center),('Kurtarma Merkezi',self.recovery)]:
             self.pages[name]=widget; widget.setObjectName('workspace')
             scroll=W.QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(widget); scroll.setMinimumWidth(0)
             self.stack.addWidget(scroll)
@@ -1127,7 +1144,8 @@ class MainWindow(W.QMainWindow):
 
     def show_notice(self,title,text,level='info',scope=None):
         self._notice_scope=scope or getattr(self,'current_menu',None)
-        self.notice_text.setPlainText(title+'\n'+str(text));self.notice_panel.show()
+        summary=str(title)+' · '+str(text).replace('\n',' ')[:160]
+        self.notice_text.setText(summary);self.notice_text.setToolTip(str(text));self.notice_panel.show()
         self.notice_panel.setAccessibleName(title)
         self.statusBar().showMessage(title,7000)
 
@@ -1281,11 +1299,12 @@ class MainWindow(W.QMainWindow):
             self.statusBar().showMessage('Önce devam eden işlemi tamamlayın.',6000);return False
         from ModernModuller import Task
         worker=Task(function,self);self._task=worker;state={}
+        self.operation_center.record('Sürüyor','İşlem başlatıldı.')
         self.stack.setEnabled(False)
         if hasattr(self,'archive'):self.archive.archive_check_button.setText('İşlem sürüyor…')
         for b in self.nav.values():b.setEnabled(False)
         self.stop_button.show();self.stop_button.setEnabled(True)
-        worker.progress.connect(lambda text:self.statusBar().showMessage(text))
+        worker.progress.connect(lambda text:(self.statusBar().showMessage(text),self.operation_center.record('Sürüyor',text)))
         worker.result.connect(lambda result:state.update(result=result))
         worker.error.connect(lambda error:state.update(error=error))
         def finished():
@@ -1293,8 +1312,11 @@ class MainWindow(W.QMainWindow):
             if hasattr(self,'archive'):self.archive.archive_check_button.setText('Arşivi kontrol et')
             for b in self.nav.values():b.setEnabled(True)
             worker.deleteLater()
-            if 'error' in state:W.QMessageBox.warning(self,'İşlem tamamlanamadı',state['error'])
+            if 'error' in state:
+                self.operation_center.record('Hata',state['error'])
+                W.QMessageBox.warning(self,'İşlem tamamlanamadı',state['error'])
             else:
+                self.operation_center.record('Durduruldu' if worker.cancel.is_set() else 'Başarılı','İşlem tamamlandı.')
                 self.statusBar().showMessage('Durduruldu; tamamlanan dosyaların sonuçları korundu.' if worker.cancel.is_set() else 'İşlem tamamlandı.',6000)
                 try:completed(state.get('result'))
                 except Exception as exc:W.QMessageBox.warning(self,'Sonuç görüntülenemedi',str(exc))

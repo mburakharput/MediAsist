@@ -52,7 +52,7 @@ class IconTheme(C.QObject):
     def refresh(self):
         window=self.window
         adapt_window(window)
-        for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','recovery')):control.setIcon(icon(name,'white' if control.isChecked() else None))
+        for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','operation','recovery')):control.setIcon(icon(name,'white' if control.isChecked() else None))
         for control,name in [(window.settings_button,'settings'),(window.install_button,'components'),(window.update_button,'update')]:control.setIcon(icon(name))
         for page in window.studio_workspace.editors:
             for control,name in [(page.add_subtitle_button,'add'),(page.remove_input_button,'close'),(page.preview_icon_button,'video'),(page.encoding_button,'studio')]:control.setIcon(icon(name))
