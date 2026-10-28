@@ -52,7 +52,7 @@ class IconTheme(C.QObject):
     def refresh(self):
         window=self.window
         adapt_window(window)
-        for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','recovery')):control.setIcon(icon(name,'white' if control.isChecked() else None))
+        for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','operation','recovery')):control.setIcon(icon(name,'white' if control.isChecked() else None))
         for control,name in [(window.settings_button,'settings'),(window.install_button,'components'),(window.update_button,'update')]:control.setIcon(icon(name))
         for page in window.studio_workspace.editors:
             for control,name in [(page.add_subtitle_button,'add'),(page.remove_input_button,'close'),(page.preview_icon_button,'video'),(page.encoding_button,'studio')]:control.setIcon(icon(name))
@@ -70,17 +70,18 @@ class FileBar(W.QFrame):
         if widget in self.controls:self.controls.remove(widget)
         self.controls.insert(max(0,min(index,len(self.controls))),widget);self.reflow()
     def reflow(self,width=None):
-        signature=tuple(id(widget) for widget in self.controls)
+        # Rebuild the action grid only when the usable width changes tier.
+        # The old fixed single row clipped controls in dual subtitle mode.
+        available=width if width is not None else self.width()
+        columns=3 if available<720 else (5 if available<1040 else len(self.controls))
+        signature=(tuple(id(widget) for widget in self.controls),columns)
         if signature==self._signature:return
         self._signature=signature
         while self.grid.count():self.grid.takeAt(0)
         for column in range(12):self.grid.setColumnStretch(column,0)
-        column=0
-        for widget in self.controls:
-            if isinstance(widget,W.QPushButton) and widget.text()=='Yan yana düzenle':
-                self.grid.addItem(W.QSpacerItem(0,0,W.QSizePolicy.Policy.Expanding,W.QSizePolicy.Policy.Minimum),0,column);self.grid.setColumnStretch(column,1);column+=1
-            self.grid.addWidget(widget,0,column);column+=1
-
+        for index,widget in enumerate(self.controls):
+            self.grid.addWidget(widget,index//columns,index%columns)
+        for column in range(columns):self.grid.setColumnStretch(column,1 if column==1 else 0)
     def resizeEvent(self,event):self.reflow();super().resizeEvent(event)
 
 
@@ -162,8 +163,18 @@ def arrange_editor(page,heading,time_host):
     page.input_toolbar.removeWidget(page.stats);page.secondary_tools.addWidget(page.stats)
     # A compact video action retains access even when the preview is collapsed.
     page.input_toolbar.removeWidget(page.video_panel.open_button);page.video_panel.open_button.hide()
-    video=W.QToolButton();video.setIcon(icon('video'));video.setToolTip('Video önizleme');video.setAccessibleName('Video önizleme');video.clicked.connect(page.video_panel.open_related_video)
-    page.input_toolbar.addWidget(video);page.preview_icon_button=video
+    video=W.QToolButton();video.setIcon(icon('video'));video.setText('Video önizleme');video.setToolButtonStyle(C.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    video.setToolTip('Eş videoyu seçip açın; video dosyasını sürükleyerek de önizleyebilirsiniz.')
+    video.setAccessibleName('Video önizleme');video.clicked.connect(page.video_panel.open_related_video)
+    page.input_toolbar.insertWidget(1,video);page.preview_icon_button=video
+    remove_video=W.QToolButton()
+    remove_video.setText('Videoyu kaldır')
+    remove_video.setToolTip('Önizlemedeki videoyu kaldırır; video dosyasını diskten silmez.')
+    remove_video.setAccessibleName('Videoyu kaldır')
+    remove_video.clicked.connect(page.video_panel.remove_video)
+    page.input_toolbar.insertWidget(page.input_toolbar.indexOf(page.remove_input_button)+1,remove_video)
+    page.remove_video_button=remove_video
+    page.remove_video_button.setEnabled(bool(page.video_panel.path))
     page.input_toolbar.removeWidget(page.encoding_button);page.encoding_button.setIcon(page.style().standardIcon(W.QStyle.StandardPixmap.SP_FileDialogDetailedView));page.input_toolbar.addWidget(page.encoding_button)
     page.input_toolbar.addStretch(1)
     from ModernArayuz import button
@@ -187,7 +198,10 @@ def finish_tools(page):
         layout.removeWidget(toggle);layout.removeWidget(body)
     tools=page.transform_body.layout()
     tools.addWidget(page.ass_controls['toggle']);tools.addWidget(page.ass_controls['panel'])
-    for toggle,body in [(page.transform_toggle,page.transform_body),(page.recap_toggle,page.recap_body)]:layout.addWidget(toggle);layout.addWidget(body)
+    # Tools belong immediately under the file toolbar, not below the editor.
+    # Keep the original widgets/signals, so every action retains its behavior.
+    for index,widget in enumerate((page.transform_toggle,page.transform_body,page.recap_toggle,page.recap_body),1):
+        page.layout().insertWidget(index,widget)
 
 
 def white_icon(button):
@@ -206,7 +220,9 @@ def arrange_video(panel):
     panel.position.setMinimumWidth(60);bar.addWidget(panel.position,1)
     clock=W.QLabel();clock.setObjectName('transportClock');clock.setMinimumWidth(108)
     def update_clock(*_):
-        def stamp(ms):seconds=max(0,ms)//1000;return f'{seconds//60:02}:{seconds%60:02}'
+        def stamp(ms):
+            seconds=max(0,ms)//1000
+            return f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
         clock.setText(stamp(panel.player.position()) if getattr(panel,'reference_compact',False) else stamp(panel.player.position())+' / '+stamp(panel.player.duration()))
         clock.setToolTip(panel.clock.text())
     panel.player.errorOccurred.connect(lambda error,text:panel.studio.owner.statusBar().showMessage('Video açılamadı: '+text,10000))
@@ -249,6 +265,13 @@ def arrange_window(window):
 
     from OrtakStudioAraclari import SharedStudioTools
     window.shared_studio_tools=SharedStudioTools(window)
+    from StudioTurkceDenetim import install as install_turkish_review
+    install_turkish_review(window)
+    # In dual mode show the active editor's single shared tool strip above both columns.
+    tools=window.shared_studio_tools
+    tools_layout=workspace.layout()
+    tools_layout.removeWidget(tools)
+    tools_layout.insertWidget(0,tools)
     window._reference_icons=IconTheme(window)
     window._reference_fit=ViewportFit(window)
     adapt_window(window)
@@ -297,8 +320,7 @@ def apply_scale(window):
     app=W.QApplication.instance();scale=max(.72,min(1.12,round(min(window.width()/1672,window.height()/940),2)))
     base=app.styleSheet()
     if base:
-        def size(match):return str(max(1,round(float(match[1])*scale)))+'px'
-        scaled=re.sub(r'(\d+(?:\.\d+)?)px',size,base)
+        scaled=re.sub(r'(font-size:\s*)?(\d+(?:\.\d+)?)px',lambda m:m[0] if m[1] else str(max(1,round(float(m[2])*scale)))+'px',base)
         scaled=re.sub(r'font-size:\s*(\d+)px',lambda match:'font-size: '+str(max(10,int(match[1])))+'px',scaled)
         if window.styleSheet()!=scaled:window.setStyleSheet(scaled)
     window.logo_label.parentWidget().setFixedWidth(round(238*scale))

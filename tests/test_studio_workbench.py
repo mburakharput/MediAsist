@@ -105,9 +105,9 @@ class WorkbenchTests(unittest.TestCase):
         p=self.page;panel=p.video_panel;panel.path=self.a
         p.cues.append(dict(start=5000,end=7000,text='İkinci satır'))
         p.render();before=self.a.read_bytes()
-        with patch.object(panel.player,'duration',return_value=10000),patch.object(panel.player,'pause') as pause,patch.object(panel.player,'setPosition') as seek:
+        with patch.object(panel.player,'duration',return_value=10000),patch.object(panel.player,'play') as play,patch.object(panel.player,'setPosition') as seek:
             p.lines.setCurrentCell(1,3);p.lines.cellClicked.emit(1,3)
-            pause.assert_called_once();seek.assert_called_once_with(5000)
+            play.assert_called_once();seek.assert_called_once_with(5000)
         self.assertEqual(p.text.toPlainText(),'İkinci satır')
         self.assertEqual(self.a.read_bytes(),before)
 

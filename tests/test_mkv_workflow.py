@@ -35,6 +35,7 @@ class MKVWorkflowTests(unittest.TestCase):
         self.page.grid.setCurrentCell(-1,-1)
         with self.assertRaises(ValueError): MKV.selected_path(self.page)
     def test_extraction_keeps_cleaning_and_export_actions_separate(self):
-        actions=self.page.extract_menu_button.menu().actions()
-        self.assertEqual([a.text() for a in actions],
-                         ['Altyazı izlerini temizle','Ses / video / altyazı parçasını dışa aktar'])
+        self.assertIsNot(self.page.clean_tracks_button,self.page.extract_menu_button)
+        with patch.object(MKV,'cleaning_plan') as clean,patch.object(MKV,'inspect_then') as inspect:
+            self.page.clean_tracks_button.click();clean.assert_called_once_with(self.page);inspect.assert_not_called()
+            self.page.extract_menu_button.click();inspect.assert_called_once_with(self.page,MKV.extraction_dialog)
