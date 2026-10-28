@@ -187,7 +187,10 @@ def finish_tools(page):
         layout.removeWidget(toggle);layout.removeWidget(body)
     tools=page.transform_body.layout()
     tools.addWidget(page.ass_controls['toggle']);tools.addWidget(page.ass_controls['panel'])
-    for toggle,body in [(page.transform_toggle,page.transform_body),(page.recap_toggle,page.recap_body)]:layout.addWidget(toggle);layout.addWidget(body)
+    # Tools belong immediately under the file toolbar, not below the editor.
+    # Keep the original widgets/signals, so every action retains its behavior.
+    for index,widget in enumerate((page.transform_toggle,page.transform_body,page.recap_toggle,page.recap_body),1):
+        page.layout().insertWidget(index,widget)
 
 
 def white_icon(button):
@@ -249,6 +252,11 @@ def arrange_window(window):
 
     from OrtakStudioAraclari import SharedStudioTools
     window.shared_studio_tools=SharedStudioTools(window)
+    # In dual mode show the active editor's single shared tool strip above both columns.
+    tools=window.shared_studio_tools
+    tools_layout=workspace.layout()
+    tools_layout.removeWidget(tools)
+    tools_layout.insertWidget(0,tools)
     window._reference_icons=IconTheme(window)
     window._reference_fit=ViewportFit(window)
     adapt_window(window)
