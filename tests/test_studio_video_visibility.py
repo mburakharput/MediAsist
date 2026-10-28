@@ -20,6 +20,9 @@ class VideoVisibilityTests(unittest.TestCase):
             self.assertTrue(page.lines.isVisible())
             self.assertEqual(page.input_toolbar.indexOf(page.preview_icon_button),1)
             self.assertEqual(page.preview_icon_button.text(),'Video önizleme')
+            self.assertEqual(page.remove_video_button.text(),'Videoyu kaldır')
+            self.assertFalse(page.remove_video_button.isEnabled())
+            self.assertLess(page.input_toolbar.indexOf(page.remove_input_button),page.input_toolbar.indexOf(page.remove_video_button))
         finally:owner.close();owner.deleteLater()
 
 if __name__=='__main__':unittest.main()
