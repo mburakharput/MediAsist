@@ -100,14 +100,18 @@ class ArchivePage(W.QWidget):
         head=W.QHBoxLayout();titles=W.QVBoxLayout();titles.addWidget(label('Arşiv düzenleyici','title'));titles.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Yeni bölümler için dizi kimliği, bölüm adları ve klasör düzeni hazırlanır.','muted'));head.addLayout(titles);head.addStretch();self.archive_check_button=button('Arşivi kontrol et',self.check_archive,'primary')
         self.missing_button=button('Eksik bölümlere bağlantı ara',lambda:self.open_missing_links(),tooltip='Önce Arşivi kontrol et ile yayımlanmış eksikleri belirleyin. Ardından bu düğmeyle kaynak aramasını açın.');self.missing_button.setEnabled(False);head.addWidget(self.missing_button)
         self.archive_check_button.setToolTip('Seçtiğiniz klasördeki film ve dizileri listeler; çevrimiçi bölüm bilgileriyle eksik bölümleri kontrol eder. Dosyalar değiştirilmez.')
-        head.addWidget(self.archive_check_button);head.addWidget(button('Arşiv seç',self.choose_analysis_root))
+        head.addWidget(self.archive_check_button)
         self.subtitle_check_button=button('Altyazıları kontrol et',self.audit)
         self.subtitle_check_button.setToolTip('Seçtiğiniz klasörde eksik, eşleşmeyen veya eşleşmesi belirsiz ayrı altyazı dosyalarını bulur. Dosya adlarına göre çalışır; dosyalar değiştirilmez.')
         head.addWidget(self.subtitle_check_button);layout.addLayout(head)
-        integrity_bar=W.QHBoxLayout();self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button);integrity_bar.addStretch();layout.addLayout(integrity_bar)
+        integrity_bar=W.QHBoxLayout();integrity_bar.setSpacing(8)
+        self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');integrity_bar.addWidget(self.add_button)
+        self.archive_select_button=button('Arşiv seç',self.choose_analysis_root);integrity_bar.addWidget(self.archive_select_button)
+        self.integrity_button=button('Dosya bütünlüğü / kopyalar',self.open_integrity,tooltip='Dosyaları silmeden aynı içerikli kopyaları bulur; SHA-256 kaydıyla sonraki değişiklikleri karşılaştırır.');integrity_bar.addWidget(self.integrity_button)
+        integrity_bar.addStretch();layout.addLayout(integrity_bar)
         body=W.QHBoxLayout();body.setSpacing(14);layout.addLayout(body,1);left=W.QVBoxLayout();left.setSpacing(12);body.addLayout(left,1)
-        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');fl.addLayout(bar)
-        file_toolbar=W.QHBoxLayout();file_toolbar.addWidget(self.add_button);self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addStretch();fl.addLayout(file_toolbar)
+        f,fl=card();left.addWidget(f,3);bar=W.QHBoxLayout();bar.addWidget(label('Taşınacak dosyalar','section'));bar.addStretch();fl.addLayout(bar)
+        file_toolbar=W.QHBoxLayout();self.apply_button=button('Onayla ve uygula',self.apply,'primary',tooltip='İşaretli dosyaların taşıma planını gösterir. Klasörleme yalnız son onayınızla başlar.');file_toolbar.addStretch();fl.addLayout(file_toolbar)
         self.grid=table(['','MEVCUT DOSYA','YENİ KONUM / HEDEF','DURUM']);self.grid.setColumnWidth(0,40);self.grid.horizontalHeader().setSectionResizeMode(1,W.QHeaderView.ResizeMode.Stretch);self.grid.horizontalHeader().setSectionResizeMode(2,W.QHeaderView.ResizeMode.Stretch);self.grid.setMinimumHeight(180);self.grid.itemChanged.connect(self.checked);self.grid.cellDoubleClicked.connect(lambda row,col:self.edit_row(row));fl.addWidget(self.grid)
         from ModernArayuz import ActionGrid
         actions=ActionGrid([button('Dizi / sezon bilgisi',self.edit_selected),button('İşaretlileri listeden çıkar',self.remove),button('Tümünü seç / kaldır',self.toggle_all),self.apply_button]);fl.addLayout(actions)
@@ -772,7 +776,9 @@ class MKVPage(W.QWidget):
         super().__init__(); self.owner=owner; self.jobs=[]; self.folder=None
         layout=W.QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(14)
         layout.addWidget(label('MKV Merkezi','title')); layout.addWidget(label('Dosya, klasör veya ZIP / RAR ekleyin. Ses ve altyazı parçalarını inceleyin; otomatik kuralı kullanın veya korunacakları kendiniz seçin.','muted'))
-        actions=W.QHBoxLayout(); actions.addWidget(button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
+        file_entry=W.QHBoxLayout()
+        self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary');file_entry.addWidget(self.add_button);file_entry.addStretch();layout.addLayout(file_entry)
+        actions=W.QHBoxLayout(); actions.addWidget(button('Listeyi temizle',self.clear_list,tooltip='Eklenen dosyaları yalnız listeden çıkarır ve bekleyen işlem planını kapatır. Diskteki kaynak dosyaları silmez.')); self.clean_button=button('Onayla ve uygula',self.clean,'primary',tooltip='Hazır durumundaki dosyaların ses ve altyazı planını son onayla uygular. Kalıcı yedek tercihi Ayarlar’dadır.'); actions.addWidget(button('Durdur',owner.stop_task)); actions.addStretch()
         f,fl=card(); fl.addWidget(label('İşlenecek MKV dosyaları','section'));fl.addLayout(actions); self.grid=table(['DOSYA','KORUNACAK','ÇIKARILACAK','VARSAYILAN','DURUM']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(4,180);self.grid.setMinimumHeight(130);self.grid.setMaximumHeight(190);fl.addWidget(self.grid);layout.addWidget(f)
         from MKVParcaSecimi import TrackController
         self.track_controller=TrackController(self,layout)
@@ -830,7 +836,8 @@ class RecoveryPage(W.QWidget):
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.findings=[];self.folder=None
         layout=W.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(18);layout.addWidget(label('Kurtarma Merkezi','title'));layout.addWidget(label('Kalıntıları inceleyin, yedeği doğrulayın, mevcut dosyalara dokunmadan geri yükleyin.','muted'))
-        bar=W.QHBoxLayout();bar.addWidget(button('Klasör seç ve tara',self.scan,'primary',tooltip='Seçtiğiniz klasördeki yedekleri ve yarım kalmış MKV işlemlerini dosyaları değiştirmeden tarar.'));bar.addWidget(button('Seçili yedeği önizle / geri yükle',self.restore));bar.addStretch()
+        file_entry=W.QHBoxLayout();self.scan_button=button('Klasör seç ve tara',self.scan,'primary',tooltip='Seçtiğiniz klasördeki yedekleri ve yarım kalmış MKV işlemlerini dosyaları değiştirmeden tarar.');file_entry.addWidget(self.scan_button);file_entry.addStretch();layout.addLayout(file_entry)
+        bar=W.QHBoxLayout();bar.addWidget(button('Seçili yedeği önizle / geri yükle',self.restore));bar.addStretch()
         f,fl=card();fl.addWidget(label('Yedekler ve kurtarma sonuçları','section'));fl.addLayout(bar);self.grid=table(['DOSYA','TÜR','BOYUT','KURTARMA DURUMU','MKV YAPISI','V / S / A','AÇIKLAMA']);self.grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.ResizeMode.Stretch);self.grid.setColumnWidth(3,210);self.grid.setMinimumHeight(200);fl.addWidget(self.grid);layout.addWidget(f,2)
         logbar=W.QHBoxLayout();logbar.addWidget(label('İşlem geçmişi','section'));logbar.addStretch();logbar.addWidget(button('İşlem günlüklerini göster',self.history));logbar.addWidget(button('Taşımayı / adlandırmayı geri al',self.undo_move));layout.addLayout(logbar)
         self.history_search=W.QLineEdit();self.history_search.setPlaceholderText('İşlem geçmişinde ara (dosya, hata, hedef…)');self.history_search.setClearButtonEnabled(True)
