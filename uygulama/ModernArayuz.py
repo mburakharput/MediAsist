@@ -584,7 +584,10 @@ class StudioPage(W.QWidget):
         self.format_action.setMaxVisibleItems(20)
         self.format_action.activated.connect(self.apply_format)
         tools.addWidget(self.format_action,2)
-        self.format_scope = combo(['Seçili tablo satırları','Seçili metin','Satırın tamamı','İmleç konumu','Metnin başı','Metnin sonu'])
+        from ScopeCombo import ScopeCombo
+        self.format_scope = ScopeCombo()
+        self.format_scope.addItems(['Seçili tablo satırları','Seçili metin','Satırın tamamı','İmleç konumu','Metnin başı','Metnin sonu'])
+        self.format_scope.setToolTip('Uygulama yeri: seçili metin, satır, imleç veya metnin başı/sonu. Seçili kapsam korunur.')
         self.lines.cellClicked.connect(self.format_table_selection)
         self.text.selectionChanged.connect(self.format_text_selection)
         tools.addWidget(self.format_scope,1)
