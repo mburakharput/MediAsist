@@ -41,9 +41,9 @@ MAPPING = {
     'Profiller.py': ['test_engines.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_naming_usability.py', 'test_regressions.py', 'test_safety_and_zip.py'],
 }
 
-def main():
+def main(full=False):
     try:
-        changed = subprocess.check_output(
+        changed = [] if full else subprocess.check_output(
             ["git", "diff", "--name-only", "HEAD^1", "HEAD"],
             text=True, stderr=subprocess.DEVNULL,
         ).splitlines()
@@ -78,4 +78,4 @@ def main():
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(full='--all' in sys.argv[1:]))

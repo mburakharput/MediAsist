@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 runner = runpy.run_path(str(ROOT / 'packaging' / 'pr_tests.py'))
 
 class PRTestRunnerTests(unittest.TestCase):
-    def run_with_files(self, changed, codes):
+    def run_with_files(self, changed, codes, full=False):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tests') as folder:
             root = Path(folder)
             (root / 'tests').mkdir()
@@ -20,7 +20,7 @@ class PRTestRunnerTests(unittest.TestCase):
             try:
                 os.chdir(root)
                 with patch('subprocess.check_output', return_value=changed), patch('subprocess.call', side_effect=codes) as calls:
-                    result = runner['main']()
+                    result = runner['main'](full=full)
                     return result, calls.call_args_list
             finally:
                 os.chdir(old)
@@ -45,6 +45,11 @@ class PRTestRunnerTests(unittest.TestCase):
         result, calls = self.run_with_files('tests/test_beta.py\n', [0])
         self.assertEqual(result, 0)
         self.assertEqual(calls[0].args[0][-2], 'test_beta.py')
+
+    def test_full_mode_runs_all_files_even_when_change_is_focused(self):
+        result, calls = self.run_with_files('tests/test_beta.py\n', [0, 0], full=True)
+        self.assertEqual(result, 0)
+        self.assertEqual([c.args[0][-2] for c in calls], ['test_alpha.py', 'test_beta.py'])
 
 if __name__ == '__main__':
     unittest.main()
