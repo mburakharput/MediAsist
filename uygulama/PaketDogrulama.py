@@ -44,7 +44,10 @@ def run():
         window.grab().save(str(options.dogrula.with_suffix('.png')))
         result['qt_style']=app.style().metaObject().className()
         result['header_height']=window.archive.grid.horizontalHeader().height()
-        assert result['header_height']>=38,'Tema tablo başlıklarına uygulanmadı'
+        result['ui_scale']=getattr(window,'_reference_scale',1.0)
+        result['required_header_height']=round(38*result['ui_scale'])
+        assert result['qt_style']=='QStyleSheetStyle','Uygulama teması yüklenmedi'
+        assert result['header_height']>=result['required_header_height'],'Tema tablo başlıklarına uygulanmadı'
         from PySide6.QtGui import QPixmap,QImageReader
         result['image_formats']=[bytes(x).decode() for x in QImageReader.supportedImageFormats()]
         for icon in ['check.svg','down.svg']:
