@@ -98,6 +98,7 @@ if __name__=='__main__':
     if not installer.is_file():raise SystemExit('Expected installer missing')
     digest=hashlib.sha256(installer.read_bytes()).hexdigest()
     (output/(installer.name+'.sha256')).write_text(digest+'  '+installer.name+'\n',encoding='ascii')
-    provenance={'app':app,'version':version,'commit':os.environ.get('GITHUB_SHA','local-unverified'),'sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
+    from ci_environment import build_commit,disposable_provider
+    provenance={'app':app,'version':version,'commit':build_commit(),'ci_provider':disposable_provider() or 'local','sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
     (output/'build-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
     print(installer)
