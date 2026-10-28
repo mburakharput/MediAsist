@@ -70,17 +70,18 @@ class FileBar(W.QFrame):
         if widget in self.controls:self.controls.remove(widget)
         self.controls.insert(max(0,min(index,len(self.controls))),widget);self.reflow()
     def reflow(self,width=None):
-        signature=tuple(id(widget) for widget in self.controls)
+        # Rebuild the action grid only when the usable width changes tier.
+        # The old fixed single row clipped controls in dual subtitle mode.
+        available=width if width is not None else self.width()
+        columns=3 if available<720 else (5 if available<1040 else len(self.controls))
+        signature=(tuple(id(widget) for widget in self.controls),columns)
         if signature==self._signature:return
         self._signature=signature
         while self.grid.count():self.grid.takeAt(0)
         for column in range(12):self.grid.setColumnStretch(column,0)
-        column=0
-        for widget in self.controls:
-            if isinstance(widget,W.QPushButton) and widget.text()=='Yan yana düzenle':
-                self.grid.addItem(W.QSpacerItem(0,0,W.QSizePolicy.Policy.Expanding,W.QSizePolicy.Policy.Minimum),0,column);self.grid.setColumnStretch(column,1);column+=1
-            self.grid.addWidget(widget,0,column);column+=1
-
+        for index,widget in enumerate(self.controls):
+            self.grid.addWidget(widget,index//columns,index%columns)
+        for column in range(columns):self.grid.setColumnStretch(column,1 if column==1 else 0)
     def resizeEvent(self,event):self.reflow();super().resizeEvent(event)
 
 
