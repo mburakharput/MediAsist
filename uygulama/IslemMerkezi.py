@@ -20,4 +20,5 @@ class OperationCenter(W.QWidget):
         self.table.insertRow(0)
         self.table.setItem(0,0,W.QTableWidgetItem(state))
         self.table.setItem(0,1,W.QTableWidgetItem(message))
+        while self.table.rowCount()>500:self.table.removeRow(self.table.rowCount()-1)
         self.status.setText(message if state=='Sürüyor' else 'Devam eden işlem yok.')

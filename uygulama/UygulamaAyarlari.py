@@ -69,6 +69,10 @@ def apply_preferences(window,values):
         app.setProperty('subtitle_preview_contrast',window.preferences['subtitle_preview_contrast'])
         app.setProperty('mediasist_theme',None)
     window.media_recursive=window.preferences['recursive'];window.archive.poster_auto.setChecked(window.preferences['poster_auto']);window.pairing.tags.setChecked(window.preferences['subtitle_tags']);apply_theme(window.preferences['theme'])
+    if hasattr(window,'version_label'):
+        text=window.version_label.text()
+        text=re.sub(r'<a(?: style="[^"]*")? ', '<a style="color:'+('#7cdae5' if window.preferences['theme']=='Koyu' else '#176278')+'" ',text)
+        window.version_label.setText(text)
     if hasattr(window,'studio_workspace'):
         for page in window.studio_workspace.editors:
             if page.video_panel is not None:page.video_panel.surface.update()

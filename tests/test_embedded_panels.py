@@ -26,11 +26,11 @@ class EmbeddedPanels(unittest.TestCase):
         layout=self.w.sidebar_layout
         self.assertLess(layout.indexOf(self.w.settings_button),layout.indexOf(self.w.install_button))
         self.assertLess(layout.indexOf(self.w.install_button),layout.indexOf(self.w.version_label))
-        self.assertLess(layout.indexOf(self.w.version_label),layout.indexOf(self.w.update_button))
-        self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.update_button)
+        self.assertGreater(layout.indexOf(self.w.version_label),layout.indexOf(self.w.update_button))
+        self.assertEqual(layout.itemAt(layout.count()-1).widget(),self.w.version_label)
         from update_ui import display_version
         from update_config import CONFIG
-        self.assertEqual(self.w.version_label.text(),display_version(CONFIG['version']))
+        self.assertIn('>'+display_version(CONFIG['version'])+'</a>',self.w.version_label.text())
     def test_only_sidebar_update_control_and_no_redundant_footer(self):
         from update_ui import install_qt
         from update_config import CONFIG
@@ -73,7 +73,7 @@ class EmbeddedPanels(unittest.TestCase):
         previous=self.w.stack.currentWidget()
         W.QMessageBox.warning(self.w,'Uyarı','Dosya değiştirilmedi.')
         self.assertIs(self.w.stack.currentWidget(),previous);self.assertTrue(self.w.notice_panel.isVisible())
-        self.assertIn('Dosya değiştirilmedi',self.w.notice_text.toPlainText());self.assertIsNone(self.app.activeModalWidget())
+        self.assertIn('Dosya değiştirilmedi',self.w.notice_text.text());self.assertIsNone(self.app.activeModalWidget())
     def test_component_scan_ready_does_not_download_and_missing_requires_approval(self):
         self.w.repair_components=Mock()
         with patch.object(M,'installation_checks',return_value=[('ffmpeg','Hazır','Ses','', '')]):

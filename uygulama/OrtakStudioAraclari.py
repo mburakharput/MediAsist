@@ -51,3 +51,7 @@ class SharedStudioTools(W.QFrame):
         if current is None or not self.enabled:return
         for page,panel in self.panels.items():
             if current is page or page.isAncestorOf(current) or current is panel or panel.isAncestorOf(current):self.select(page);return
+    def resizeEvent(self,event):
+        direction=W.QBoxLayout.Direction.TopToBottom if self.width()<1200 else W.QBoxLayout.Direction.LeftToRight
+        for page in self.panels:page.row_editor.footer.setDirection(direction)
+        super().resizeEvent(event)

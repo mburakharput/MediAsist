@@ -27,7 +27,7 @@ class SidebarUpdateStatusTests(unittest.TestCase):
         section=ui.split('sl.addStretch();self.sidebar_layout=sl',1)[1].split('outer.addWidget(sidebar)',1)[0]
         self.assertLess(section.index('sl.addWidget(self.settings_button)'),section.index('sl.addWidget(self.install_button)'))
         self.assertLess(section.index('sl.addWidget(self.install_button)'),section.index('sl.addWidget(self.version_label)'))
-        self.assertLess(section.index('sl.addWidget(self.version_label)'),section.index('sl.addWidget(self.update_button)'))
+        self.assertGreater(section.index('sl.addWidget(self.version_label)'),section.index('sl.addWidget(self.update_button)'))
         self.assertIn("control.setObjectName('sidebar_action')",section)
         self.assertIn('QPushButton#sidebar_action',ui)
 

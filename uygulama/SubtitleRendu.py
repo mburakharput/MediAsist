@@ -79,7 +79,9 @@ class SubtitlePainter:
         block=G.QTextBlockFormat();block.setAlignment((C.Qt.AlignmentFlag.AlignLeft,C.Qt.AlignmentFlag.AlignHCenter,C.Qt.AlignmentFlag.AlignRight)[(alignment-1)%3]);cursor.mergeBlockFormat(block)
         fmt=G.QTextCharFormat();outline=G.QPen(G.QColor(options.get('border_color','#000000')))
         contrast=app.property('subtitle_preview_contrast') if app else None
-        outline.setWidthF(max(1.0 if contrast is not False else 0,options.get('outline',2)*scale));outline.setJoinStyle(C.Qt.PenJoinStyle.RoundJoin)
+        if contrast is False:outline.setStyle(C.Qt.PenStyle.NoPen)
+        else:outline.setWidthF(max(1.0,options.get('outline',2)*scale))
+        outline.setJoinStyle(C.Qt.PenJoinStyle.RoundJoin)
         fmt.setTextOutline(outline if options.get('outline',2)>0 else G.QPen(C.Qt.PenStyle.NoPen));cursor.mergeCharFormat(fmt)
         document.setTextWidth(max(10,rect.width()*.92))
         document.setTextWidth(min(rect.width()*.92,max(1,document.idealWidth())))

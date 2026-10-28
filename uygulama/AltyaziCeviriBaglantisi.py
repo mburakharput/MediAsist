@@ -130,7 +130,8 @@ def translate_selection(page):
     def work(cancel,progress):
         if cancel.is_set():return None
         progress('Seçili metin çeviriliyor…')
-        return translate_text(connection,original)
+        translated=translate_text(connection,original)
+        return None if cancel.is_set() else translated
     def done(translated):
         if translated is None:return
         if page.path!=source_path or page.cues is not source_cues or page.active_row!=row or page.text.toPlainText()!=source_text:

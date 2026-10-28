@@ -18,7 +18,7 @@ class InlineUtilityTests(unittest.TestCase):
   self.w.studio.path=None;self.w.review.reviews=[];self.w.close();self.w.deleteLater();self.app.processEvents()
   for g in reversed(self.guards):g.stop()
   self.temp.cleanup()
- def find_button(self,text):return next(b for b in self.w.stack.currentWidget().findChildren(W.QPushButton) if b.text()==text)
+ def find_button(self,text):return next(b for b in self.w.stack.currentWidget().findChildren(W.QAbstractButton) if b.text()==text or b.accessibleName()==text)
  def test_settings_is_inline_cancel_does_not_save(self):
   self.w.navigate('MKV Merkezi');original=self.w.mkv
   with patch.object(W.QDialog,'exec',side_effect=AssertionError('Separate window')):self.w.show_settings()

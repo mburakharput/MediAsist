@@ -63,7 +63,8 @@ class IconTheme(C.QObject):
 
 class FileBar(W.QFrame):
     def __init__(self,page,controls):
-        super().__init__();self.setObjectName('referenceFileBar');self.controls=list(controls);self._signature=None
+        super().__init__();self.page=page;self.setObjectName('referenceFileBar');self.controls=list(controls);self._signature=None
+        self.setSizePolicy(W.QSizePolicy.Policy.Ignored,W.QSizePolicy.Policy.Preferred)
         self.grid=FileGrid(self);self.grid.setContentsMargins(10,8,10,8);self.grid.setSpacing(8)
         self.reflow()
     def insertWidget(self,index,widget):
@@ -73,7 +74,7 @@ class FileBar(W.QFrame):
         # Rebuild the action grid only when the usable width changes tier.
         # The old fixed single row clipped controls in dual subtitle mode.
         available=width if width is not None else self.width()
-        columns=3 if available<720 else (5 if available<1040 else len(self.controls))
+        columns=2 if available<600 else (3 if available<720 else (5 if available<1040 else len(self.controls)))
         signature=(tuple(id(widget) for widget in self.controls),columns)
         if signature==self._signature:return
         self._signature=signature
@@ -82,7 +83,13 @@ class FileBar(W.QFrame):
         for index,widget in enumerate(self.controls):
             self.grid.addWidget(widget,index//columns,index%columns)
         for column in range(columns):self.grid.setColumnStretch(column,1 if column==1 else 0)
-    def resizeEvent(self,event):self.reflow();super().resizeEvent(event)
+    def resizeEvent(self,event):
+        workspace=getattr(self.page,'column_workspace',None)
+        if workspace is not None:
+            scroll=workspace.primary_scroll if self.page is workspace.primary else workspace.secondary_scroll
+            self.reflow(scroll.viewport().width())
+        else:self.reflow()
+        super().resizeEvent(event)
 
 
 class RowEditor(W.QFrame):
@@ -184,7 +191,7 @@ def arrange_editor(page,heading,time_host):
     for control in [page.add_subtitle_button,page.remove_input_button]+actions.controls:
         if control.text() in icons:control.setIcon(icon(icons[control.text()],'white' if control.objectName()=='primary' else None))
     old_queue=page.input_toolbar;page.layout().removeItem(old_queue)
-    page.file_bar=FileBar(page,[page.add_subtitle_button,page.input_list,page.remove_input_button,page.preview_icon_button,page.encoding_button,page.quick_save])
+    page.file_bar=FileBar(page,[page.add_subtitle_button,page.input_list,page.remove_input_button,page.remove_video_button,page.preview_icon_button,page.encoding_button,page.quick_save])
     page.layout().insertWidget(0,page.file_bar);page.input_toolbar=page.file_bar.grid
     old_queue.setParent(None);page._original_input_toolbar=old_queue
     page.layout().setSpacing(8)
@@ -257,7 +264,7 @@ def arrange_window(window):
     layout.addWidget(label('Altyazı Stüdyosu','title'));layout.addWidget(tabs,1);window.page_wrappers['Altyazı Stüdyosu'].setWidget(shell);window.studio_shell=shell
     sidebar=window.logo_label.parentWidget();sidebar.setFixedWidth(238);sl=sidebar.layout();sl.removeWidget(window.logo_label);sl.removeWidget(window.brand_name)
     brand=W.QHBoxLayout();brand.setSpacing(10);window.logo_label.setFixedSize(42,42);window.brand_name.setAlignment(C.Qt.AlignmentFlag.AlignVCenter|C.Qt.AlignmentFlag.AlignLeft);brand.addWidget(window.logo_label);brand.addWidget(window.brand_name,1);sl.insertLayout(0,brand)
-    for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','recovery')):
+    for control,name in zip(window.nav.values(),('archive','naming','studio','mkv','operation','recovery')):
         control.setIcon(icon(name,'white' if control.isChecked() else None));control.setIconSize(C.QSize(22,22))
         control.toggled.connect(lambda checked,control=control,name=name:control.setIcon(icon(name,'white' if checked else None)))
     for control,name in [(window.settings_button,'settings'),(window.install_button,'components'),(window.update_button,'update')]:
@@ -323,7 +330,7 @@ def apply_scale(window):
         scaled=re.sub(r'(font-size:\s*)?(\d+(?:\.\d+)?)px',lambda m:m[0] if m[1] else str(max(1,round(float(m[2])*scale)))+'px',base)
         scaled=re.sub(r'font-size:\s*(\d+)px',lambda match:'font-size: '+str(max(10,int(match[1])))+'px',scaled)
         if window.styleSheet()!=scaled:window.setStyleSheet(scaled)
-    window.logo_label.parentWidget().setFixedWidth(round(238*scale))
+    window.logo_label.parentWidget().setFixedWidth(max(220,round(238*scale)))
     window._reference_scale=scale
     window.logo_label.setScaledContents(True);window.logo_label.setFixedSize(round(42*scale),round(42*scale))
     for button in window.nav.values():button.setIconSize(C.QSize(round(22*scale),round(22*scale)))

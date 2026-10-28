@@ -98,7 +98,7 @@ class PageNoticeTests(unittest.TestCase):
         self.app=UI.W.QApplication.instance() or UI.W.QApplication([])
         self.window=UI.W.QMainWindow();self.addCleanup(self.window.deleteLater)
         w=self.window
-        w.current_menu='Altyazı Stüdyosu';w.notice_panel=UI.W.QFrame(w);w.notice_text=UI.W.QPlainTextEdit(w)
+        w.current_menu='Altyazı Stüdyosu';w.notice_panel=UI.W.QFrame(w);w.notice_text=UI.W.QLabel(w)
         w.clear_page_notice=lambda:UI.MainWindow.clear_page_notice(w)
         w.stack=UI.W.QStackedWidget();w.page_wrappers={name:UI.W.QWidget() for name in ['Altyazı Stüdyosu','Ayarlar']}
         for page in w.page_wrappers.values():w.stack.addWidget(page)
@@ -108,7 +108,7 @@ class PageNoticeTests(unittest.TestCase):
         UI.MainWindow.show_notice(w,'İşlem uygulanamadı','Önceki sayfanın hatası','warning')
         self.assertFalse(w.notice_panel.isHidden())
         UI.MainWindow.navigate(w,'Ayarlar')
-        self.assertTrue(w.notice_panel.isHidden());self.assertEqual(w.notice_text.toPlainText(),'')
+        self.assertTrue(w.notice_panel.isHidden());self.assertEqual(w.notice_text.text(),'')
         self.assertEqual(w.current_menu,'Ayarlar')
     def test_same_page_keeps_its_notice(self):
         w=self.window;UI.MainWindow.show_notice(w,'Uyarı','Açıklama')
