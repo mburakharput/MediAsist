@@ -1134,7 +1134,15 @@ class MainWindow(W.QMainWindow):
     def show_auxiliary(self,name,widget):
         old=self.aux_wrappers.get(name)
         scroll=W.QScrollArea();scroll.setWidgetResizable(True);widget.setObjectName('workspace');scroll.setWidget(widget)
-        self.aux_wrappers[name]=scroll;self.stack.addWidget(scroll)
+        # One consistent navigation control for every auxiliary workspace.
+        shell=W.QWidget();shell.setObjectName('workspace')
+        shell_layout=W.QVBoxLayout(shell);shell_layout.setContentsMargins(10,8,10,8);shell_layout.setSpacing(4)
+        back=button('← Geri',self.return_to_workspace,tooltip='Önceki ana çalışma alanına dön.')
+        back.setAccessibleName('Geri');back.setObjectName('auxiliaryBack')
+        navigation=W.QHBoxLayout();navigation.addWidget(back);navigation.addStretch()
+        shell_layout.addLayout(navigation);shell_layout.addWidget(scroll,1)
+        shell.auxiliary_back_button=back
+        self.aux_wrappers[name]=shell;self.stack.addWidget(shell)
         if old is not None:self.stack.removeWidget(old);old.deleteLater()
         self.navigate(name)
 
