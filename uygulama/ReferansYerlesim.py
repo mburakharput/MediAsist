@@ -101,6 +101,8 @@ class RowEditor(W.QFrame):
             if isinstance(widget,W.QLabel):widget.hide()
         format_grid=W.QGridLayout();format_grid.setHorizontalSpacing(12)
         format_grid.addWidget(page.format_action,0,0);format_grid.addWidget(page.format_scope,0,1)
+        page.format_scope.setAccessibleName('Metin işleminin kapsamı')
+        page.format_scope.setToolTip('İşlemin seçili metne, seçili tablo satırlarına veya satırın tamamına uygulanacağını seçin.')
         page.format_action.setMaximumWidth(260);page.format_scope.setMaximumWidth(200)
         for column,control in enumerate(insert_controls,2):format_grid.addWidget(control,0,column)
         from AltyaziCeviriBaglantisi import install as install_translation

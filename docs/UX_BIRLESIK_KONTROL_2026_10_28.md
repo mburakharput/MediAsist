@@ -32,3 +32,7 @@ PR22 yeniden incelendi. Runtime girdileri/uygunsuz modül adlarının yanlış u
 
 ## Tek aday dalı
 Mevcut PR başları çok ebeveynli bir birleşim commitinde korunur; kaynak değişiklikler yeniden oynatılmaz. Aday PR yalnız test çalıştırır, ana dal/kurulum/paket/yayın değişmez. Bu aday üzerindeki kapsamlı Windows test sonucu ayrıca beklenir.
+
+
+## Büyük altyazı ve erişilebilirlik
+5.000 satırlık sentetik Türkçe altyazı açıldı, son satır seçildi ve kaynak baytları korunarak doğrulandı. Yerel ölçüm: yükleme 0,279 saniye, son satıra seçim 0,006 saniye; bu bir genel donanım performans garantisi değildir. large-subtitle-result.json. Görsel başlığı kaldırılan kapsam kutusuna ekran okuyucu adı ve açıklayıcı tooltip eklendi; yerleşim değiştirilmedi.
