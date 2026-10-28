@@ -19,7 +19,10 @@ def import_inputs(owner,inputs,destination,recursive=True,studio_page=None):
                 except ValueError:pass
             value=path
             info=path.stat();key=(destination,str(path.resolve()).casefold(),info.st_size,info.st_mtime_ns)
-            if key in seen:continue
+            # Subtitle Studio may reopen a previously staged archive after its
+            # subtitles were removed from the working list. Archive/naming jobs
+            # retain the existing duplicate guard to avoid repeated plans.
+            if key in seen and destination!='Altyazı Stüdyosu':continue
             versions.add(key)
         filtered.append(value)
     if not filtered:
