@@ -326,7 +326,10 @@ class VideoPanel(W.QFrame):
 
     def jump_to_cue(self):
         cue=self.cue()
-        if cue:self.player.pause();self.seek(cue['start'])
+        if cue:
+            self.seek(cue['start'])
+            self.play_until=None
+            self.player.play()
 
     def play_cue(self):
         cue=self.cue()
