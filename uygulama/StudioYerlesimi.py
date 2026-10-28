@@ -15,6 +15,16 @@ class PreviewWorkspace(W.QSplitter):
     def fit_preview(self, compact=False):
         self.compact_preview=compact
         if self.orientation()!=C.Qt.Orientation.Horizontal:self.setOrientation(C.Qt.Orientation.Horizontal)
+        has_video=bool(getattr(self.widget(0),'path',None))
+        self.widget(0).setVisible(has_video)
+        if not has_video:
+            # Subtitle-only editing gets the entire row width, not a blank player.
+            height=420 if compact else 500
+            self.setMinimumHeight(height);self.setMaximumHeight(height)
+            parent=self.parentWidget()
+            if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
+            self.widget(1).setStyleSheet('')
+            return
         signature=(compact,self.width())
         if getattr(self,'_preview_fit',None)!=signature:
             self._preview_fit=signature

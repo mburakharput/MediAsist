@@ -71,7 +71,7 @@ def import_inputs(owner,inputs,destination,recursive=True,studio_page=None):
             else:
                 owner.studio_tabs.setCurrentWidget(getattr(owner,'studio_workspace',owner.studio))
                 if subtitles:studio.add_paths(subtitles)
-                elif videos:studio.open_video_path(videos[0],inspect_embedded=True)
+                if videos:studio.open_video_path(videos[0],inspect_embedded=True)
         elif destination=='İsimlendirme' and found['origins']:
             owner.naming.add_imported(videos,found['metadata'],found['origins'])
             owner.navigate('İsimlendirme')

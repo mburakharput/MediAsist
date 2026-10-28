@@ -162,8 +162,18 @@ def arrange_editor(page,heading,time_host):
     page.input_toolbar.removeWidget(page.stats);page.secondary_tools.addWidget(page.stats)
     # A compact video action retains access even when the preview is collapsed.
     page.input_toolbar.removeWidget(page.video_panel.open_button);page.video_panel.open_button.hide()
-    video=W.QToolButton();video.setIcon(icon('video'));video.setToolTip('Video önizleme');video.setAccessibleName('Video önizleme');video.clicked.connect(page.video_panel.open_related_video)
-    page.input_toolbar.addWidget(video);page.preview_icon_button=video
+    video=W.QToolButton();video.setIcon(icon('video'));video.setText('Video önizleme');video.setToolButtonStyle(C.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    video.setToolTip('Eş videoyu seçip açın; video dosyasını sürükleyerek de önizleyebilirsiniz.')
+    video.setAccessibleName('Video önizleme');video.clicked.connect(page.video_panel.open_related_video)
+    page.input_toolbar.insertWidget(1,video);page.preview_icon_button=video
+    remove_video=W.QToolButton()
+    remove_video.setText('Videoyu kaldır')
+    remove_video.setToolTip('Önizlemedeki videoyu kaldırır; video dosyasını diskten silmez.')
+    remove_video.setAccessibleName('Videoyu kaldır')
+    remove_video.clicked.connect(page.video_panel.remove_video)
+    page.input_toolbar.insertWidget(page.input_toolbar.indexOf(page.remove_input_button)+1,remove_video)
+    page.remove_video_button=remove_video
+    page.remove_video_button.setEnabled(bool(page.video_panel.path))
     page.input_toolbar.removeWidget(page.encoding_button);page.encoding_button.setIcon(page.style().standardIcon(W.QStyle.StandardPixmap.SP_FileDialogDetailedView));page.input_toolbar.addWidget(page.encoding_button)
     page.input_toolbar.addStretch(1)
     from ModernArayuz import button
