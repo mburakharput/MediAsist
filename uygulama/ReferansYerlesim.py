@@ -249,6 +249,8 @@ def arrange_window(window):
 
     from OrtakStudioAraclari import SharedStudioTools
     window.shared_studio_tools=SharedStudioTools(window)
+    from StudioTurkceDenetim import install as install_turkish_review
+    install_turkish_review(window)
     window._reference_icons=IconTheme(window)
     window._reference_fit=ViewportFit(window)
     adapt_window(window)
