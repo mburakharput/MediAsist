@@ -14,6 +14,14 @@ class CompactFormatPicker(W.QComboBox):
         self.popup.setObjectName('compactFormatPopup')
         self.popup.setAttribute(C.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.popup.setFrameShape(W.QFrame.Shape.StyledPanel)
+        # Match the host palette instead of presenting an unstyled floating window.
+        self.popup.setStyleSheet('''
+            QFrame#compactFormatPopup { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }
+            QTabWidget::pane { border: none; background: palette(window); }
+            QTabBar::tab { padding: 8px 12px; }
+            QPushButton { padding: 6px 8px; min-height: 28px; }
+            QScrollArea { border: none; background: transparent; }
+        ''')
         outer = W.QVBoxLayout(self.popup)
         outer.setContentsMargins(6, 6, 6, 6)
         outer.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
@@ -107,7 +115,9 @@ class CompactFormatPicker(W.QComboBox):
 
     def position_popup(self):
         screen = self.screen().availableGeometry()
-        width = min(self.width(), screen.width())
+        # The selector is narrower than the actions it contains. Give its anchored
+        # popup an independent usable width, limited by the actual screen.
+        width = min(max(420, self.width()), max(220, screen.width()-24), 520)
         for grid,actions,title in self.popup_grids:
             columns=3 if title=='Konum' else 2
             available=max(20,(width-34-(columns-1)*4)//columns)
@@ -124,7 +134,7 @@ class CompactFormatPicker(W.QComboBox):
                 if line:lines.append(line)
                 button.setText('\n'.join(lines).replace('&','&&'));button.setFixedWidth(available);button.setMinimumHeight(max(30,len(lines)*metrics.height()+8))
         self.popup.setFixedWidth(width)
-        height = min(300, 120+self.tab_rows[self.tabs.currentIndex()]*36, screen.height())
+        height = min(360, 120+self.tab_rows[self.tabs.currentIndex()]*36, max(160,screen.height()-24))
         point = self.mapToGlobal(C.QPoint(0, self.height()))
         x = max(screen.left(), min(point.x(), screen.right() - width + 1))
         y = point.y()
