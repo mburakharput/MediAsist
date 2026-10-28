@@ -249,6 +249,7 @@ class VideoPanel(W.QFrame):
         self.technical_label.clear();self.technical_label.hide();self.player.stop();self.play_until=None;self.path=path;self.surface.frame=G.QImage();self.surface.update()
         self.filename.setText(path.name);self.filename.setToolTip(str(path));self.message.setText('Video açılıyor…')
         self.player.setSource(C.QUrl.fromLocalFile(str(path)));self.body.show();self.collapse_button.show();self.show()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def duration_changed(self,duration):
         self.position.setRange(0,min(duration,2147483647));self.update_position(self.player.position())
@@ -330,6 +331,7 @@ class VideoPanel(W.QFrame):
 
     def hide_preview(self):
         self.player.pause();self.body.hide();self.collapse_button.hide()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def release(self):
         self.play_until=None;self.player.stop();self.player.setSource(C.QUrl());self.path=None
