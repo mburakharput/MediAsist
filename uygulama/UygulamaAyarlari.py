@@ -45,7 +45,8 @@ def apply_theme(theme):
     app.setPalette(palette)
     style=dark_style(STYLE) if theme=='Koyu' else STYLE
     style=style.replace('CHECK_ICON',(KAYNAK_KLASORU/'tasarim/check.svg').as_posix()).replace('DOWN_ICON',(KAYNAK_KLASORU/'tasarim/down.svg').as_posix())
-    app.setStyleSheet(style+'\nQLabel#previewName {color: '+('#7cdae5' if theme=='Koyu' else '#176278')+';font-size:15px;font-weight:600;}')
+    tooltip='QToolTip { background: #203444; color: #dceaf3; border: 1px solid #476174; border-radius: 6px; padding: 5px 8px; font-size: 9pt; }' if theme=='Koyu' else 'QToolTip { background: #f0f7fa; color: #29485e; border: 1px solid #cfdee7; border-radius: 6px; padding: 5px 8px; font-size: 9pt; }'
+    app.setStyleSheet(style+'\n'+tooltip+'\nQLabel#previewName {color: '+('#7cdae5' if theme=='Koyu' else '#176278')+';font-size:15px;font-weight:600;}')
     app.setProperty('mediasist_theme',theme)
 
 def startup_size(settings,area):
