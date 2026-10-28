@@ -1,0 +1,40 @@
+# Disposable GitLab Windows source checks. Start manually on the candidate branch.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+stages: [verify]
+windows_source_tests:
+  stage: verify
+  tags: [saas-windows-medium-amd64]
+  timeout: 90m
+  interruptible: true
+  variables:
+    QT_QPA_PLATFORM: "offscreen"
+    PYTHONUTF8: "1"
+    GIT_STRATEGY: clone
+  script:
+    - |
+      & {
+        $ErrorActionPreference = 'Stop'
+        try {
+          if ($env:OS -ne 'Windows_NT' -or $env:GITLAB_CI -ne 'true' -or $env:CI_SERVER_HOST -ne 'gitlab.com') { throw 'Disposable GitLab Windows runner required' }
+          py -3.13 -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 packaging/qt_dll_diagnostics.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 -m unittest discover -s update_tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 packaging/pr_tests.py --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host 'MediAsist Windows source tests passed'
+          exit 0
+        } catch {
+          Write-Host $_
+          exit 1
+        }
+      }
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [ci-diagnostics/]
