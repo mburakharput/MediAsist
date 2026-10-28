@@ -759,12 +759,16 @@ class StudioPage(W.QWidget):
             left=self.cues[row]['end']
             right=self.cues[row+1]['start'] if row+1<len(self.cues) else left+2000
             insertion=row+1
-        if right-left<200:
-            W.QMessageBox.warning(self,'Boş satır eklenemedi','Bu konumda boş zaman aralığı yok. Önce komşu altyazıların zamanlarını düzenleyin.');return
-        start=left+min(100,(right-left)//4)
-        end=min(right,start+max(100,(right-start)//2))
-        if end<=start:
-            W.QMessageBox.warning(self,'Boş satır eklenemedi','Zaman aralığı çok dar.');return
+        if right-left>=200:
+            start=left+min(100,(right-left)//4)
+            end=min(right,start+max(100,(right-start)//2))
+        else:
+            # Adjacent cues frequently have no silent gap. Allow an unsaved
+            # placeholder without shifting existing subtitle timings.
+            neighbor=self.cues[row]
+            start=neighbor['start']
+            end=max(start+1,neighbor['end'])
+            self.owner.statusBar().showMessage('Boş satır eklendi; komşu satırlarla çakışan zamanları kaydetmeden önce düzenleyin.',9000)
         self.snapshot()
         self.cues.insert(insertion,dict(start=start,end=end,text=''))
         self.lines.blockSignals(True)
