@@ -17,5 +17,11 @@ Her bağımsız Windows işi ayrı geçici VM kullanır ve kendi imajını hazı
 Yerel doğrulama: planın kapsaması/tekilliği, farklı kaynak/commit, eksik veya bozuk grup, atlanmış test, gerçek başarılı/başarısız alt süreç ve süre aşımı davranışlarını kapsayan 7 test geçti. İç ve dış PowerShell sözdizimleri doğrulandı. Yeni tam Windows kabulü henüz geçmiş sayılmaz.
 
 
-Yeni uzak pipeline: https://gitlab.com/mediasist-builds/mediasist-windows-probe/-/pipelines/3006345760
-GitLab kaynak commit'i: a5dae011d7bee7e71177f12368529d084056c320. Plan işi 17593141320; kurulum kabul işi 17593141325. Pipeline altı iş olarak oluşturuldu: 1 plan + 4 test + 1 build. İlk kontrol sırasında plan çalışıyor, test/build işleri doğru biçimde plan sonucunu bekliyor. Bu kayıtta yeni kabulün geçtiği iddia edilmiyor.
+## Çalıştırma ve kota durumu
+
+ci_diag girdisinin varsayılanı plan'dır: yalnız küçük plan/güvence kontrolü çalışır. acceptance seçimi 1 plan + 4 test + 1 kurulum işi oluşturur. storage yalnız kapasite kontrolüdür.
+
+İlk altı işli pipeline 3006345760, GitLab'ın 88/400 compute dakikası kaldığı uyarısı görülünce durduruldu. Dört test işi ve kurulum işi henüz Created durumundayken iptal edildi; Windows imajlarını indirmeye başlamadılar. Plan işi de pipeline iptaliyle durduruldu. Bu koşu başarılı kabul sonucu değildir.
+
+Hafif doğrulama pipeline'ı: https://gitlab.com/mediasist-builds/mediasist-windows-probe/-/pipelines/3006359447
+GitLab commit 133d5ac59548f24f943bf93c57c73481ba0f49ee; yalnız windows_plan işi 17593236003 oluşturuldu. İlk gözlemde Running. Tam kabul için mevcut 88 dakikalık kota yetersizdir; yalnız dört imaj hazırlığı önceki gözlenen sürede yaklaşık 196 compute dakikası ister. Ek satın alma veya hesap/erişim değişikliği yapılmadı.
