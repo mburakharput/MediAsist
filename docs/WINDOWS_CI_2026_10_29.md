@@ -1,28 +1,32 @@
-# Windows CI result — 29 October 2026
+# Windows CI investigation — 29 October 2026
 
-Qt import blocker was diagnosed and resolved on the disposable GitLab Windows VM. The remaining Windows acceptance is NOT complete.
+PR: https://github.com/mburakharput/MediAsist/pull/64
+Candidate: 2026.10.28.2. No merge or release is authorized before full acceptance.
 
-Evidence:
-- Initial job 17556473138 falsely reported success despite FAILED tests. Single PowerShell script block plus explicit exit propagation corrected this: diagnostic job 17557057750 correctly failed.
-- PE imports and LoadLibrary identified QtMultimedia.pyd -> Qt6Multimedia.dll -> missing AVRT.dll. Media plugins also lacked MF/MFPlat/MFReadWrite/EVR/dxva2. VC runtime DLLs loaded successfully.
-- Read-only job 17557364750 proved the six media DLLs absent and Server-Media-Foundation available but not installed. The official autoscaler exports CI_SHARED_ENVIRONMENT=true and omits CI_DISPOSABLE_ENVIRONMENT, despite creating a new VM per job.
-- Job 17557565538 / pipeline 3001483577 installed Server-Media-Foundation successfully, RestartNeeded=No, inside the verified official runner only.
-- The same job then loaded AVRT and Media Foundation DLLs, printed "QtMultimedia fresh import OK", passed 64 updater tests, and progressed beyond the previously failing main-window archive preview test.
-- It ultimately failed test_bundled_tools.py::test_real_private_tools_and_rar_without_external_lookup because the pinned private helper tool bundle is absent. No test was skipped to conceal this.
-- Both media plugins still fail loading dxva2.dll; Qt logs "No QtMultimedia backends found". Successful import is not evidence of working playback.
+## Confirmed results
 
-Remaining work:
-1. Supply the exact helper bundle described by build-dependency.json and verify every pinned file hash before source/build tests. Current GitLab job does not prepare this bundle. No credentials were requested or extracted.
-2. Resolve dxva2.dll through a supported Windows runner image/component source; do not copy arbitrary DLLs. No unverified extra Windows feature was installed.
-3. Synchronize the complete current GitHub candidate/CI tree to GitLab, then run all regressions, frozen startup, installer, and synthetic reinstall preservation tests on that exact source revision.
-4. No main merge, release, production signing or personal installation until acceptance passes.
+- Job 17556473138 falsely passed despite failed tests. PowerShell now propagates each command's failure and catches exceptions with exit 1; later jobs correctly fail.
+- Job 17557057750 proved QtMultimedia.pyd -> Qt6Multimedia.dll -> missing AVRT.dll. Media plugins also lacked MF.dll, MFPlat.dll, MFReadWrite.dll, dxva2.dll and EVR.dll. Existing VC runtimes loaded; no VC runtime installation was justified or attempted.
+- Job 17557565538: guarded Server-Media-Foundation installation in the official disposable runner succeeded, no reboot required. QtMultimedia import and 64 updater tests passed. Main-window import advanced to the missing helper test. dxva2.dll and usable media backends remained missing.
+- Job 17569672013 / pipeline 3003287905 passed: official FFmpeg 9.0.2, MKVToolNix 103.0 and 7-Zip 26.04 archives were downloaded without private credentials. Every helper binary, notice and generated metadata file matched build-dependency.json.
+- Job 17579280280 / pipeline 3004525973 verified all 241 source inputs against GitHub commit f4ab60948412e1c844314097d4903569ae1bd499 and tree 497f8f2750848232a445fbecec552962d99fda99, failures=[].
 
-Both GitHub diagnostics and the GitLab bootstrap configuration now require supported video decode codecs in a fresh process, preventing import-only false success. This final additional backend gate has syntax validation but has NOT yet been executed on the remote runner; the preceding run already demonstrated the missing backend.
+## Source transfer and provenance
 
-Local validation: five environment guard tests pass, Python syntax checks pass, PowerShell wrapper/media preparation parse checks pass, and local media preparation rejects execution before component operations.
+The private GitLab transfer archive packaging/ci-source-overlay.zip has SHA256 c90db2efbd7a51d17d76e7dadbfe720c2c3c37aaf891d31a0c2eb12aaf9f58e0. It contains 240 reviewed inputs plus the input verifier, manifest and tests; the existing GitLab logo is retained and its Git blob SHA1 checked. The archive is only in the private GitLab probe repository. restore_ci_overlay.py pins its bytes, validates paths and entry limits, then verifies all 241 original inputs. CI wrappers added later are separate from that reviewed application-input baseline. Reports must distinguish the real GitLab CI_COMMIT_SHA from the GitHub input baseline; the complete latest GitHub tree has not passed acceptance.
 
-GitHub PR: https://github.com/mburakharput/MediAsist/pull/64
-Latest executed GitLab commit: 2bada0269cb89334cdc0a093ba162a3498d1bb43
-Latest executed job: https://gitlab.com/mediasist-builds/mediasist-windows-probe/-/jobs/17557565538
-Original application baseline: bcd39d596253099be1a13979c8b43fa252822262, version 2026.10.28.2.
-GitLab bootstrap CI and latest GitHub packaging files are not identical; do not claim the latest GitHub SHA has passed Windows acceptance.
+## Full Windows experiment
+
+Microsoft documents that the full Windows Server container has APIs omitted from Server Core: https://learn.microsoft.com/en-us/virtualization/windowscontainers/about/
+
+Job 17569318923 / pipeline 3003239031 expired while applying the official image layers under a 30 minute limit, before DLL checks. Job 17579128609 / pipeline 3004506162 repeats with a 90 minute limit and actual LoadLibraryExW checks, not only file existence.
+
+run_full_windows_ci.ps1 prepares exact vendor tools, installs pinned Python requirements in the disposable VM, copies only manifest-listed source and helper files into a new scratch directory, and mounts only that directory and the Python installation read-only into Microsoft's image. No checkout metadata, profile directory or credentials are mounted. Only nonsecret actual CI identity variables are forwarded. The image is resolved to its registry digest before execution. Qt diagnostics require a usable video decode backend before regressions or builds. Any failure stops acceptance.
+
+The full sequence is updater security tests, every source regression file, pinned Inno Setup 6.7.3 (official release SHA256 plus valid publisher signature), candidate build, frozen startup, installer/reinstall preservation, and a synthetic signed-patch lifecycle using an ephemeral test-only key. The candidate artifacts are preserved separately before the test-only rebuild.
+
+## Validation and limits
+
+18 local guard/preparation/input-verification tests passed. The outer and container PowerShell programs parse successfully. Full Windows source, frozen EXE, installer, reinstall and patch lifecycle results remain pending. The committed acceptance workflow is not a claim of successful acceptance.
+
+No main merge, publication, production signing, local application installation or personal data access.
