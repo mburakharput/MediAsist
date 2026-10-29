@@ -9,6 +9,8 @@ def dependency():
     info=ROOT/'build-dependency.json'
     if not info.exists():return
     config=json.loads(info.read_text());dest=ROOT/config['destination']
+    if not dest.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit('Unsafe tool destination')
     # A CI preparation step may reconstruct the same pinned files directly
     # from vendor archives. Trust the full file manifest, never mere presence.
     for relative in config['files']:
