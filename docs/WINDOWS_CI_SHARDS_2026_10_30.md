@@ -15,3 +15,7 @@ Kurulum kabulü: aday EXE derleme, açılış, kurulum/yeniden kurulumda senteti
 Her bağımsız Windows işi ayrı geçici VM kullanır ve kendi imajını hazırlar; ortak bir Windows imaj önbelleği varmış gibi davranılmaz. Önceki 49 dakikalık imaj hazırlığı bu işlerin zaman bütçesine dahil edilmiştir.
 
 Yerel doğrulama: planın kapsaması/tekilliği, farklı kaynak/commit, eksik veya bozuk grup, atlanmış test, gerçek başarılı/başarısız alt süreç ve süre aşımı davranışlarını kapsayan 7 test geçti. İç ve dış PowerShell sözdizimleri doğrulandı. Yeni tam Windows kabulü henüz geçmiş sayılmaz.
+
+
+Yeni uzak pipeline: https://gitlab.com/mediasist-builds/mediasist-windows-probe/-/pipelines/3006345760
+GitLab kaynak commit'i: a5dae011d7bee7e71177f12368529d084056c320. Plan işi 17593141320; kurulum kabul işi 17593141325. Pipeline altı iş olarak oluşturuldu: 1 plan + 4 test + 1 build. İlk kontrol sırasında plan çalışıyor, test/build işleri doğru biçimde plan sonucunu bekliyor. Bu kayıtta yeni kabulün geçtiği iddia edilmiyor.
