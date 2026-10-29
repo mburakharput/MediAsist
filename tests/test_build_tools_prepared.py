@@ -41,5 +41,8 @@ class PreparedToolsTests(unittest.TestCase):
     def test_unsafe_manifest_path_is_rejected(self):
         self.config['files']['../outside']=hashlib.sha256(b'x').hexdigest();self.save()
         with self.assertRaisesRegex(SystemExit,'Unsafe tool path'):self.run_dependency()
+    def test_unsafe_destination_is_rejected_before_file_reads(self):
+        self.config['destination']='../outside';self.save()
+        with self.assertRaisesRegex(SystemExit,'Unsafe tool destination'):self.run_dependency()
 
 if __name__=='__main__':unittest.main()
