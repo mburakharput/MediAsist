@@ -1,0 +1,18 @@
+# Standalone manual dependency probe; this is not application acceptance.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+stages: [verify]
+windows_full_api_probe:
+  stage: verify
+  tags: [saas-windows-medium-amd64]
+  timeout: 30m
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - powershell -NoProfile -File packaging/probe_windows_full_api.ps1
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [ci-diagnostics/]
