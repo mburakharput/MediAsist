@@ -1,9 +1,9 @@
 spec:
   inputs:
     ci_diag:
-      default: acceptance
-      options: [acceptance, storage]
-      description: Full acceptance or read-only storage diagnostics
+      default: plan
+      options: [plan, acceptance, storage]
+      description: Plan validation, full acceptance, or read-only storage diagnostics
 ---
 workflow:
   rules:
@@ -27,6 +27,8 @@ stages: [plan, test, build]
       - container-ci-results/
 windows_plan:
   extends: .windows_base
+  rules:
+    - if: '"$[[ inputs.ci_diag ]]" != "storage"'
   stage: plan
   timeout: 15m
   script:
