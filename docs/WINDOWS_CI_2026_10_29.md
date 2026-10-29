@@ -19,7 +19,7 @@ The private GitLab transfer archive packaging/ci-source-overlay.zip has SHA256 c
 
 Microsoft documents that the full Windows Server container has APIs omitted from Server Core: https://learn.microsoft.com/en-us/virtualization/windowscontainers/about/
 
-Job 17569318923 / pipeline 3003239031 expired while applying the official image layers under a 30 minute limit, before DLL checks. Job 17579128609 / pipeline 3004506162 repeats with a 90 minute limit and actual LoadLibraryExW checks, not only file existence.
+Job 17569318923 / pipeline 3003239031 expired while applying the official image layers under a 30 minute limit, before DLL checks. The 90-minute repeat job 17579128609 was superseded and cancelled after full acceptance job 17579474843 / pipeline 3004551971 started on GitLab commit f3ec73621e2c63a0c4705b06d812108fbbb7b2fa. Full acceptance includes fresh-process Qt backend checks. Job 17579474843 was superseded after a local Windows PowerShell 5.1 probe proved JSON quote stripping in native arguments. The corrected wrapper forwards actual CI variables by Docker --env KEY, preserving JSON without copying credentials.
 
 run_full_windows_ci.ps1 prepares exact vendor tools, installs pinned Python requirements in the disposable VM, copies only manifest-listed source and helper files into a new scratch directory, and mounts only that directory and the Python installation read-only into Microsoft's image. No checkout metadata, profile directory or credentials are mounted. Only nonsecret actual CI identity variables are forwarded. The image is resolved to its registry digest before execution. Qt diagnostics require a usable video decode backend before regressions or builds. Any failure stops acceptance.
 
