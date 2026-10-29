@@ -30,3 +30,11 @@ The full sequence is updater security tests, every source regression file, pinne
 18 local guard/preparation/input-verification tests passed. The outer and container PowerShell programs parse successfully. Full Windows source, frozen EXE, installer, reinstall and patch lifecycle results remain pending. The committed acceptance workflow is not a claim of successful acceptance.
 
 No main merge, publication, production signing, local application installation or personal data access.
+
+## Slow image preparation investigated
+
+Full acceptance job 17579955868 / pipeline 3004608926 on GitLab 388ef5b26bcaa391bca012e0d6e791a7b4c41762 completed the second Windows layer at 16:21:56 UTC after a long silent extraction. The image pull succeeded with digest sha256:7a15615ebaa86fc085707866747b8806d457ab939a97c98c5af50e6c34b4a5d2. The container's real GitLab identity check passed at 16:26:14 UTC. This is progress, not completed application acceptance.
+
+Read-only storage probe 17581950343 / pipeline 3004856830 passed. A fresh official VM had C: size 80408981504 bytes and free 21579223040 bytes (~20.1 GiB); Docker reported windowsfilter, 2 CPUs and 8049238016 bytes memory. The official Windows image manifest reported 4381064638 compressed layer bytes. This is not a measurement of the running acceptance VM, and does not prove disk exhaustion. GitLab documents the 75 GB shared OS/tools/workload disk at https://docs.gitlab.com/ci/runners/hosted_runners/windows/.
+
+Future runs use pull_windows_image.ps1 to record disk free space and Docker/compute process CPU/memory every 30 seconds, save pull logs, enforce a 60 minute image preparation limit and fail below 2 GiB free. Only its own docker pull client can be terminated. Syntax checked; the watchdog has not yet run remotely. The existing immutable acceptance job is continuing without it. The pipeline's ci_diag input selects acceptance or read-only storage measurement without duplicating the full acceptance job.
