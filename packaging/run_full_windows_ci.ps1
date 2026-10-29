@@ -96,7 +96,7 @@ try {
     $env:MEDIASIST_CI_PHASE = $Phase
     $env:MEDIASIST_CI_SHARD = [string]$Shard
     $arguments = @('run','--rm','--isolation=process','--mount',('type=bind,source=' + $pythonHome + ',target=C:\Python313,readonly'),'--mount',('type=bind,source=' + $scratch + ',target=C:\work'),'-w','C:\work')
-    foreach ($name in @('GITLAB_CI','CI_SERVER_HOST','CI_RUNNER_ID','CI_PROJECT_PATH','CI_RUNNER_DESCRIPTION','CI_RUNNER_TAGS','CI_JOB_ID','CI_COMMIT_SHA','CI_DISPOSABLE_ENVIRONMENT','CI_SHARED_ENVIRONMENT','MEDIASIST_CI_PHASE','MEDIASIST_CI_SHARD')) {
+    foreach ($name in @('GITLAB_CI','CI_SERVER_HOST','CI_RUNNER_ID','CI_PROJECT_PATH','CI_RUNNER_DESCRIPTION','CI_RUNNER_TAGS','CI_JOB_ID','CI_COMMIT_SHA','CI_PIPELINE_ID','CI_DISPOSABLE_ENVIRONMENT','CI_SHARED_ENVIRONMENT','MEDIASIST_CI_PHASE','MEDIASIST_CI_SHARD')) {
         $value = [Environment]::GetEnvironmentVariable($name)
         # Docker reads the existing host value by name. This preserves embedded
         # JSON quotes under both legacy Windows PowerShell and PowerShell 7.
