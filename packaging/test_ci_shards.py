@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('ci_shards', Path(__file__).with_name('ci_shards.py'))
 C = importlib.util.module_from_spec(spec)
@@ -49,6 +50,8 @@ class ShardEvidenceTests(unittest.TestCase):
         self.assertTrue(C.gate(plan, output, self.root)['passed'])
         with self.assertRaises(ValueError):
             C.gate(plan, output, self.root, commit='different-commit')
+        with patch.dict(os.environ, CI_PIPELINE_ID='different-pipeline'), self.assertRaises(ValueError):
+            C.gate(plan, output, self.root)
         (output/'shard-2/result.json').unlink()
         with self.assertRaises(FileNotFoundError):
             C.gate(plan, output, self.root)
