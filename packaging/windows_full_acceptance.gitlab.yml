@@ -1,22 +1,128 @@
+spec:
+  inputs:
+    ci_diag:
+      default: acceptance
+      options: [acceptance, storage]
+      description: Full acceptance or read-only storage diagnostics
+---
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - when: never
-stages: [verify]
-windows_full_acceptance:
-  stage: verify
+stages: [plan, test, build]
+.windows_base:
   tags: [saas-windows-medium-amd64]
-  timeout: 2h
+  timeout: 3h
   variables:
     GIT_STRATEGY: clone
     PYTHONUTF8: "1"
-  script:
-    - powershell -NoProfile -File packaging/run_full_windows_ci.ps1
+  rules:
+    - if: '"$[[ inputs.ci_diag ]]" == "acceptance"'
   artifacts:
     when: always
-    expire_in: 7 days
+    expire_in: 14 days
     paths:
       - ci-diagnostics/
       - container-ci-diagnostics/
+      - container-ci-results/
+windows_plan:
+  extends: .windows_base
+  stage: plan
+  timeout: 15m
+  script:
+    - |
+      & {
+        $ErrorActionPreference = 'Stop'
+        try {
+          py -3.13 packaging/ci_environment.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 packaging/restore_ci_overlay.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 -m unittest discover -s packaging -p test_ci_shards.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.13 packaging/ci_shards.py plan
+          exit $LASTEXITCODE
+        } catch { Write-Host $_; exit 1 }
+      }
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - ci-results/plan.json
+      - ci-diagnostics/
+windows_tests:
+  extends: .windows_base
+  stage: test
+  needs:
+    - job: windows_plan
+      artifacts: true
+  parallel:
+    matrix:
+      - SHARD: ["0", "1", "2", "3"]
+  script:
+    - powershell -NoProfile -File packaging/run_full_windows_ci.ps1 -Phase tests -Shard $env:SHARD
+  artifacts:
+    name: "tests-$SHARD-$CI_COMMIT_SHORT_SHA"
+    when: always
+    expire_in: 14 days
+    paths:
+      - ci-diagnostics/
+      - container-ci-diagnostics/
+      - container-ci-results/
+    reports:
+      junit: container-ci-results/shard-*/cases/*.xml
+windows_build_acceptance:
+  extends: .windows_base
+  stage: build
+  needs:
+    - job: windows_plan
+      artifacts: true
+    - job: windows_tests
+      artifacts: true
+  script:
+    - powershell -NoProfile -File packaging/run_full_windows_ci.ps1 -Phase build
+  artifacts:
+    name: "candidate-$CI_COMMIT_SHORT_SHA"
+    when: always
+    expire_in: 14 days
+    paths:
+      - ci-diagnostics/
+      - container-ci-diagnostics/
+      - container-ci-results/
       - container-candidate-release/
       - container-acceptance-artifacts/
+windows_storage_probe:
+  stage: plan
+  rules:
+    - if: '"$[[ inputs.ci_diag ]]" == "storage"'
+  tags: [saas-windows-medium-amd64]
+  timeout: 15m
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - |
+      & {
+        $ErrorActionPreference = 'Stop'
+        try {
+          py -3.13 packaging/ci_environment.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory ci-diagnostics -Force | Out-Null
+          Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json | Tee-Object ci-diagnostics/storage.json
+          docker info --format 'Root={{.DockerRootDir}} Driver={{.Driver}} CPUs={{.NCPU}} Memory={{.MemTotal}} OS={{.OSType}}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = docker manifest inspect --verbose mcr.microsoft.com/windows/server:ltsc2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest | Set-Content ci-diagnostics/windows-image-manifest.json
+          $entries = $manifest | ConvertFrom-Json
+          foreach ($entry in @($entries)) {
+            $total = ($entry.SchemaV2Manifest.layers | Measure-Object -Property size -Sum).Sum
+            [ordered]@{ digest=$entry.Descriptor.digest; platform=$entry.Descriptor.platform; compressed_layer_bytes=$total } | ConvertTo-Json -Depth 4
+          }
+          Write-Host 'Read-only capacity probe complete; no image layers downloaded and no components installed.'
+          exit 0
+        } catch { Write-Host $_; exit 1 }
+      }
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [ci-diagnostics/]
