@@ -29,7 +29,7 @@ try {
     }
     # No checkout metadata, profiles, tokens, or host environment are mounted.
     $image = 'mcr.microsoft.com/windows/server:ltsc2022'
-    docker pull $image
+    & powershell -NoProfile -File packaging/pull_windows_image.ps1 -TimeoutMinutes 60
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $digests = docker image inspect --format '{{json .RepoDigests}}' $image
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
