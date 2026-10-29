@@ -77,7 +77,9 @@ try {
     $arguments = @('run','--rm','--isolation=process','--mount',('type=bind,source=' + $pythonHome + ',target=C:\Python313,readonly'),'--mount',('type=bind,source=' + $scratch + ',target=C:\work'),'-w','C:\work')
     foreach ($name in @('GITLAB_CI','CI_SERVER_HOST','CI_RUNNER_ID','CI_PROJECT_PATH','CI_RUNNER_DESCRIPTION','CI_RUNNER_TAGS','CI_JOB_ID','CI_COMMIT_SHA','CI_DISPOSABLE_ENVIRONMENT','CI_SHARED_ENVIRONMENT')) {
         $value = [Environment]::GetEnvironmentVariable($name)
-        if ($null -ne $value) { $arguments += @('--env',($name + '=' + $value)) }
+        # Docker reads the existing host value by name. This preserves embedded
+        # JSON quotes under both legacy Windows PowerShell and PowerShell 7.
+        if ($null -ne $value) { $arguments += @('--env',$name) }
     }
     $arguments += @('--env','QT_QPA_PLATFORM=offscreen','--env','PYTHONUTF8=1',$pinnedImage,'powershell','-NoProfile','-EncodedCommand',$encoded)
     & docker @arguments
