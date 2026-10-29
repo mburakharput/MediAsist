@@ -57,7 +57,8 @@ def make_plan(root=ROOT, commit=None):
         index = min(range(COUNT), key=lambda i: (loads[i], i))
         groups[index].append(name)
         loads[index] += WEIGHTS.get(Path(name).name, 90)
-    plan = dict(schema=1, windows_image=IMAGE, ci_commit=commit if commit is not None else os.environ.get('CI_COMMIT_SHA', 'local-unverified'),
+    plan = dict(schema=1, windows_image=IMAGE, ci_pipeline=os.environ.get('CI_PIPELINE_ID', 'local-unverified'),
+                ci_commit=commit if commit is not None else os.environ.get('CI_COMMIT_SHA', 'local-unverified'),
                 github_commit=manifest['commit'], github_tree=manifest['tree'], files=files,
                 shards={str(i): sorted(group, key=lambda p: (-WEIGHTS.get(Path(p).name, 90), p)) for i, group in enumerate(groups)})
     plan['id'] = plan_id(plan)
