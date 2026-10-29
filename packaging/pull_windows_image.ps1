@@ -1,18 +1,19 @@
 # Bounded, observable image preparation on the disposable CI VM only.
-param([int]$TimeoutMinutes = 60)
+param([int]$TimeoutMinutes = 60, [string]$Image = 'mcr.microsoft.com/windows/server@sha256:7a15615ebaa86fc085707866747b8806d457ab939a97c98c5af50e6c34b4a5d2')
 $ErrorActionPreference = 'Stop'
 $pull = $null
 try {
     py -3.13 packaging/ci_environment.py
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($TimeoutMinutes -lt 1 -or $TimeoutMinutes -gt 90) { throw 'Invalid image preparation timeout' }
+    if ($Image -ne 'mcr.microsoft.com/windows/server@sha256:7a15615ebaa86fc085707866747b8806d457ab939a97c98c5af50e6c34b4a5d2') { throw 'Only the reviewed Microsoft Windows image is allowed' }
     $directory = Join-Path $PWD 'ci-diagnostics'
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
     $stdout = Join-Path $directory 'docker-pull.stdout.log'
     $stderr = Join-Path $directory 'docker-pull.stderr.log'
     $samples = Join-Path $directory 'docker-pull-resources.jsonl'
     $started = [DateTime]::UtcNow
-    $pull = Start-Process -FilePath 'docker.exe' -ArgumentList @('pull','mcr.microsoft.com/windows/server:ltsc2022') -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $pull = Start-Process -FilePath 'docker.exe' -ArgumentList @('pull',$Image) -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $null = $pull.Handle
     do {
         $elapsed = [DateTime]::UtcNow - $started
