@@ -1,0 +1,22 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+stages: [verify]
+windows_full_acceptance:
+  stage: verify
+  tags: [saas-windows-medium-amd64]
+  timeout: 2h
+  variables:
+    GIT_STRATEGY: clone
+    PYTHONUTF8: "1"
+  script:
+    - powershell -NoProfile -File packaging/run_full_windows_ci.ps1
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - ci-diagnostics/
+      - container-ci-diagnostics/
+      - container-candidate-release/
+      - container-acceptance-artifacts/
