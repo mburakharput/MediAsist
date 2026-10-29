@@ -4,6 +4,8 @@ workflow:
     - when: never
 stages: [verify]
 windows_full_acceptance:
+  rules:
+    - if: '$CI_DIAG != "storage"'
   stage: verify
   tags: [saas-windows-medium-amd64]
   timeout: 2h
@@ -20,3 +22,38 @@ windows_full_acceptance:
       - container-ci-diagnostics/
       - container-candidate-release/
       - container-acceptance-artifacts/
+windows_storage_probe:
+  stage: verify
+  rules:
+    - if: '$CI_DIAG == "storage"'
+  tags: [saas-windows-medium-amd64]
+  timeout: 15m
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - |
+      & {
+        $ErrorActionPreference = 'Stop'
+        try {
+          py -3.13 packaging/ci_environment.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory ci-diagnostics -Force | Out-Null
+          Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json | Tee-Object ci-diagnostics/storage.json
+          docker info --format 'Root={{.DockerRootDir}} Driver={{.Driver}} CPUs={{.NCPU}} Memory={{.MemTotal}} OS={{.OSType}}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = docker manifest inspect --verbose mcr.microsoft.com/windows/server:ltsc2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest | Set-Content ci-diagnostics/windows-image-manifest.json
+          $entries = $manifest | ConvertFrom-Json
+          foreach ($entry in @($entries)) {
+            $total = ($entry.SchemaV2Manifest.layers | Measure-Object -Property size -Sum).Sum
+            [ordered]@{ digest=$entry.Descriptor.digest; platform=$entry.Descriptor.platform; compressed_layer_bytes=$total } | ConvertTo-Json -Depth 4
+          }
+          Write-Host 'Read-only capacity probe complete; no image layers downloaded and no components installed.'
+          exit 0
+        } catch { Write-Host $_; exit 1 }
+      }
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [ci-diagnostics/]
