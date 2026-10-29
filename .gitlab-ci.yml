@@ -1,41 +1,22 @@
-# Disposable GitLab Windows source checks. Start manually on the candidate branch.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - when: never
 stages: [verify]
-windows_source_tests:
+windows_full_acceptance:
   stage: verify
   tags: [saas-windows-medium-amd64]
-  timeout: 90m
-  interruptible: true
+  timeout: 2h
   variables:
-    QT_QPA_PLATFORM: "offscreen"
-    PYTHONUTF8: "1"
     GIT_STRATEGY: clone
+    PYTHONUTF8: "1"
   script:
-    - |
-      & {
-        $ErrorActionPreference = 'Stop'
-        try {
-          if ($env:OS -ne 'Windows_NT' -or $env:GITLAB_CI -ne 'true' -or $env:CI_SERVER_HOST -ne 'gitlab.com') { throw 'Disposable GitLab Windows runner required' }
-          & ./packaging/prepare_gitlab_media.ps1
-          py -3.13 -m pip install -r requirements-build.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          py -3.13 packaging/qt_dll_diagnostics.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          py -3.13 -m unittest discover -s update_tests -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          py -3.13 packaging/pr_tests.py --all
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host 'MediAsist Windows source tests passed'
-          exit 0
-        } catch {
-          Write-Host $_
-          exit 1
-        }
-      }
+    - powershell -NoProfile -File packaging/run_full_windows_ci.ps1
   artifacts:
     when: always
     expire_in: 7 days
-    paths: [ci-diagnostics/]
+    paths:
+      - ci-diagnostics/
+      - container-ci-diagnostics/
+      - container-candidate-release/
+      - container-acceptance-artifacts/
