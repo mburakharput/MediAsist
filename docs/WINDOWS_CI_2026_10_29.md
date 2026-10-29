@@ -38,3 +38,9 @@ Full acceptance job 17579955868 / pipeline 3004608926 on GitLab 388ef5b26bcaa391
 Read-only storage probe 17581950343 / pipeline 3004856830 passed. A fresh official VM had C: size 80408981504 bytes and free 21579223040 bytes (~20.1 GiB); Docker reported windowsfilter, 2 CPUs and 8049238016 bytes memory. The official Windows image manifest reported 4381064638 compressed layer bytes. This is not a measurement of the running acceptance VM, and does not prove disk exhaustion. GitLab documents the 75 GB shared OS/tools/workload disk at https://docs.gitlab.com/ci/runners/hosted_runners/windows/.
 
 Future runs use pull_windows_image.ps1 to record disk free space and Docker/compute process CPU/memory every 30 seconds, save pull logs, enforce a 60 minute image preparation limit and fail below 2 GiB free. Only its own docker pull client can be terminated. Syntax checked; the watchdog has not yet run remotely. The existing immutable acceptance job is continuing without it. The pipeline's ci_diag input selects acceptance or read-only storage measurement without duplicating the full acceptance job.
+
+## Media and source progress confirmed
+
+In job 17579955868, AVRT.dll and dxva2.dll resolved from C:\\Windows\\System32 and loaded successfully. The fresh Qt process enumerated MPEG1, MPEG2, MPEG4, H264, WMV and MotionJPEG video decoders. This proves the previous missing-DLL/no-backend gate was overcome in the full Windows environment; it is not a claim that every codec or the packaged installer has passed.
+
+The container reverified all 241 application inputs. All 64 updater tests passed in 15.345 seconds at 16:28:43 UTC. Archive controls and main-window archive preview tests passed. The ten compact-format/workspace tests passed in 361.144 seconds at 16:36:50 UTC; dual-editor regressions then started. Full regressions, EXE, installer/reinstall and patch lifecycle acceptance remain pending.
