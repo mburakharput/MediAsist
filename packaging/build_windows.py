@@ -9,6 +9,14 @@ def dependency():
     info=ROOT/'build-dependency.json'
     if not info.exists():return
     config=json.loads(info.read_text());dest=ROOT/config['destination']
+    # A CI preparation step may reconstruct the same pinned files directly
+    # from vendor archives. Trust the full file manifest, never mere presence.
+    for relative in config['files']:
+        if '\\' in relative or not (dest/relative).resolve().is_relative_to(dest.resolve()):
+            raise SystemExit('Unsafe tool path')
+    if config['files'] and all((dest/name).is_file() and hashlib.sha256((dest/name).read_bytes()).hexdigest()==digest for name,digest in config['files'].items()):
+        print('All pinned helper files already verified.')
+        return
     local=os.environ.get('BUILD_BUNDLE_FILE','');archive=ROOT/'build-tools.zip'
     if local:
         shutil.copyfile(local,archive)
