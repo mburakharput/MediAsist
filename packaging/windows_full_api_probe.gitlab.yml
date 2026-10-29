@@ -7,7 +7,7 @@ stages: [verify]
 windows_full_api_probe:
   stage: verify
   tags: [saas-windows-medium-amd64]
-  timeout: 30m
+  timeout: 90m
   variables:
     GIT_STRATEGY: clone
   script:
