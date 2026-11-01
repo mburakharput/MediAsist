@@ -93,7 +93,12 @@ if __name__=='__main__':
         candidates=[Path(os.environ.get(key,''))/folder/'ISCC.exe' for key in ['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'] for folder in ['Inno Setup 6','Inno Setup 7','Programs/Inno Setup 6']]
         compiler=next((str(p) for p in candidates if p.is_file()),None)
     if not compiler: raise SystemExit('Inno Setup compiler is not installed.')
-    run(compiler,'/DAppVersion='+version,'packaging/setup.iss')
+    setup_script = os.environ.get('PM_INNO_SETUP_SCRIPT', 'packaging/setup.iss')
+    setup_file = (ROOT / setup_script).resolve()
+    packaging_dir = (ROOT / 'packaging').resolve()
+    if not setup_file.is_file() or setup_file.suffix.lower() != '.iss' or setup_file.parent != packaging_dir:
+        raise SystemExit('Invalid package setup script location')
+    run(compiler,'/DAppVersion='+version,str(setup_file))
     output=ROOT/'release';installer=output/f'{app}-{version}-Setup-x64.exe'
     if not installer.is_file():raise SystemExit('Expected installer missing')
     digest=hashlib.sha256(installer.read_bytes()).hexdigest()
