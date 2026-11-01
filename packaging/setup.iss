@@ -29,6 +29,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=yes
+UsePreviousLanguage=yes
 CloseApplications=no
 RestartApplications=no
 [Languages]
