@@ -96,7 +96,10 @@ def drain_qt_deletes():
     if core and widgets and widgets.QApplication.instance():
         core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
         widgets.QApplication.instance().processEvents()
-    gc.collect()
+    # Deliberate: do not force Python GC in a Qt test callback. Python GC can
+    # finalize Python wrappers while Qt is processing deferred C++ deletion,
+    # causing a native access violation. Each test file runs in its own worker
+    # process, so remaining wrappers are released at process exit.
 
 
 class EvidenceResult(unittest.TextTestResult):
