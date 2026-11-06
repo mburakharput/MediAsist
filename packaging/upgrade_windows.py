@@ -3,8 +3,8 @@ from pathlib import Path
 import os,json,subprocess,tempfile,hashlib,uuid,ctypes
 ROOT=Path(__file__).resolve().parents[1]
 def main():
-    if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted':
-        raise SystemExit('Installer testing requires a disposable GitHub-hosted runner.')
+    from ci_environment import require_disposable_windows,build_commit
+    provider=require_disposable_windows()
     c=json.loads((ROOT/'release-config.json').read_text(encoding='utf8'))
     app=c['asset_prefix'];version=c['version'];installer=ROOT/'release'/f'{app}-{version}-Setup-x64.exe'
     with tempfile.TemporaryDirectory(prefix='installer-upgrade-') as temp:
@@ -54,7 +54,7 @@ def main():
         uninstall=next(target.glob('unins*.exe'))
         if subprocess.run([str(uninstall),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],timeout=180).returncode:
             raise RuntimeError('Test uninstall failed')
-        report=dict(app=app,version=version,commit=os.environ['GITHUB_SHA'],installer_sha256=hashlib.sha256(installer.read_bytes()).hexdigest(),initial_install=True,in_place_reinstall=True,synthetic_data_preserved=True,installed_startup=True,test_uninstall=True,program_files_install=True,admin_installer=True)
+        report=dict(app=app,version=version,commit=build_commit(),ci_provider=provider,installer_sha256=hashlib.sha256(installer.read_bytes()).hexdigest(),initial_install=True,in_place_reinstall=True,synthetic_data_preserved=True,installed_startup=True,test_uninstall=True,program_files_install=True,admin_installer=True)
         (ROOT/'release/upgrade-check.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf8')
     print(app,'installer and in-place preservation check passed')
 if __name__=='__main__':main()

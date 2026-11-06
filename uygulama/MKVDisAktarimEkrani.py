@@ -11,18 +11,16 @@ KIND={'audio':'Ses','video':'Görüntü','subtitle':'Altyazı'}
 def install(page,layout):
     frame=W.QWidget()
     row=W.QHBoxLayout(frame);row.setContentsMargins(0,0,0,0);row.setSpacing(8)
-    page.extract_menu_button=button('Parça ayıkla ▾',lambda:None,tooltip='Ses, görüntü veya altyazıyı ayrı dosyaya çıkarma. Temizleme ayrı seçenektir.')
-    menu=W.QMenu(page.extract_menu_button)
-    menu.addAction('Altyazı izlerini temizle',lambda:cleaning_plan(page))
-    menu.addAction('Ses / video / altyazı parçasını dışa aktar',lambda:inspect_then(page,extraction_dialog))
-    page.extract_menu_button.setMenu(menu);row.addWidget(page.extract_menu_button)
+    page.clean_tracks_button=button('Altyazı izlerini temizle',lambda:cleaning_plan(page),tooltip='Seçilen MKV dosyasındaki altyazı izlerini kaldırma planını açar; uygulamak için onay gerekir.')
+    page.extract_menu_button=button('Parçayı dışa aktar',lambda:inspect_then(page,extraction_dialog),tooltip='Seçili ses, görüntü veya altyazı izini ayrı dosyaya çıkarır.')
+    row.addWidget(page.clean_tracks_button);row.addWidget(page.extract_menu_button)
     page.merge_tracks_button=button('Parçaları birleştir',lambda:inspect_then(page,merge_dialog),tooltip='Seçtiğiniz dosyalardaki ses, görüntü ve altyazı parçalarından yeni MKV oluşturun.')
     page.clip_button=button('Video kesiti al',lambda:inspect_then(page,clip_dialog),tooltip='Başlangıç ve bitiş zamanı seçerek yeni MP4, MKV veya WebM kaydedin.')
     row.addWidget(page.merge_tracks_button);row.addWidget(page.clip_button);row.addStretch()
     # Keep the primary media workflows above the file queue so they are discoverable.
     page.operation_tabs=W.QTabWidget()
     tasks=[
-        ('Ayıkla','Listeden dosyayı seçin; temizleme planını inceleyin veya bir parçayı ayrı dosyaya çıkarın.',page.extract_menu_button),
+        ('Ayıkla','Listeden dosyayı seçin; altyazı izlerini temizleyin veya seçilen parçayı dışa aktarın.',page.extract_menu_button),
         ('Birleştir','Listeden başlangıç dosyasını seçin; diğer dosyaları ekleyip aktarılacak izleri işaretleyin.',page.merge_tracks_button),
         ('Kesit al','Listeden videoyu seçin; başlangıç, bitiş ve çıktı biçimini belirleyin.',page.clip_button),
     ]
@@ -30,7 +28,15 @@ def install(page,layout):
         row.removeWidget(control)
         tab=W.QWidget();body=W.QVBoxLayout(tab)
         body.addWidget(label(description,'muted',True))
-        body.addWidget(control,0,C.Qt.AlignmentFlag.AlignLeft)
+        if title=='Ayıkla':
+            row.removeWidget(page.clean_tracks_button)
+            buttons=W.QHBoxLayout()
+            buttons.addWidget(page.clean_tracks_button)
+            buttons.addWidget(page.extract_menu_button)
+            buttons.addStretch()
+            body.addLayout(buttons)
+        else:
+            body.addWidget(control,0,C.Qt.AlignmentFlag.AlignLeft)
         page.operation_tabs.addTab(tab,title)
     frame.deleteLater()
     layout.insertWidget(0,page.operation_tabs)

@@ -27,6 +27,14 @@ class WorkbenchTests(unittest.TestCase):
         self.page = self.window.studio
         self.page.add_paths([self.a])
 
+    def test_layout_callback_ignores_deleted_qt_child_wrapper(self):
+        from unittest.mock import patch
+        import shiboken6
+        real_is_valid = shiboken6.isValid
+        tab = self.window.studio_tabs
+        with patch.object(UI.shiboken6, 'isValid', side_effect=lambda obj: False if obj is tab else real_is_valid(obj)):
+            self.window.adapt_layouts()
+
     def test_one_file_is_single_and_two_distinct_files_open_two_columns(self):
         workspace = self.window.studio_workspace
         self.assertIsNone(workspace.secondary)
@@ -105,9 +113,9 @@ class WorkbenchTests(unittest.TestCase):
         p=self.page;panel=p.video_panel;panel.path=self.a
         p.cues.append(dict(start=5000,end=7000,text='İkinci satır'))
         p.render();before=self.a.read_bytes()
-        with patch.object(panel.player,'duration',return_value=10000),patch.object(panel.player,'pause') as pause,patch.object(panel.player,'setPosition') as seek:
+        with patch.object(panel.player,'duration',return_value=10000),patch.object(panel.player,'play') as play,patch.object(panel.player,'setPosition') as seek:
             p.lines.setCurrentCell(1,3);p.lines.cellClicked.emit(1,3)
-            pause.assert_called_once();seek.assert_called_once_with(5000)
+            play.assert_called_once();seek.assert_called_once_with(5000)
         self.assertEqual(p.text.toPlainText(),'İkinci satır')
         self.assertEqual(self.a.read_bytes(),before)
 

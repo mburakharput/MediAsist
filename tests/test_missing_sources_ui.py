@@ -24,7 +24,7 @@ class MissingSourceUITests(unittest.TestCase):
  def test_archive_and_search_are_inline_and_no_request_before_search(self):
   with patch.object(U.W.QDialog,'exec',side_effect=AssertionError('Unexpected dialog')),patch('EksikBolumKaynaklari.SourceClient.get',side_effect=AssertionError('No automatic search')):
    self.w.archive.show_analysis(self.root,self.result());self.assertEqual(self.w.current_menu,'Arşiv analizi');self.w.archive.missing_button.click();self.assertEqual(self.w.current_menu,'Eksik bölüm arama')
-   page=self.w.stack.currentWidget().widget();self.assertIsInstance(page,MissingSourcePage);self.assertEqual(page.queue.rowCount(),1);self.assertFalse(page.open_button.isEnabled())
+   page=self.w.stack.currentWidget().findChild(MissingSourcePage);self.assertIsInstance(page,MissingSourcePage);self.assertEqual(page.queue.rowCount(),1);self.assertFalse(page.open_button.isEnabled())
  def test_search_results_require_click_and_do_not_change_local_files(self):
   page=MissingSourcePage(self.w,ROWS,lambda:None);self.w.show_auxiliary('Eksik bölüm arama',page);page.packs.setChecked(False)
   source=self.root/'archive.mkv';source.write_bytes(b'unchanged')

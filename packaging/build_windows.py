@@ -9,6 +9,16 @@ def dependency():
     info=ROOT/'build-dependency.json'
     if not info.exists():return
     config=json.loads(info.read_text());dest=ROOT/config['destination']
+    if not dest.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit('Unsafe tool destination')
+    # A CI preparation step may reconstruct the same pinned files directly
+    # from vendor archives. Trust the full file manifest, never mere presence.
+    for relative in config['files']:
+        if '\\' in relative or not (dest/relative).resolve().is_relative_to(dest.resolve()):
+            raise SystemExit('Unsafe tool path')
+    if config['files'] and all((dest/name).is_file() and hashlib.sha256((dest/name).read_bytes()).hexdigest()==digest for name,digest in config['files'].items()):
+        print('All pinned helper files already verified.')
+        return
     local=os.environ.get('BUILD_BUNDLE_FILE','');archive=ROOT/'build-tools.zip'
     if local:
         shutil.copyfile(local,archive)
@@ -98,6 +108,7 @@ if __name__=='__main__':
     if not installer.is_file():raise SystemExit('Expected installer missing')
     digest=hashlib.sha256(installer.read_bytes()).hexdigest()
     (output/(installer.name+'.sha256')).write_text(digest+'  '+installer.name+'\n',encoding='ascii')
-    provenance={'app':app,'version':version,'commit':os.environ.get('GITHUB_SHA','local-unverified'),'sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
+    from ci_environment import build_commit,disposable_provider
+    provenance={'app':app,'version':version,'commit':build_commit(),'ci_provider':disposable_provider() or 'local','sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
     (output/'build-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
     print(installer)

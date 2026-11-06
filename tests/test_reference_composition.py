@@ -14,7 +14,7 @@ class ReferenceCompositionTests(unittest.TestCase):
   self.window=UI.MainWindow();self.addCleanup(self.window.deleteLater);self.page=self.window.studio;self.page.add_paths([self.a]);self.window.navigate('Altyazı Stüdyosu');self.window.resize(1672,940);self.window.show()
   for _ in range(8):self.app.processEvents()
  def test_reference_geometry_and_all_three_disclosures(self):
-  p=self.page;p.video_panel.body.show()
+  p=self.page;p.video_panel.path=self.a;p.video_panel.body.show();p.workbench.fit_preview(False)
   for _ in range(8):self.app.processEvents()
   self.assertEqual(p.workbench.orientation(),UI.C.Qt.Orientation.Horizontal)
   ratio=p.video_panel.width()/p.workbench.width();self.assertGreater(ratio,.43);self.assertLess(ratio,.51)
@@ -91,6 +91,7 @@ class ReferenceCompositionTests(unittest.TestCase):
   p.text.setPlainText('Taslak metin')
   p.add_paths([second]);workspace=self.window.studio_workspace
   self.assertIsNotNone(workspace.secondary)
+  for page in workspace.editors:page.video_panel.path=self.a;page.workbench.fit_preview(True)
   for width in (1672,1360):
    self.window.resize(width,940)
    for _ in range(10):self.app.processEvents()
