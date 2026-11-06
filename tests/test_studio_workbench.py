@@ -27,6 +27,14 @@ class WorkbenchTests(unittest.TestCase):
         self.page = self.window.studio
         self.page.add_paths([self.a])
 
+    def test_layout_callback_ignores_deleted_qt_child_wrapper(self):
+        from unittest.mock import patch
+        import shiboken6
+        real_is_valid = shiboken6.isValid
+        tab = self.window.studio_tabs
+        with patch.object(UI.shiboken6, 'isValid', side_effect=lambda obj: False if obj is tab else real_is_valid(obj)):
+            self.window.adapt_layouts()
+
     def test_one_file_is_single_and_two_distinct_files_open_two_columns(self):
         workspace = self.window.studio_workspace
         self.assertIsNone(workspace.secondary)
