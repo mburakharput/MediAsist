@@ -36,6 +36,11 @@ class ShardEvidenceTests(unittest.TestCase):
                  completed=[dict(path=p, sha256=plan['files'][p], passed=True, tests=1, skipped=0) for p in paths]))
         return output
 
+    def test_qt_cleanup_does_not_force_python_garbage_collection(self):
+        # Regression for native access violation in stopTest after Qt deletion.
+        with patch.object(C.gc, 'collect', side_effect=AssertionError('unsafe forced GC')):
+            C.drain_qt_deletes()
+
     def test_every_reviewed_file_occurs_once_and_plan_is_deterministic(self):
         plan = C.make_plan(self.root)
         self.assertEqual(plan, C.make_plan(self.root))
