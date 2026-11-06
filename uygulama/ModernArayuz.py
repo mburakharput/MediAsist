@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W, QtSvg  # Load the SVG runtime before stylesheet image plugins.
+import shiboken6
 from PanelWidgets import W
 from Profiller import FIELDS, DEFAULTS, FOLDERS, META, LABELS, metadata, target_for, validate, execute, save_profiles
 from EsAltyazi import companion_jobs
@@ -1180,7 +1181,14 @@ class MainWindow(W.QMainWindow):
         show_settings(self)
 
     def adapt_layouts(self):
-        if not hasattr(self,'archive'):return
+        # QTimer callbacks can run after Qt has destroyed child C++ widgets.
+        # A Python attribute can still hold an invalid Shiboken wrapper.
+        if not hasattr(self,'archive') or not shiboken6.isValid(self):return
+        required=('studio_tabs','studio','review','pairing','auto_sync',
+                  'studio_workspace','naming','archive','mkv','recovery')
+        for name in required:
+            widget=getattr(self,name,None)
+            if widget is None or not shiboken6.isValid(widget):return
         active_tab=self.studio_tabs.currentWidget()
         for page in [self.studio,self.review,self.pairing,self.auto_sync]:
             visible=(active_tab is self.studio_workspace and page in (self.studio,self.review)) or active_tab is page
