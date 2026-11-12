@@ -42,17 +42,17 @@ def main():
     shutil.copytree(mkv/'doc/licenses',DEST/'mkvtoolnix/licenses',dirs_exist_ok=True)
     # Record the actual installed versions, not stale fixed numbers.
     notices = (
-        'MediAsist ile kullanılan değiştirilmemiş yardımcı araçlar\\n\\n'
-        + versions['FFmpeg'] + '\\n' + versions['FFprobe'] + '\\n'
-        + 'Derleme ve kaynak bilgileri: ffmpeg/README.txt ve ffmpeg/LICENSE\\n'
-        + 'https://www.gyan.dev/ffmpeg/builds/\\n\\n'
-        + versions['MKVToolNix'] + '\\n'
-        + 'Lisanslar: mkvtoolnix/COPYING.txt ve mkvtoolnix/licenses/\\n'
-        + 'https://mkvtoolnix.download/sources.html\\n\\n'
-        + versions['7-Zip'] + '\\n'
-        + 'Lisans: 7zip/License.txt\\n'
-        + 'https://www.7-zip.org/download.html\\n\\n'
-        + 'Araçlar ayrı süreçler olarak çalışır; kaynağa dahil edilmez.\\n'
+        'MediAsist ile kullanılan değiştirilmemiş yardımcı araçlar\n\n'
+        + versions['FFmpeg'] + '\n' + versions['FFprobe'] + '\n'
+        + 'Derleme ve kaynak bilgileri: ffmpeg/README.txt ve ffmpeg/LICENSE\n'
+        + 'https://www.gyan.dev/ffmpeg/builds/\n\n'
+        + versions['MKVToolNix'] + '\n'
+        + 'Lisanslar: mkvtoolnix/COPYING.txt ve mkvtoolnix/licenses/\n'
+        + 'https://mkvtoolnix.download/sources.html\n\n'
+        + versions['7-Zip'] + '\n'
+        + 'Lisans: 7zip/License.txt\n'
+        + 'https://www.7-zip.org/download.html\n\n'
+        + 'Araçlar ayrı süreçler olarak çalışır; kaynağa dahil edilmez.\n'
     )
     (DEST/'KAYNAKLAR.txt').write_text(notices, encoding='utf8')
     files={p.relative_to(DEST).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(DEST.rglob('*')) if p.is_file() and p.name!='bilesenler.json'}
