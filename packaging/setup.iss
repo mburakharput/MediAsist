@@ -72,13 +72,58 @@ begin
   Result := not InstallComponentsNow;
 end;
 
+function HasTool(const AppFolder: String; const Name: String): Boolean;
+begin
+  Result := FileExists(AppFolder + '\\' + Name);
+end;
+
+function PreliminaryMissingTools: String;
+var
+  LocalComponents: String;
+  ProgramFiles64: String;
+begin
+  LocalComponents := GetEnv('LOCALAPPDATA') + '\\MediAsist\\components';
+  ProgramFiles64 := ExpandConstant('{pf64}');
+  Result := '';
+  if not ((HasTool(LocalComponents + '\\ffmpeg', 'ffmpeg.exe') and
+           HasTool(LocalComponents + '\\ffmpeg', 'ffprobe.exe')) or
+          (HasTool(ProgramFiles64 + '\\ffmpeg\\bin', 'ffmpeg.exe') and
+           HasTool(ProgramFiles64 + '\\ffmpeg\\bin', 'ffprobe.exe'))) then
+    Result := 'FFmpeg / FFprobe';
+  if not ((HasTool(LocalComponents + '\\mkvtoolnix', 'mkvmerge.exe') and
+           HasTool(LocalComponents + '\\mkvtoolnix', 'mkvextract.exe') and
+           HasTool(LocalComponents + '\\mkvtoolnix', 'mkvpropedit.exe')) or
+          (HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvmerge.exe') and
+           HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvextract.exe') and
+           HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvpropedit.exe'))) then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + 'MKVToolNix';
+  end;
+  if not ((HasTool(LocalComponents + '\\7zip', '7z.exe') and
+           HasTool(LocalComponents + '\\7zip', '7z.dll')) or
+          (HasTool(ProgramFiles64 + '\\7-Zip', '7z.exe') and
+           HasTool(ProgramFiles64 + '\\7-Zip', '7z.dll'))) then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + '7-Zip';
+  end;
+  if Result = '' then
+    Result := 'Bilinen kurulum konumlarinda eksik arac saptanmadi.'
+  else
+    Result := 'Olası eksikler (on kontrol): ' + Result + '.';
+  Result := Result + #13#10 +
+    'PATH ve surum uyumlulugu MediAsist Bilesenler ekraninda yeniden denetlenir.';
+end;
+
 procedure InitializeWizard;
 begin
   ComponentChoice := CreateInputOptionPage(wpSelectTasks,
     ExpandConstant('{cm:ComponentChoiceTitle}'),
     ExpandConstant('{cm:ComponentChoiceSubtitle}'),
-    'FFmpeg, MKVToolNix ve 7-Zip eksikse uygulama Bileşenler ekranında listeler. ' +
-    'İndirme yalnız sizin ayrı onayınızla başlar. Bu seçimi sonra değiştirebilirsiniz.',
+    PreliminaryMissingTools + #13#10 +
+    'Kurulum hicbir zaman eksik medya araci nedeniyle engellenmez. ' +
+    'Indirme yalniz uygulamadaki ayrica verdiginiz onayla baslar.',
     True, False);
   ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceNow}'));
   ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceLater}'));
