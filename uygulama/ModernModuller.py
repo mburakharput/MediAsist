@@ -24,12 +24,15 @@ def installation_checks():
     import struct
     import shutil
     import importlib.util
-    from BilesenYollari import find_tool,origin
+    from BilesenYollari import find_tool,origin,lightweight_build
     frozen=bool(getattr(sys,'frozen',False));rows=[]
     rows.append(('Çalışma ortamı','Pakete dahil' if frozen else 'Geliştirme ortamı','Uygulamayı çalıştırma','Python kurulması gerekmez.' if frozen else 'Kaynak koddan çalıştırılıyor.',sys.executable))
     for name,usage in [('ffmpeg','Ses çözümleme ve otomatik senkron'),('ffprobe','Video bilgilerini okuma'),('mkvmerge','MKV ses/altyazı düzenleme ve gömme'),('mkvpropedit','MKV iç başlıklarını eşitleme'),('mkvextract','MKV içindeki parçaları çıkarma'),('7z','ZIP/RAR arşivlerini açma')]:
         path=find_tool(name)
-        rows.append((name,origin(name) if path else 'Paket eksik',usage,'Ek kurulum gerekmez.' if path else 'MediaSist paketini eksiksiz yeniden açın.',path or ''))
+        rows.append((name,origin(name) if path else ('Bileşen eksik' if lightweight_build() else 'Paket eksik'),
+                     usage,'Ek kurulum gerekmez.' if path else
+                     ('Sistemde uyumlu araç bulunamadı. Doğrulanmış ZIP yükle seçeneğini kullanın.' if lightweight_build()
+                      else 'MediAsist paketini eksiksiz yeniden açın.'),path or ''))
     try:
         from OnarmaOnizleme import COMMON_WORDS,ACCENT_POOL
         local_ready=bool(COMMON_WORDS and ACCENT_POOL)
@@ -107,9 +110,9 @@ def show_installation_status(owner):
     bar.addWidget(scan_button)
     def repair():
         if lightweight_build():
-            owner.show_notice('Bileşen kurulumu henüz etkin değil',
+            owner.show_notice('Çevrimiçi bileşen indirimi henüz etkin değil',
                 'Hafif sürüm sistemdeki uyumlu FFmpeg, MKVToolNix ve 7-Zip kurulumlarını kullanır. '
-                'Eksik araçları güvenilir kaynaktan ayrı kurabilir veya tam MediAsist paketini kullanabilirsiniz. '
+                'Doğrulanmış ZIP yükle ile yerel onaylı ZIP kullanabilir veya tam MediAsist paketini seçebilirsiniz. '
                 'Doğrulanmış bileşen indirimi tamamlanmadan otomatik onarım başlatılmaz.')
             return
         rows=installation_checks()
