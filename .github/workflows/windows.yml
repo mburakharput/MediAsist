@@ -42,6 +42,19 @@ jobs:
             if (Test-Path -LiteralPath $verificationReport) { Get-Content -LiteralPath $verificationReport }
             exit $verificationExitCode
           }
+      - name: Lightweight media component security and UI-model tests
+        shell: pwsh
+        run: |
+          $groups = @(
+            'test_media_component_discovery.py',
+            'test_media_component_compatibility.py',
+            'test_media_component_staging.py',
+            'test_media_component_center.py'
+          )
+          foreach ($group in $groups) {
+            python -m unittest discover -s tests -p $group -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Fast PR regression tests
         if: github.event_name == 'pull_request' && github.head_ref != 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py
