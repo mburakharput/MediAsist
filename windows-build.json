@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "application": "MediAsist",
-  "executable": "MediAsist-Tasinabilir/MediAsist.exe",
+  "executable": "MediAsist.exe",
   "default_mode": "lightweight",
   "setup_generated": false
 }
