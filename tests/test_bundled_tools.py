@@ -64,19 +64,25 @@ class ResolverTests(unittest.TestCase):
         has_all=all(B.bundled_path(name) for name in ('ffmpeg','ffprobe','7z'))
         with patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'), \
              patch('shutil.which',side_effect=AssertionError('System tool lookup forbidden')):
-            if not has_all:
-                # No real vendor tools are checked into the source repository.
-                # The full build/CI job checks the actual private binaries.
-                self.assertFalse(all(B.bundled_path(name) for name in ('ffmpeg','ffprobe','7z')))
+            if has_all:
+                paths=tools()
+                self.assertTrue(all(str(B.BUNDLED_ROOT) in path for path in paths))
+                self.assertIn(b'ffmpeg version',command([paths[0],'-version']))
+                self.assertIn(str(B.BUNDLED_ROOT),rar_tools()['sevenzip'])
+                with tempfile.TemporaryDirectory() as tmp:
+                    _,files=extract_rar(Path(__file__).parent/'fixtures/rar/single.rar',Path(tmp)/'stage')
+                    self.assertEqual(len(files),2)
+            else:
+                # Clean source checkout: test actual missing-group behavior.
+                # The Windows full-bundle job prepares and executes real tools.
+                missing=[name for name in ('ffmpeg','ffprobe','7z') if B.bundled_path(name) is None]
+                self.assertGreater(len(missing),0)
+                if 'ffmpeg' in missing or 'ffprobe' in missing:
+                    with self.assertRaisesRegex(FileNotFoundError,'Ses analizi bileşenleri eksik'):
+                        tools()
+                if '7z' in missing:
+                    self.assertIsNone(rar_tools()['sevenzip'])
                 self.assertIsNone(rar_tools()['unrar'])
-                return
-            paths=tools()
-            self.assertTrue(all(str(B.BUNDLED_ROOT) in path for path in paths))
-            self.assertIn(b'ffmpeg version',command([paths[0],'-version']))
-            self.assertIn(str(B.BUNDLED_ROOT),rar_tools()['sevenzip'])
-            with tempfile.TemporaryDirectory() as tmp:
-                _,files=extract_rar(Path(__file__).parent/'fixtures/rar/single.rar',Path(tmp)/'stage')
-                self.assertEqual(len(files),2)
     def test_word_free_local_review(self):
         from OnarmaOnizleme import Review
         with tempfile.TemporaryDirectory() as tmp:
