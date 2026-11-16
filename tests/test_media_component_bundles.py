@@ -74,6 +74,16 @@ class BundleBuilderTests(unittest.TestCase):
         with self.assertRaises(builder.BundleError):
             self.build()
 
+    def test_mkv_license_folder_is_preserved_as_safe_flat_member(self):
+        folder = self.root / "paketleme" / "araclar" / "mkvtoolnix" / "licenses"
+        folder.mkdir()
+        (folder / "Boost-1.0.txt").write_bytes(b"license text")
+        self.config["files"]["mkvtoolnix/licenses/Boost-1.0.txt"] = digest(b"license text")
+        self.save()
+        self.build()
+        with zipfile.ZipFile(self.root / "out" / "MediAsist-mkvtoolnix-reviewed.zip") as z:
+            self.assertEqual(z.read("licenses--Boost-1.0.txt"), b"license text")
+
     def test_missing_license_is_rejected(self):
         self.config["files"].pop("7zip/License.txt")
         self.save()
