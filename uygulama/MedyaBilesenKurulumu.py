@@ -159,7 +159,7 @@ def install_component(group, *, approved=False, root=None, catalog=None,
             for entry in entries:
                 name = entry.filename
                 if (name not in files or name.casefold() in names or entry.is_dir() or
-                        (entry.external_attr >> 16) & stat.S_IFMT(0o170000) == stat.S_IFLNK):
+                        stat.S_IFMT(entry.external_attr >> 16) == stat.S_IFLNK):
                     raise ComponentInstallError("Arsivde gecersiz veya tekrarlanan dosya")
                 names.add(name.casefold())
                 size += entry.file_size
