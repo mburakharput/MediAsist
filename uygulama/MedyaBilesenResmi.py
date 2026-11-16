@@ -96,7 +96,7 @@ def _member_match(group, name, expected):
     if group == "mkvtoolnix" and target in ("COPYING.txt", "README.txt"):
         suffix = "/doc/" + target.casefold()
     if group == "7zip" and target.lower() in ("7z.exe", "7z.dll"):
-        return candidate.endswith("/x64/" + target.lower())
+        return candidate == "x64/" + target.lower() or candidate.endswith("/x64/" + target.lower())
     return candidate == target.casefold() or candidate.endswith(suffix)
 
 
