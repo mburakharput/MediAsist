@@ -38,7 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 turkish.DesktopShortcut=Masaüstünde kısayol oluştur
 english.DesktopShortcut=Create a desktop shortcut
 [Files]
-Source: "..\dist\MediAsist-Tasinabilir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\MediAsist"; Filename: "{app}\MediAsist.exe"
 [Run]
