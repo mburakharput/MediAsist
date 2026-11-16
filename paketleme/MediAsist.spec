@@ -1,4 +1,5 @@
 # Build with installed requirements; dependencies are collected, not vendored in Git.
+from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 from pathlib import Path
 import os
 
@@ -11,7 +12,7 @@ a=Analysis(
     pathex=[str(root/'uygulama')],
     binaries=[],
     datas=([(str(root/'paketleme'/'lightweight-media.json'),'.')] if lightweight else [(str(root/'paketleme'/'araclar'),'araclar')]) + [(str(root/'tests'/'fixtures'/'rar'/'single.rar'),'verification'),(str(root/'uygulama'/'_vendor'/'rarfile-LICENSE.txt'),'licenses'),(str(root/'paketleme'/'surum.json'),'.'),(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.'),(str(root/'uygulama'/'IslemUyarlari.py'),'.'),(str(root/'uygulama'/'SrtBicimi.py'),'.')],
-    hiddenimports=['PySide6.QtSvg','PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
+    hiddenimports=collect_submodules('py7zr') + ['PySide6.QtSvg','PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
     hookspath=[str(root/"paketleme"/"hooks")],hooksconfig={},runtime_hooks=[],excludes=[],noarchive=False,
 )
 # Qt 6.12 uses Windows' ICU forwarding DLLs. A Git/toolchain ICU with
