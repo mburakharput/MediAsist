@@ -51,6 +51,12 @@ def _reviewed_members(root, manifest, group):
         if not isinstance(relative, str) or not relative.startswith(group + "/"):
             continue
         suffix = relative.split("/", 1)[1]
+        if (("\\" in suffix or ":" in suffix or
+             any(part in ("", ".", "..") for part in suffix.split("/")) or
+             ("/" in suffix and not (group == "mkvtoolnix"
+                                     and suffix.startswith("licenses/")
+                                     and suffix.count("/") == 1)))):
+            raise BundleError("Guvenli olmayan arac manifest yolu")
         member = suffix.replace("/", "--")
         if member in names:
             raise BundleError("Cakisan arşiv dosyasi: " + member)
