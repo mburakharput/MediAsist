@@ -67,14 +67,38 @@ def show_installation_status(owner):
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
     layout.addWidget(label('Medya araçları ve temel Türkçe denetim MediaSist ile birlikte gelir. Word ek denetim için isteğe bağlıdır.','muted',True))
     view=table(['Bileşen','Durum','Kullanıldığı yer','Yapılacak']);view.setWordWrap(True);layout.addWidget(view,1)
+    external_rows=[]
     def refresh():
-        rows=installation_checks();view.setRowCount(len(rows))
+        rows=installation_checks()+external_rows;view.setRowCount(len(rows))
         for i,row in enumerate(rows):
             for j,text in enumerate(row[:4]):
                 item=W.QTableWidgetItem(text);item.setToolTip(row[4] or text);view.setItem(i,j,item)
         view.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch);view.resizeRowsToContents()
     refresh()
     bar=W.QHBoxLayout();bar.addWidget(button('Bileşenleri tara',refresh))
+    def external_scan():
+        from MedyaBilesenGorunum import scan_external_components,diagnostic_table_rows
+        if not scan_button.isEnabled():return
+        scan_button.setEnabled(False)
+        task=Task(lambda cancel,progress:diagnostic_table_rows(scan_external_components()),owner)
+        if not hasattr(owner,'_external_component_tasks'):owner._external_component_tasks=[]
+        owner._external_component_tasks.append(task)
+        def completed(rows):
+            external_rows[:]=rows
+            refresh()
+        def failed(error):
+            owner.show_notice('Sistem bileşeni denetimi tamamlanamadı',error)
+        def finished():
+            scan_button.setEnabled(True)
+            if task in owner._external_component_tasks:owner._external_component_tasks.remove(task)
+            task.deleteLater()
+        task.result.connect(completed)
+        task.error.connect(failed)
+        task.finished.connect(finished)
+        task.start()
+    scan_button=button('Sistem araçlarını denetle',external_scan,
+                       tooltip='FFmpeg, MKVToolNix ve 7-Zip kurulumlarını yalnızca denetler; hiçbir program kurmaz.')
+    bar.addWidget(scan_button)
     def repair():
         rows=installation_checks()
         missing=[row[0] for row in rows if row[1] in ('Paket eksik','Bileşen eksik','Bulunamadı','Kontrol gerekli','Sınırlı destek')]
