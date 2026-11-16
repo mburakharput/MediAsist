@@ -1,0 +1,197 @@
+"""Opt-in, hash-pinned ZIP component staging; not yet connected to the UI.
+
+Production catalogue is intentionally empty until each vendor artifact and
+every contained executable have been independently reviewed and pinned.
+No automatic installation or machine-wide mutations are performed.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import tempfile
+import urllib.request
+from urllib.parse import urlsplit
+import zipfile
+
+from MedyaBilesenleri import GROUPS, component_root
+from MedyaBilesenUyumlulugu import check_compatibility
+
+# Never populate from network responses or user-editable settings.
+PINNED_CATALOG = {}
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
+MAX_FILES = 48
+APPROVED_HOSTS = frozenset({"www.gyan.dev", "mkvtoolnix.download",
+                            "downloads.sourceforge.net"})
+_HEX = re.compile(r"[0-9a-f]{64}\Z")
+_MARKER = ".mediasist-managed.json"
+
+
+class ComponentInstallError(RuntimeError):
+    pass
+
+
+def _approved_url(url):
+    if not isinstance(url, str):
+        return False
+    try:
+        u = urlsplit(url)
+        return (u.scheme == "https" and (u.hostname in APPROVED_HOSTS
+                or (u.hostname or "").endswith(".dl.sourceforge.net"))
+                and u.username is None and u.password is None and u.port in (None, 443)
+                and not u.fragment and not u.query and bool(u.path)
+                and u.path.lower().endswith(".zip"))
+    except ValueError:
+        return False
+
+
+class _RestrictedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, url):
+        if not _approved_url(url):
+            raise ComponentInstallError("Onaysiz indirme yonlendirmesi")
+        return super().redirect_request(request, response, code, message, headers, url)
+
+
+def _open(url):
+    if not _approved_url(url):
+        raise ComponentInstallError("Onaysiz indirme adresi")
+    opener = urllib.request.build_opener(_RestrictedRedirect())
+    return opener.open(urllib.request.Request(
+        url, headers={"User-Agent": "MediAsist-component-staging"}), timeout=90)
+
+
+def _validate_plan(group, plan):
+    if group not in GROUPS or not isinstance(plan, dict):
+        raise ComponentInstallError("Bilinmeyen bilesen veya katalog kaydi")
+    url = plan.get("url")
+    files = plan.get("files")
+    if not _approved_url(url) or not isinstance(files, dict):
+        raise ComponentInstallError("Kaynak veya dosya listesi gecersiz")
+    if not _HEX.fullmatch(str(plan.get("sha256", ""))):
+        raise ComponentInstallError("Arsiv SHA-256 eksik veya gecersiz")
+    if not (1 <= len(files) <= MAX_FILES):
+        raise ComponentInstallError("Beklenen dosya listesi gecersiz")
+    required = set(GROUPS[group]["files"])
+    if not required.issubset(files):
+        raise ComponentInstallError("Gerekli medya araclari katalogda eksik")
+    folded = set()
+    for name, digest in files.items():
+        if (not isinstance(name, str) or name in (".", "..") or
+                name.startswith(".") or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}", name) or
+                name.casefold() in folded or not _HEX.fullmatch(str(digest))):
+            raise ComponentInstallError("Guvenli olmayan dosya adi veya SHA-256")
+        folded.add(name.casefold())
+    if not isinstance(plan.get("minimum_version"), str):
+        raise ComponentInstallError("Asgari surum belirtilmeli")
+    return files
+
+
+def _managed_destination(destination):
+    if not destination.exists():
+        return True
+    if destination.is_symlink() or not destination.is_dir():
+        return False
+    marker = destination / _MARKER
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    try:
+        value = json.loads(marker.read_text(encoding="utf-8"))
+        return value.get("schema") == 1 and value.get("managed_by") == "MediAsist"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def install_component(group, *, approved=False, root=None, catalog=None,
+                      opener=None, validator=None):
+    """Stage a reviewed ZIP into a private owned directory after explicit approval.
+
+    `root`, `catalog`, `opener` and `validator` are injectable test seams;
+    production callers use defaults. The routine never installs to Program Files.
+    """
+    if not approved:
+        raise PermissionError("Bilesen kurulumu icin kullanici onayi gerekli")
+    catalog = PINNED_CATALOG if catalog is None else catalog
+    plan = catalog.get(group)
+    files = _validate_plan(group, plan)
+    base = component_root() if root is None else Path(root)
+    if base.is_symlink():
+        raise ComponentInstallError("Bilesen kok dizini baglanti olamaz")
+    base.mkdir(parents=True, exist_ok=True)
+    if base.is_symlink():
+        raise ComponentInstallError("Bilesen kok dizini baglanti olamaz")
+    destination = base / group
+    if not _managed_destination(destination):
+        raise ComponentInstallError("Yonetilmeyen mevcut bilesen degistirilemez")
+    reader = _open if opener is None else opener
+    validator = check_compatibility if validator is None else validator
+    with tempfile.TemporaryDirectory(prefix=".mediasist-stage-", dir=base) as tmp:
+        stage = Path(tmp)
+        archive = stage / "download.zip"
+        total = 0
+        digest = hashlib.sha256()
+        with reader(plan["url"]) as response, archive.open("xb") as output:
+            while True:
+                block = response.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+                if total > MAX_DOWNLOAD_BYTES:
+                    raise ComponentInstallError("Indirme boyut siniri asildi")
+                digest.update(block)
+                output.write(block)
+        if digest.hexdigest() != plan["sha256"]:
+            raise ComponentInstallError("Arsiv SHA-256 eslesmiyor")
+        extracted = stage / "verified"
+        extracted.mkdir()
+        with zipfile.ZipFile(archive) as package:
+            entries = package.infolist()
+            if len(entries) != len(files):
+                raise ComponentInstallError("Arsivde beklenmeyen dosya var")
+            names = set()
+            size = 0
+            for entry in entries:
+                name = entry.filename
+                if (name not in files or name.casefold() in names or entry.is_dir() or
+                        (entry.external_attr >> 16) & stat.S_IFMT(0o170000) == stat.S_IFLNK):
+                    raise ComponentInstallError("Arsivde gecersiz veya tekrarlanan dosya")
+                names.add(name.casefold())
+                size += entry.file_size
+                if size > MAX_UNPACKED_BYTES:
+                    raise ComponentInstallError("Acilarak buyuyen arsiv boyut sinirini asti")
+                actual = hashlib.sha256()
+                with package.open(entry) as src, (extracted / name).open("xb") as dst:
+                    written = 0
+                    for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                        written += len(chunk)
+                        if written > entry.file_size or written > MAX_UNPACKED_BYTES:
+                            raise ComponentInstallError("Arsivde hatali boyut")
+                        actual.update(chunk)
+                        dst.write(chunk)
+                if written != entry.file_size or actual.hexdigest() != files[name]:
+                    raise ComponentInstallError("Bilesen dosyasi SHA-256 eslesmiyor")
+        result = validator(group, extracted, minimum_version=plan["minimum_version"])
+        if not isinstance(result, dict) or result.get("status") != "compatible":
+            raise ComponentInstallError("Hazirlanan bilesen uyumlu degil")
+        (extracted / _MARKER).write_text(json.dumps({
+            "schema": 1, "managed_by": "MediAsist", "component": group,
+            "archive_sha256": plan["sha256"], "files": files,
+        }, sort_keys=True), encoding="utf-8")
+        backup = stage / "previous"
+        had_previous = destination.exists()
+        if had_previous:
+            os.replace(destination, backup)
+        try:
+            os.replace(extracted, destination)
+        except BaseException:
+            if had_previous and not destination.exists():
+                os.replace(backup, destination)
+            raise
+        return {"component": group, "status": "installed", "version": result["version"],
+                "directory": str(destination)}
