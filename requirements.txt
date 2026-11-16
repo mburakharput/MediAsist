@@ -4,3 +4,4 @@ pywin32; sys_platform == "win32"
 ffsubsync==0.5.1
 
 PyNaCl==1.6.0
+py7zr==1.1.4
