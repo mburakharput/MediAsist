@@ -69,8 +69,12 @@ def show_installation_status(owner):
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
     from BilesenYollari import lightweight_build
+    from MedyaBilesenDagitim import PINNED_CATALOG
+    online_hint=('Yayımlanmış doğrulanmış bileşenler kullanıcı onayıyla indirilebilir. '
+                 if PINNED_CATALOG else
+                 'Çevrimiçi paketler yayımlanmadı; doğrulanmış yerel ZIP seçilebilir. ')
     explanation=('Hafif sürüm, bilgisayardaki uyumlu medya araçlarını kullanır. '
-                 'Eksik araçlar için doğrulanmış ZIP seçerek kurulum yapılabilir; çevrimiçi indirme henüz etkin değildir. '
+                 + online_hint +
                  'Word isteğe bağlıdır.' if lightweight_build() else
                  'Medya araçları ve temel Türkçe denetim MediAsist ile birlikte gelir. '
                  'Word ek denetim için isteğe bağlıdır.')
@@ -207,7 +211,7 @@ def show_installation_status(owner):
     local_button=button('Doğrulanmış ZIP yükle',local_install,
                         tooltip='Yerel ZIP seçimi ve açık onay gerekir; her dosya SHA-256 ile karşılaştırılır.')
     bar.addWidget(local_button)
-    layout.addWidget(label('Hafif sürümde sistem araçları denetlenir; doğrulanmış ZIP dosyaları onayla yüklenir. Çevrimiçi otomatik indirme henüz etkin değildir.' if lightweight_build() else 'Eksik bileşenler için imzalı tam MediAsist kurulum paketiyle onarım yapılır. Word isteğe bağlıdır.','muted',True))
+    layout.addWidget(label(('Hafif sürümde sistem araçları denetlenir; onaylı ZIP yüklenebilir. '+online_hint) if lightweight_build() else 'Eksik bileşenler için imzalı tam MediAsist kurulum paketiyle onarım yapılır. Word isteğe bağlıdır.','muted',True))
     def word_test():
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
