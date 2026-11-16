@@ -67,7 +67,7 @@ def show_installation_status(owner):
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
     from BilesenYollari import lightweight_build
     explanation=('Hafif sürüm, bilgisayardaki uyumlu medya araçlarını kullanır. '
-                 'Eksik araçlar için otomatik indirme henüz etkin değildir. '
+                 'Eksik araçlar için doğrulanmış ZIP seçerek kurulum yapılabilir; çevrimiçi indirme henüz etkin değildir. '
                  'Word isteğe bağlıdır.' if lightweight_build() else
                  'Medya araçları ve temel Türkçe denetim MediAsist ile birlikte gelir. '
                  'Word ek denetim için isteğe bağlıdır.')
@@ -121,7 +121,47 @@ def show_installation_status(owner):
         if owner.confirm('Eksik bileşenler tamamlansın mı?', 'Eksik veya kontrol gerektirenler: '+', '.join(missing)+'\nİmzalı kurulum paketi indirilerek mevcut kurulum onarılacak. Kişisel veriler korunur; Windows yönetici onayı gerekir.'):
             action()
     bar.addWidget(button('Eksik bileşenleri tamamla',repair))
-    layout.addWidget(label('Hafif sürümde sistem araçları ayrıca denetlenir; otomatik bileşen kurulumu henüz etkin değildir.' if lightweight_build() else 'Eksik bileşenler için imzalı tam MediAsist kurulum paketiyle onarım yapılır. Word isteğe bağlıdır.','muted',True))
+    def local_install():
+        """Install only explicitly selected reviewed component ZIPs."""
+        from MedyaBilesenGorunum import LABELS
+        from MedyaBilesenKurulumu import install_local_reviewed
+        choices=list(LABELS)
+        captions=[LABELS[group] for group in choices]
+        selected,ok=W.QInputDialog.getItem(dialog,'Bileşen seç','Kurulacak araç grubu:',
+                                           captions,0,False)
+        if not ok:return
+        group=choices[captions.index(selected)]
+        path,_=W.QFileDialog.getOpenFileName(dialog,'Doğrulanmış ZIP dosyasını seç',
+                                            '','ZIP dosyaları (*.zip)')
+        if not path:return
+        if not owner.confirm('Seçilen bileşen kurulsun mu?',
+                LABELS[group]+' için '+Path(path).name+
+                '\\nYalnız uygulamanın doğrulanmış SHA-256 kayıtlarıyla eşleşen '
+                'dosyalar kabul edilecektir. Program Files ve kişisel medya dosyaları değişmez.'):
+            return
+        local_button.setEnabled(False)
+        task=Task(lambda cancel,progress:install_local_reviewed(group,path,approved=True),owner)
+        if not hasattr(owner,'_external_component_tasks'):owner._external_component_tasks=[]
+        owner._external_component_tasks.append(task)
+        def installed(result):
+            refresh()
+            owner.show_notice('Bileşen doğrulandı',LABELS[group]+
+                              ' kuruldu: '+str(result['version']))
+        def install_failed(message):
+            owner.show_notice('Bileşen kurulamadı',message)
+        def install_finished():
+            try:local_button.setEnabled(True)
+            except RuntimeError:pass
+            if task in owner._external_component_tasks:owner._external_component_tasks.remove(task)
+            task.deleteLater()
+        task.result.connect(installed)
+        task.error.connect(install_failed)
+        task.finished.connect(install_finished)
+        task.start()
+    local_button=button('Doğrulanmış ZIP yükle',local_install,
+                        tooltip='Yerel ZIP seçimi ve açık onay gerekir; her dosya SHA-256 ile karşılaştırılır.')
+    bar.addWidget(local_button)
+    layout.addWidget(label('Hafif sürümde sistem araçları denetlenir; doğrulanmış ZIP dosyaları onayla yüklenir. Çevrimiçi otomatik indirme henüz etkin değildir.' if lightweight_build() else 'Eksik bileşenler için imzalı tam MediAsist kurulum paketiyle onarım yapılır. Word isteğe bağlıdır.','muted',True))
     def word_test():
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
