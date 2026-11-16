@@ -93,7 +93,8 @@ def _validate_plan(group, plan, *, local=False):
     return files
 
 
-def _managed_destination(destination):
+def _managed_destination(destination, group=None):
+    """Only replace an untouched, exclusively MediAsist-owned directory."""
     if not destination.exists():
         return True
     if destination.is_symlink() or not destination.is_dir():
@@ -103,8 +104,25 @@ def _managed_destination(destination):
         return False
     try:
         value = json.loads(marker.read_text(encoding="utf-8"))
-        return value.get("schema") == 1 and value.get("managed_by") == "MediAsist"
-    except (OSError, ValueError, AttributeError):
+        files = value["files"]
+        if (value.get("schema") != 1 or value.get("managed_by") != "MediAsist"
+                or (group is not None and value.get("component") != group)
+                or not isinstance(files, dict)):
+            return False
+        if {p.name for p in destination.iterdir()} != set(files) | {_MARKER}:
+            return False
+        for name, expected in files.items():
+            if (not isinstance(name, str) or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}", name)
+                    or not _HEX.fullmatch(str(expected))):
+                return False
+            target = destination / name
+            if target.is_symlink() or not target.is_file():
+                return False
+            if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+                return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return False
 
 
@@ -127,7 +145,7 @@ def install_component(group, *, approved=False, root=None, catalog=None,
     if base.is_symlink():
         raise ComponentInstallError("Bilesen kok dizini baglanti olamaz")
     destination = base / group
-    if not _managed_destination(destination):
+    if not _managed_destination(destination, group):
         raise ComponentInstallError("Yonetilmeyen mevcut bilesen degistirilemez")
     reader = _open if opener is None else opener
     if archive_path is not None:
@@ -200,3 +218,29 @@ def install_component(group, *, approved=False, root=None, catalog=None,
             raise
         return {"component": group, "status": "installed", "version": result["version"],
                 "directory": str(destination)}
+
+def install_local_reviewed(group, zip_path, *, approved=False, root=None,
+                           validator=None):
+    """Import a user-selected local ZIP using only shipped reviewed file hashes.
+
+    The ZIP checksum is recorded for audit, but trust derives from every
+    *embedded* pinned file SHA-256, not an attacker-selected archive hash.
+    """
+    if not approved:
+        raise PermissionError("Yerel bilesen kurulumu icin kullanici onayi gerekli")
+    from MedyaBilesenPinleri import PINNED_FILES, MINIMUM_VERSION
+    if group not in PINNED_FILES:
+        raise ComponentInstallError("Bilinmeyen medya bileseni")
+    source = Path(zip_path)
+    if (source.suffix.lower() != ".zip" or source.is_symlink()
+            or not source.is_file() or source.stat().st_size > MAX_DOWNLOAD_BYTES):
+        raise ComponentInstallError("Secilen ZIP dosyasi gecersiz")
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    plan = {"sha256": digest.hexdigest(), "files": PINNED_FILES[group],
+            "minimum_version": MINIMUM_VERSION[group]}
+    return install_component(group, approved=True, root=root,
+                             catalog={group: plan}, validator=validator,
+                             archive_path=source)
