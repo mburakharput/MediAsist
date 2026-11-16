@@ -66,12 +66,12 @@ def _open(url):
         url, headers={"User-Agent": "MediAsist-component-staging"}), timeout=90)
 
 
-def _validate_plan(group, plan):
+def _validate_plan(group, plan, *, local=False):
     if group not in GROUPS or not isinstance(plan, dict):
         raise ComponentInstallError("Bilinmeyen bilesen veya katalog kaydi")
     url = plan.get("url")
     files = plan.get("files")
-    if not _approved_url(url) or not isinstance(files, dict):
+    if (not local and not _approved_url(url)) or not isinstance(files, dict):
         raise ComponentInstallError("Kaynak veya dosya listesi gecersiz")
     if not _HEX.fullmatch(str(plan.get("sha256", ""))):
         raise ComponentInstallError("Arsiv SHA-256 eksik veya gecersiz")
@@ -109,7 +109,7 @@ def _managed_destination(destination):
 
 
 def install_component(group, *, approved=False, root=None, catalog=None,
-                      opener=None, validator=None):
+                      opener=None, validator=None, archive_path=None):
     """Stage a reviewed ZIP into a private owned directory after explicit approval.
 
     `root`, `catalog`, `opener` and `validator` are injectable test seams;
@@ -119,7 +119,7 @@ def install_component(group, *, approved=False, root=None, catalog=None,
         raise PermissionError("Bilesen kurulumu icin kullanici onayi gerekli")
     catalog = PINNED_CATALOG if catalog is None else catalog
     plan = catalog.get(group)
-    files = _validate_plan(group, plan)
+    files = _validate_plan(group, plan, local=archive_path is not None)
     base = component_root() if root is None else Path(root)
     if base.is_symlink():
         raise ComponentInstallError("Bilesen kok dizini baglanti olamaz")
@@ -130,13 +130,18 @@ def install_component(group, *, approved=False, root=None, catalog=None,
     if not _managed_destination(destination):
         raise ComponentInstallError("Yonetilmeyen mevcut bilesen degistirilemez")
     reader = _open if opener is None else opener
+    if archive_path is not None:
+        selected = Path(archive_path)
+        if selected.is_symlink() or not selected.is_file() or selected.stat().st_size > MAX_DOWNLOAD_BYTES:
+            raise ComponentInstallError('Secilen ZIP guvenli bir yerel dosya degil')
+        reader = lambda ignored: selected.open('rb')
     validator = check_compatibility if validator is None else validator
     with tempfile.TemporaryDirectory(prefix=".mediasist-stage-", dir=base) as tmp:
         stage = Path(tmp)
         archive = stage / "download.zip"
         total = 0
         digest = hashlib.sha256()
-        with reader(plan["url"]) as response, archive.open("xb") as output:
+        with reader(plan.get("url")) as response, archive.open("xb") as output:
             while True:
                 block = response.read(1024 * 1024)
                 if not block:
