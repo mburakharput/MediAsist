@@ -23,12 +23,13 @@ from MedyaBilesenleri import GROUPS, component_root
 from MedyaBilesenUyumlulugu import check_compatibility
 
 # Never populate from network responses or user-editable settings.
-PINNED_CATALOG = {}
+from MedyaBilesenDagitim import PINNED_CATALOG
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
 MAX_FILES = 48
 APPROVED_HOSTS = frozenset({"www.gyan.dev", "mkvtoolnix.download",
                             "downloads.sourceforge.net"})
+RELEASE_PREFIX = "/mburakharput/uygulama-guncellemeleri/releases/download/"
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
 _MARKER = ".mediasist-managed.json"
 
@@ -37,23 +38,36 @@ class ComponentInstallError(RuntimeError):
     pass
 
 
-def _approved_url(url):
+def _approved_url(url, *, redirect=False):
     if not isinstance(url, str):
         return False
     try:
         u = urlsplit(url)
-        return (u.scheme == "https" and (u.hostname in APPROVED_HOSTS
-                or (u.hostname or "").endswith(".dl.sourceforge.net"))
-                and u.username is None and u.password is None and u.port in (None, 443)
-                and not u.fragment and not u.query and bool(u.path)
-                and u.path.lower().endswith(".zip"))
+        host = (u.hostname or "").lower()
+        if (u.scheme != "https" or u.username or u.password or
+                u.port not in (None, 443) or u.fragment or not u.path):
+            return False
+        if redirect and host in {"release-assets.githubusercontent.com",
+                                 "objects.githubusercontent.com"}:
+            return True  # GitHub asset transfer may use signed URL query.
+        if u.query or not u.path.lower().endswith(".zip"):
+            return False
+        if host == "github.com":
+            suffix = u.path.removeprefix(RELEASE_PREFIX)
+            if not u.path.startswith(RELEASE_PREFIX):
+                return False
+            segments = suffix.split("/")
+            return (len(segments) == 2 and all(segments)
+                    and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", segments[0]) is not None
+                    and re.fullmatch(r"[A-Za-z0-9._-]{1,160}\\.zip", segments[1], re.I) is not None)
+        return host in APPROVED_HOSTS or host.endswith(".dl.sourceforge.net")
     except ValueError:
         return False
 
 
 class _RestrictedRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, url):
-        if not _approved_url(url):
+        if not _approved_url(url, redirect=True):
             raise ComponentInstallError("Onaysiz indirme yonlendirmesi")
         return super().redirect_request(request, response, code, message, headers, url)
 
