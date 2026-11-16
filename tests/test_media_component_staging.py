@@ -67,6 +67,47 @@ class VerifiedStagingTests(unittest.TestCase):
             self.assertEqual(json.loads((root / ".mediasist-managed.json").read_text())["managed_by"], "MediAsist")
             self.assertEqual(set(Path(tmp).iterdir()), {root})
 
+    def test_success_removes_only_download_and_staging_files(self):
+        payload, catalog = self.valid()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "MediAsist" / "components"
+            base.mkdir(parents=True)
+            personal = base / "user-settings.txt"
+            personal.write_text("do not delete", encoding="utf-8")
+            result = self.install(base, payload, catalog)
+            self.assertEqual(result["status"], "installed")
+            self.assertEqual(personal.read_text(encoding="utf-8"), "do not delete")
+            self.assertEqual(
+                {entry.name for entry in base.iterdir()},
+                {"ffmpeg", "user-settings.txt"},
+            )
+            self.assertTrue((base / "ffmpeg" / "ffmpeg.exe").is_file())
+            self.assertTrue((base / "ffmpeg" / "ffprobe.exe").is_file())
+            self.assertFalse(any(base.rglob("download.zip")))
+
+    def test_failed_download_cleans_staging_preserves_existing_tools(self):
+        payload, catalog = self.valid()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self.install(base, payload, catalog)
+            before = (base / "ffmpeg" / "ffmpeg.exe").read_bytes()
+            with self.assertRaises(installer.ComponentInstallError):
+                self.install(base, payload + b"tampered", catalog)
+            self.assertEqual((base / "ffmpeg" / "ffmpeg.exe").read_bytes(), before)
+            self.assertEqual({entry.name for entry in base.iterdir()}, {"ffmpeg"})
+            self.assertFalse(any(base.rglob("download.zip")))
+
+    def test_reinstall_cleans_old_backup_and_keeps_verified_tools(self):
+        payload, catalog = self.valid()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self.install(base, payload, catalog)
+            self.install(base, payload, catalog)
+            self.assertEqual({entry.name for entry in base.iterdir()}, {"ffmpeg"})
+            self.assertTrue((base / "ffmpeg" / ".mediasist-managed.json").is_file())
+            self.assertFalse(any(base.rglob("previous")))
+            self.assertFalse(any(base.rglob("download.zip")))
+
     def test_wrong_archive_hash_keeps_old(self):
         payload, catalog = self.valid()
         with tempfile.TemporaryDirectory() as tmp:
