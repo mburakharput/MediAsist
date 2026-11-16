@@ -69,10 +69,10 @@ def show_installation_status(owner):
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
     from BilesenYollari import lightweight_build
-    from MedyaBilesenDagitim import PINNED_CATALOG
-    online_hint=('Yayımlanmış doğrulanmış bileşenler kullanıcı onayıyla indirilebilir. '
-                 if PINNED_CATALOG else
-                 'Çevrimiçi paketler yayımlanmadı; doğrulanmış yerel ZIP seçilebilir. ')
+    from MedyaBilesenResmi import OFFICIAL
+    online_hint=('Eksik araçlar kullanıcı onayıyla resmî kaynaklarından indirilebilir. '
+                 if OFFICIAL else
+                 'Çevrimiçi indirme kullanılamıyor; doğrulanmış yerel ZIP seçilebilir. ')
     explanation=('Hafif sürüm, bilgisayardaki uyumlu medya araçlarını kullanır. '
                  + online_hint +
                  'Word isteğe bağlıdır.' if lightweight_build() else
@@ -116,25 +116,25 @@ def show_installation_status(owner):
         if lightweight_build():
             from BilesenYollari import find_tool,GROUP as TOOL_GROUP
             from MedyaBilesenGorunum import LABELS
-            from MedyaBilesenKurulumu import PINNED_CATALOG,install_component
+            from MedyaBilesenResmi import OFFICIAL,install_official
             from MedyaBilesenleri import GROUPS
             missing=[group for group in GROUPS if not all(
                 find_tool(name) for name,belongs in TOOL_GROUP.items() if belongs==group)]
             if not missing:
                 owner.show_notice('Bileşenler hazır','Gerekli medya araçları bulundu. İndirme yapılmadı.')
                 return
-            available=[group for group in missing if group in PINNED_CATALOG]
+            available=[group for group in missing if group in OFFICIAL]
             if not available:
-                owner.show_notice('Doğrulanmış indirme henüz yayımlanmadı',
+                owner.show_notice('Resmî indirme kaynağı kullanılamıyor',
                     'Doğrulanmış ZIP yükle seçeneğini kullanabilirsiniz. '
-                    'Yayımlanmamış bir bileşen için otomatik indirme başlatılmaz.')
+                    'Güvenilir kaynağı olmayan bileşen için indirme başlatılmaz.')
                 return
             names=[LABELS[group] for group in available]
             selected,ok=W.QInputDialog.getItem(dialog,'Eksik medya bileşeni',
                 'Doğrulanmış bileşen seç:',names,0,False)
             if not ok:return
             group=available[names.index(selected)]
-            plan=PINNED_CATALOG[group]
+            plan=OFFICIAL[group]
             if not owner.confirm('Bileşen indirilsin mi?',
                     LABELS[group]+' için doğrulanmış paket indirilecek.\\n'
                     'Kaynak: '+str(plan['url'])+'\\n'
@@ -142,7 +142,7 @@ def show_installation_status(owner):
                     'Kurulum yalnız MediAsist kullanıcı bileşen klasörüne yapılır.'):
                 return
             repair_button.setEnabled(False)
-            task=Task(lambda cancel,progress:install_component(group,approved=True),owner)
+            task=Task(lambda cancel,progress:install_official(group,approved=True),owner)
             if not hasattr(owner,'_external_component_tasks'):owner._external_component_tasks=[]
             owner._external_component_tasks.append(task)
             def completed(value):
