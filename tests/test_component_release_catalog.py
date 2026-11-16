@@ -33,7 +33,7 @@ class ReleaseCatalogueTests(unittest.TestCase):
             "mkvtoolnix": {"mkvmerge.exe": sha(b"mkvmerge"),
                           "mkvextract.exe": sha(b"mkvextract"),
                           "mkvpropedit.exe": sha(b"mkvpropedit")},
-            "7zip": {"7z.exe": sha(b"7z"), "7z.dll": sha(b"7zdll")},
+            "7zip": {"7z.exe": sha(b"7z"), "7z.dll": sha(b"7z.dll")},
         }
         self.patcher = patch.dict(catalog.PINNED_FILES, self.files, clear=True)
         self.patcher.start()
@@ -50,20 +50,6 @@ class ReleaseCatalogueTests(unittest.TestCase):
                     z.writestr(name, payload)
 
     def test_catalogue_generation_requires_exact_member_hashes(self):
-        self.write_zips()
-        self.files = {
-            "ffmpeg": {"ffmpeg.exe": sha(b"ffmpeg"), "ffprobe.exe": sha(b"ffprobe")},
-            "mkvtoolnix": {"mkvmerge.exe": sha(b"mkvmerge"),
-                          "mkvextract.exe": sha(b"mkvextract"),
-                          "mkvpropedit.exe": sha(b"mkvpropedit")},
-            "7zip": {"7z.exe": sha(b"7z"), "7z.dll": sha(b"7z.dll")},
-        }
-        catalog.PINNED_FILES.clear()
-        catalog.PINNED_FILES.update(self.files)
-        # Correct the synthetic fixture for the 7-Zip DLL.
-        with zipfile.ZipFile(self.bundles / "MediAsist-7zip-reviewed.zip", "w") as z:
-            z.writestr("7z.exe", b"7z")
-            z.writestr("7z.dll", b"7z.dll")
         target = self.root / "MedyaBilesenDagitim.py"
         result = catalog.produce(self.bundles, "MediAsist-v1.0.0", target)
         self.assertEqual(set(result), set(self.files))
