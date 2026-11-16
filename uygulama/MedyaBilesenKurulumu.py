@@ -59,7 +59,7 @@ def _approved_url(url, *, redirect=False):
             segments = suffix.split("/")
             return (len(segments) == 2 and all(segments)
                     and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", segments[0]) is not None
-                    and re.fullmatch(r"[A-Za-z0-9._-]{1,160}\\.zip", segments[1], re.I) is not None)
+                    and re.fullmatch(r"[A-Za-z0-9._-]{1,160}\.zip", segments[1], re.I) is not None)
         return host in APPROVED_HOSTS or host.endswith(".dl.sourceforge.net")
     except ValueError:
         return False
