@@ -20,5 +20,6 @@ a.binaries=[entry for entry in a.binaries if not Path(entry[0]).name.lower().sta
 pyz=PYZ(a.pure)
 exe=EXE(pyz,a.scripts,[],exclude_binaries=True,name='MediAsist',debug=False,
         bootloader_ignore_signals=False,strip=False,upx=False,console=False,
-    disable_windowed_traceback=False,icon=str(root/'tasarim'/'MediAsist.ico'))
+    disable_windowed_traceback=False,icon=str(root/'tasarim'/'MediAsist.ico'),
+    version=os.environ.get('MEDIASIST_EXE_VERSION_RESOURCE') or None)
 coll=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='MediAsist-Tasinabilir')
