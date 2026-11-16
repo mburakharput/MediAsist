@@ -85,7 +85,7 @@ if __name__=='__main__':
         manifest['sources']={p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'uygulama').rglob('*.py')) if '__pycache__' not in p.parts}
         manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','paketleme/MediAsist.spec')
-        package=ROOT/'dist/MediAsist-Tasinabilir'
+        package=ROOT/'dist'
     elif app=='Mizansen':
         run(sys.executable,'scripts/download_models.py')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','Mizansen.spec')
