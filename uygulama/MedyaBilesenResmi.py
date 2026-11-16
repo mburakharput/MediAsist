@@ -105,6 +105,7 @@ def _unpack_reviewed(source, output, group, *, extractor=None):
     import py7zr
     pins = PINNED_FILES[group]
     folder = Path(output)
+    folder.mkdir(parents=True, exist_ok=False)
     with py7zr.SevenZipFile(source, "r") as archive:
         available = archive.getnames()
         matched = {}
