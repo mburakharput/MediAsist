@@ -9,7 +9,10 @@ if __name__=='__main__':
         scratch=Path(directory);result_file=scratch/'result.json'
         env=dict(os.environ,PYTHONUTF8='1',QT_QPA_PLATFORM='offscreen',LOCALAPPDATA=str(scratch/'profile'))
         if app=='MediAsist':
-            command=[ROOT/'dist/MediAsist.exe','--dogrula',result_file,'--yalniz-dahili']
+            lightweight=(ROOT/'dist/_internal/lightweight-media.json').is_file()
+            command=([ROOT/'dist/MediAsist.exe','--dogrula-hafif',result_file]
+                     if lightweight else
+                     [ROOT/'dist/MediAsist.exe','--dogrula',result_file,'--yalniz-dahili'])
         elif app=='Mizansen':
             command=[ROOT/'dist/Mizansen/Mizansen.exe','--self-test'];env.update(MIZANSEN_DATA_DIR=str(scratch/'data'),MIZANSEN_SELF_TEST_REPORT=str(result_file))
         elif app=='PlaylistStudio':
@@ -27,7 +30,7 @@ if __name__=='__main__':
                 print('Process output:', result.stdout[-4000:], result.stderr[-4000:],flush=True)
             raise SystemExit('Frozen application startup check failed')
         data=json.loads(result_file.read_text(encoding='utf-8'))
-        passed=(data.get('ok') is True if app=='MediAsist' else all(data.get(k) is True for k in ['frozen','icon','image_model','face_model','exiftool','old_sources_hidden']) if app=='Mizansen' else data.get('status')=='ok' and data.get('version')==config['version'] if app=='PlaylistStudio' else data.get('channels')==0 and data.get('updater') is True and data.get('version')==config['version'])
+        passed=(data.get('ok') is True and (not lightweight or (data.get('mode')=='lightweight' and data.get('component_panel') is True and data.get('py7zr') is True)) if app=='MediAsist' else all(data.get(k) is True for k in ['frozen','icon','image_model','face_model','exiftool','old_sources_hidden']) if app=='Mizansen' else data.get('status')=='ok' and data.get('version')==config['version'] if app=='PlaylistStudio' else data.get('channels')==0 and data.get('updater') is True and data.get('version')==config['version'])
         if not passed:raise SystemExit('Frozen startup report did not pass the required checks')
         # Public-safe evidence excludes local paths, user settings and logs.
         from ci_environment import build_commit
