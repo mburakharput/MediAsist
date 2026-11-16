@@ -59,6 +59,16 @@ class LocalComponentImportTests(unittest.TestCase):
         self.assertEqual((folder / "ffprobe.exe").read_bytes(), self.files["ffprobe.exe"])
         self.assertEqual(json.loads((folder / ".mediasist-managed.json").read_text())["component"], "ffmpeg")
 
+    def test_selected_user_zip_is_preserved_but_stage_copy_is_deleted(self):
+        original = self.source.read_bytes()
+        self.installed()
+        self.assertEqual(self.source.read_bytes(), original,
+                         "User-selected ZIP must never be deleted")
+        self.assertTrue((self.target / "ffmpeg" / "ffmpeg.exe").is_file())
+        self.assertEqual({entry.name for entry in self.target.iterdir()}, {"ffmpeg"})
+        self.assertFalse(any(self.target.rglob("download.zip")),
+                         "Only installer-owned temporary ZIP copies are cleaned")
+
     def test_confirmation_required_even_for_local_file(self):
         with patch.object(installation, "_open",
                           side_effect=AssertionError("Network access forbidden")):
