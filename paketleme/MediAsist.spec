@@ -22,4 +22,5 @@ exe=EXE(pyz,a.scripts,[],exclude_binaries=True,name='MediAsist',debug=False,
         bootloader_ignore_signals=False,strip=False,upx=False,console=False,
     disable_windowed_traceback=False,icon=str(root/'tasarim'/'MediAsist.ico'),
     version=os.environ.get('MEDIASIST_EXE_VERSION_RESOURCE') or None)
-coll=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='MediAsist-Tasinabilir')
+# Flat dist layout: dist/MediAsist.exe + dist/_internal/...
+coll=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='.')
