@@ -1,14 +1,16 @@
 # Build with installed requirements; dependencies are collected, not vendored in Git.
 from pathlib import Path
+import os
 
 root=Path(SPECPATH).parent
-if not (root/'paketleme'/'araclar'/'bilesenler.json').is_file():
+lightweight = os.environ.get('MEDIASIST_LIGHTWEIGHT_BUILD') == '1'
+if not lightweight and not (root/'paketleme'/'araclar'/'bilesenler.json').is_file():
     raise RuntimeError('Önce python paketleme/AraclariHazirla.py çalıştırın.')
 a=Analysis(
     [str(root/'uygulama'/'Baslat.py')],
     pathex=[str(root/'uygulama')],
     binaries=[],
-    datas=[(str(root/'paketleme'/'araclar'),'araclar'),(str(root/'tests'/'fixtures'/'rar'/'single.rar'),'verification'),(str(root/'uygulama'/'_vendor'/'rarfile-LICENSE.txt'),'licenses'),(str(root/'paketleme'/'surum.json'),'.'),(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.'),(str(root/'uygulama'/'IslemUyarlari.py'),'.'),(str(root/'uygulama'/'SrtBicimi.py'),'.')],
+    datas=([(str(root/'paketleme'/'lightweight-media.json'),'.')] if lightweight else [(str(root/'paketleme'/'araclar'),'araclar')]) + [(str(root/'tests'/'fixtures'/'rar'/'single.rar'),'verification'),(str(root/'uygulama'/'_vendor'/'rarfile-LICENSE.txt'),'licenses'),(str(root/'paketleme'/'surum.json'),'.'),(str(root/'tasarim'),'tasarim'),(str(root/'uygulama'/'Sozluk'),'Sozluk'),(str(root/'uygulama'/'OnarmaOnizleme.py'),'.'),(str(root/'uygulama'/'IslemUyarlari.py'),'.'),(str(root/'uygulama'/'SrtBicimi.py'),'.')],
     hiddenimports=['PySide6.QtSvg','PySide6.QtMultimedia','pythoncom','pywintypes','win32com.client','win32timezone'],
     hookspath=[str(root/"paketleme"/"hooks")],hooksconfig={},runtime_hooks=[],excludes=[],noarchive=False,
 )
