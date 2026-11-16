@@ -55,6 +55,12 @@ try {
     }
     $env:MEDIASIST_EXE_VERSION_RESOURCE = $resource
 
+    # A build must never silently omit the official portable-archive reader.
+    & $PythonPath @pyArgs -B (Join-Path $root 'packaging\\verify_media_build_dependencies.py')
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Gerekli derleme/bileşen bağımlılıkları eksik veya yanlış sürümde.'
+    }
+
     & $PythonPath @pyArgs -B (Join-Path $root 'packaging\prepare_exe_version.py') $root $Version $resource
     if ($LASTEXITCODE -ne 0) { throw 'Sürüm ve Windows ürün sürümü hazırlanamadı.' }
 
