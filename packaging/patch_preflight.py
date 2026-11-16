@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 TRUSTED=frozenset({'Baslat','signed_patch','patch_runtime','release_updater','update_signature','update_config','update_ui','Yollar'})
 ALLOWED=re.compile(r'uygulama/[A-Za-z_][A-Za-z_0-9]*\.py\Z')
 MAX_FILES=32
-RUNTIME_INPUTS=frozenset({'requirements.txt','requirements-build.txt','build-dependency.json','release-config.json','packaging/build_windows.py','packaging/setup.iss'})
+RUNTIME_INPUTS=frozenset({'requirements.txt','requirements-build.txt','build-dependency.json','release-config.json','packaging/build_windows.py','packaging/setup.iss','build-windows.ps1','windows-build.json','packaging/prepare_exe_version.py'})
 
 def classify(changed,deleted=()):
     allowed,blocked=set(),set();removed=set(deleted)
