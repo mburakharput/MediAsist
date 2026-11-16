@@ -59,7 +59,7 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("Join-Path $output 'MediAsist.exe'", builder)
         self.assertIn("package=ROOT/'dist'", ci_build)
         self.assertIn("ROOT/'dist/MediAsist.exe'", smoke)
-        self.assertIn(r'Source: "..\\dist\\*"', setup)
+        self.assertIn(r'Source: "..\dist\*"', setup)
         self.assertNotIn("MediAsist-Tasinabilir", spec+builder+setup+smoke+ci_build)
         self.assertNotIn("MediAsist-Tasinabilir", (ROOT / "paketleme" / "README.md").read_text(encoding="utf-8"))
 
