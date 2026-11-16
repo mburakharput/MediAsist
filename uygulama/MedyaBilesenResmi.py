@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import io
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 import re
 import tempfile
 import urllib.request
@@ -16,7 +17,7 @@ from MedyaBilesenleri import GROUPS, component_root
 from MedyaBilesenPinleri import PINNED_FILES, MINIMUM_VERSION
 from MedyaBilesenKurulumu import (
     ComponentInstallError, MAX_DOWNLOAD_BYTES, MAX_UNPACKED_BYTES,
-    _RestrictedRedirect, install_component,
+    install_component,
 )
 
 # Exact reviewed official release archives; no dynamic "latest" URLs.
@@ -40,10 +41,29 @@ def official_archive_url(url):
     return any(url == plan["url"] for plan in OFFICIAL.values())
 
 
+class _OfficialRedirect(urllib.request.HTTPRedirectHandler):
+    """Allow only the known official hosts and their controlled mirrors."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            u = urlsplit(newurl)
+            host = (u.hostname or "").lower()
+            allowed = (
+                host in {"www.gyan.dev", "mkvtoolnix.download",
+                         "downloads.sourceforge.net", "sourceforge.net"}
+                or host.endswith(".dl.sourceforge.net")
+            )
+            if (u.scheme != "https" or not allowed or u.username or
+                    u.password or u.port not in (None, 443)):
+                raise ComponentInstallError("Resmi indirme adresinden guvensiz yonlendirme")
+        except ValueError as exc:
+            raise ComponentInstallError("Gecersiz resmi indirme yonlendirmesi") from exc
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _download(url, target, expected, *, opener=None):
     if not official_archive_url(url):
         raise ComponentInstallError("Onaysiz resmi indirme adresi")
-    fetch = (urllib.request.build_opener(_RestrictedRedirect()).open
+    fetch = (urllib.request.build_opener(_OfficialRedirect()).open
              if opener is None else opener)
     digest = hashlib.sha256()
     size = 0
