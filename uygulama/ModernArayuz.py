@@ -1400,6 +1400,10 @@ def main():
     window._updater=install_qt(window,CONFIG,release_updater,auto_check=getattr(sys,'frozen',False))
     if window.preferences['window']=='Son boyutu hatırla' and window.preferences['last_maximized']:window.showMaximized()
     else:window.show()
+    # Setup may request the same in-app component screen that remains
+    # accessible at any time after installation. Never auto-download.
+    if '--bilesen-kurulum' in sys.argv:
+        C.QTimer.singleShot(0, window.show_installation_status)
     return app.exec()
 
 if __name__=='__main__': sys.exit(main())
