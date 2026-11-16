@@ -35,7 +35,7 @@ if (-not (Get-Command $PythonPath -ErrorAction SilentlyContinue) -and
     throw "Python bulunamadı: $PythonPath. -PythonPath ile python.exe yolunu verin."
 }
 $dist = Join-Path $root 'dist'
-$output = Join-Path $dist 'MediAsist-Tasinabilir'
+$output = $dist
 $resource = Join-Path $root 'build\mediasist-exe-version.txt'
 $updateConfig = Join-Path $root 'uygulama\update_config.py'
 $sourceManifest = Join-Path $root 'paketleme\surum.json'
@@ -87,7 +87,7 @@ try {
         throw 'Hafif pakette medya araçları bulundu; derleme reddedildi.'
     }
     $config = Get-Content -LiteralPath (Join-Path $root 'windows-build.json') -Raw | ConvertFrom-Json
-    if ($config.executable -ne 'MediAsist-Tasinabilir/MediAsist.exe') {
+    if ($config.executable -ne 'MediAsist.exe') {
         throw 'windows-build.json executable değeri derlenen dosyayla eşleşmiyor.'
     }
     Write-Host "Hazır: $exe"
