@@ -58,7 +58,8 @@ jobs:
             'test_packpilot_media_handoff.py',
             'test_component_python_sources.py',
             'test_official_media_install.py',
-            'test_lightweight_build_contract.py'
+            'test_lightweight_build_contract.py',
+            'test_media_build_pipeline_contract.py'
           )
           foreach ($group in $groups) {
             python -m unittest discover -s tests -p $group -v
