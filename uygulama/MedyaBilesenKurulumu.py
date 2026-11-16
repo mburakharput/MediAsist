@@ -123,7 +123,9 @@ def _managed_destination(destination, group=None):
         files = value["files"]
         if (value.get("schema") != 1 or value.get("managed_by") != "MediAsist"
                 or (group is not None and value.get("component") != group)
-                or not isinstance(files, dict)):
+                or not isinstance(files, dict)
+                or (group is not None and
+                    not set(GROUPS[group]["files"]).issubset(files))):
             return False
         if {p.name for p in destination.iterdir()} != set(files) | {_MARKER}:
             return False
