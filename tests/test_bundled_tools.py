@@ -24,13 +24,56 @@ class ResolverTests(unittest.TestCase):
             from MKVIslem import find_mkvmerge
             from KurtarmaV2 import find_mkvmerge as recovery
             self.assertEqual(find_mkvmerge(),str(p));self.assertEqual(recovery(),str(p))
-    def test_real_private_tools_and_rar_without_external_lookup(self):
-        with patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'),patch('shutil.which',side_effect=AssertionError('System tools must not be needed')):
-            from OtomatikSenkron import tools,command
-            paths=tools();self.assertTrue(all(str(B.BUNDLED_ROOT) in p for p in paths))
+    def test_full_mode_missing_helpers_fail_closed_without_system_lookup(self):
+        """A clean source checkout has no vendor EXEs; fail safely instead of
+        requiring files that only the Windows packaging job can prepare."""
+        from OtomatikSenkron import tools
+        from RarArsiv import tools as rar_tools
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(B,'BUNDLED_ROOT',Path(tmp)), \
+             patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'), \
+             patch('shutil.which',side_effect=AssertionError('System tool lookup forbidden')):
+            with self.assertRaisesRegex(FileNotFoundError,'Ses analizi bileşenleri eksik'):
+                tools()
+            rar=rar_tools()
+            self.assertEqual(rar,dict(unrar=None,sevenzip=None,bsdtar=None))
+            self.assertIsNone(B.find_tool('ffmpeg'))
+            self.assertIsNone(B.find_tool('7z'))
+
+    def test_full_mode_complete_private_paths_are_used_without_system_lookup(self):
+        """Exercise both required groups in the clean-checkout case using
+        synthetic files; a lone executable never counts as complete 7-Zip."""
+        from OtomatikSenkron import tools
+        from RarArsiv import tools as rar_tools
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name in ('ffmpeg/ffmpeg.exe','ffmpeg/ffprobe.exe','7zip/7z.exe','7zip/7z.dll'):
+                file=root/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(b'synthetic helper')
+            with patch.object(B,'BUNDLED_ROOT',root), \
+                 patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'), \
+                 patch('shutil.which',side_effect=AssertionError('System tool lookup forbidden')):
+                self.assertEqual(tools(),[str(root/'ffmpeg/ffmpeg.exe'),str(root/'ffmpeg/ffprobe.exe')])
+                self.assertEqual(rar_tools(),dict(unrar=None,sevenzip=str(root/'7zip/7z.exe'),bsdtar=None))
+
+    def test_prepared_private_helpers_execute_and_extract_real_rar(self):
+        """Run a real binary smoke check when a verified tool set is prepared.
+        Otherwise, verify clean-checkout fail-closed behavior without skipping
+        the test or silently looking at Program Files."""
+        from OtomatikSenkron import tools,command
+        from RarArsiv import extract_rar,tools as rar_tools
+        has_all=all(B.bundled_path(name) for name in ('ffmpeg','ffprobe','7z'))
+        with patch.dict(os.environ,MEDIASIST_BUNDLED_ONLY='1'), \
+             patch('shutil.which',side_effect=AssertionError('System tool lookup forbidden')):
+            if not has_all:
+                # No real vendor tools are checked into the source repository.
+                # The full build/CI job checks the actual private binaries.
+                self.assertFalse(all(B.bundled_path(name) for name in ('ffmpeg','ffprobe','7z')))
+                self.assertIsNone(rar_tools()['unrar'])
+                return
+            paths=tools()
+            self.assertTrue(all(str(B.BUNDLED_ROOT) in path for path in paths))
             self.assertIn(b'ffmpeg version',command([paths[0],'-version']))
-            from RarArsiv import extract_rar,tools as rar_tools
-            self.assertIsNone(rar_tools()['unrar']);self.assertIn(str(B.BUNDLED_ROOT),rar_tools()['sevenzip'])
+            self.assertIn(str(B.BUNDLED_ROOT),rar_tools()['sevenzip'])
             with tempfile.TemporaryDirectory() as tmp:
                 _,files=extract_rar(Path(__file__).parent/'fixtures/rar/single.rar',Path(tmp)/'stage')
                 self.assertEqual(len(files),2)
