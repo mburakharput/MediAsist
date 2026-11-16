@@ -78,21 +78,23 @@ jobs:
       - name: Application regression tests
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py --all
-      - name: Build candidate installer
+      - name: Build lightweight candidate EXE (PackPilot will package Setup)
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/build_windows.py
       - name: Verify frozen startup with isolated data
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/smoke_windows.py
-      - name: Verify installer and preserve synthetic user data on reinstall
+      - name: Check packaged dependency and nonblocking component choice contract
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
-        run: python packaging/upgrade_windows.py
+        run: python -m unittest discover -s tests -p test_media_build_pipeline_contract.py -v
       - name: Save candidate, checksums and provenance for review
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MediAsist-windows-candidate
-          path: release/
+          path: |
+            dist/
+            release/startup-check.json
           if-no-files-found: error
           retention-days: 14
 
