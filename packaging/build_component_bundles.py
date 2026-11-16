@@ -44,8 +44,17 @@ def _reviewed_members(root, manifest, group):
     files = manifest.get("files")
     if not isinstance(files, dict) or manifest.get("destination") != "paketleme/araclar":
         raise BundleError("Beklenmeyen dogrulanmis arac manifesti")
-    names = {path.split("/", 1)[1]: (path, digest) for path, digest in files.items()
-             if isinstance(path, str) and path.startswith(group + "/") and "/" in path}
+    # License subfolders from the reviewed manifest are flattened into safe
+    # archive member names; the runtime ZIP installer accepts flat files only.
+    names = {}
+    for relative, digest in files.items():
+        if not isinstance(relative, str) or not relative.startswith(group + "/"):
+            continue
+        suffix = relative.split("/", 1)[1]
+        member = suffix.replace("/", "--")
+        if member in names:
+            raise BundleError("Cakisan arşiv dosyasi: " + member)
+        names[member] = (relative, digest)
     if not REQUIRED[group].issubset(names) or not (1 <= len(names) <= MAX_FILES):
         raise BundleError("Eksik veya fazla bilesen kaydi: " + group)
     safe_names = set()
@@ -59,7 +68,9 @@ def _reviewed_members(root, manifest, group):
         safe_names.add(name.casefold())
         file = root / manifest["destination"] / relative
         # Reviewed inputs cannot contain symlinks/reparse-point directories.
-        if file.is_symlink() or file.parent.is_symlink() or not file.is_file():
+        if not file.is_file() or file.is_symlink() or any(
+                parent.is_symlink() for parent in (file.parent, *file.parents)
+                if parent.is_relative_to(root)):
             raise BundleError("Eksik veya baglanti olan arac: " + relative)
         resolved = file.resolve(strict=True)
         if not resolved.is_relative_to(tools_root):
@@ -104,7 +115,11 @@ def build_bundles(root, output):
                 for member, file, digest in selected:
                     if sha256_file(file) != digest:
                         raise BundleError("Kaynak dosya paketleme sirasinda degisti")
-                    if hashlib.sha256(archive.read(member)).hexdigest() != digest:
+                    with archive.open(member) as input_stream:
+                        copied = hashlib.sha256()
+                        for block in iter(lambda: input_stream.read(1024 * 1024), b""):
+                            copied.update(block)
+                    if copied.hexdigest() != digest:
                         raise BundleError("Cikti dogrulamasi basarisiz")
             os.replace(temporary, output / name)
             temporary = None
