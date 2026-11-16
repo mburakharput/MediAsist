@@ -1,4 +1,10 @@
-"""Read-only per-file SHA-256 catalogue from the already reviewed build-dependency.json.\n\nThese pins authenticate individual files in an explicitly chosen local ZIP.\nThey are NOT download URLs and never authorize network fetching.\n"""\n\nPINNED_FILES = {
+"""Read-only per-file SHA-256 catalogue from the already reviewed build-dependency.json.
+
+These pins authenticate individual files in an explicitly chosen local ZIP.
+They are NOT download URLs and never authorize network fetching.
+"""
+
+PINNED_FILES = {
     "ffmpeg": {
         "ffmpeg.exe": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
         "ffprobe.exe": "02264dfa4f56baaa31e443ece8aa16d397f6b008200e7fd184d22b9009e75fd3",
@@ -25,4 +31,5 @@
         "License.txt": "519ac0a4bded9c18ea02e0afb71f663d8c47373bd9facd3ac96a79f51d77765d",
         "readme.txt": "6929cb624c82d5d1c55a146b5dcb4542445628e4ad8bcfe6272a0814e1383618"
     }
-}\nMINIMUM_VERSION = {"ffmpeg": "9.0", "mkvtoolnix": "103.0", "7zip": "26.04"}\n
+}
+MINIMUM_VERSION = {"ffmpeg": "9.0", "mkvtoolnix": "103.0", "7zip": "26.04"}
