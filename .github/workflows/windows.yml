@@ -50,12 +50,28 @@ jobs:
             'test_media_component_compatibility.py',
             'test_media_component_staging.py',
             'test_media_component_center.py',
-            'test_media_component_bundles.py'
+            'test_media_component_bundles.py',
+            'test_media_component_local_import.py',
+            'test_component_release_catalog.py',
+            'test_lightweight_component_integration.py',
+            'test_private_media_component_location.py',
+            'test_packpilot_media_handoff.py',
+            'test_component_python_sources.py',
+            'test_official_media_install.py',
+            'test_lightweight_build_contract.py'
           )
           foreach ($group in $groups) {
             python -m unittest discover -s tests -p $group -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Build lightweight MediAsist EXE on PR (no Setup)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./build-windows.ps1 -Version 2026.10.28.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/smoke_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fast PR regression tests
         if: github.event_name == 'pull_request' && github.head_ref != 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py
