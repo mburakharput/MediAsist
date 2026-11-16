@@ -57,7 +57,7 @@ class BuildContractTests(unittest.TestCase):
         self.assertNotIn("ISCC", script)
         self.assertNotIn("setup.iss", script)
         details = json.loads((ROOT / "windows-build.json").read_text(encoding="utf-8"))
-        self.assertEqual(details["executable"], "MediAsist-Tasinabilir/MediAsist.exe")
+        self.assertEqual(details["executable"], "MediAsist.exe")
         self.assertEqual(details["default_mode"], "lightweight")
         self.assertFalse(details["setup_generated"])
 
