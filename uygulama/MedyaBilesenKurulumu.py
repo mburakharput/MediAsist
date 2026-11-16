@@ -109,9 +109,11 @@ def _validate_plan(group, plan, *, local=False):
 
 def _managed_destination(destination, group=None):
     """Only replace an untouched, exclusively MediAsist-owned directory."""
+    if destination.is_symlink():
+        return False
     if not destination.exists():
         return True
-    if destination.is_symlink() or not destination.is_dir():
+    if not destination.is_dir():
         return False
     marker = destination / _MARKER
     if marker.is_symlink() or not marker.is_file():
