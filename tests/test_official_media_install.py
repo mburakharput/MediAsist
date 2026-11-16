@@ -102,6 +102,24 @@ class OfficialComponentTests(unittest.TestCase):
         self.assertNotIn("subprocess.run", source)
         self.assertNotIn("msiexec", source)
 
+    def test_reviewed_member_selection_never_accepts_path_traversal(self):
+        self.assertFalse(official._member_match("ffmpeg", "../bin/ffmpeg.exe", "ffmpeg.exe"))
+        self.assertFalse(official._member_match("ffmpeg", "/bin/ffmpeg.exe", "ffmpeg.exe"))
+        self.assertTrue(official._member_match("ffmpeg", "ffmpeg-9.0.2/bin/ffmpeg.exe", "ffmpeg.exe"))
+        self.assertTrue(official._member_match(
+            "mkvtoolnix", "mkvtoolnix/doc/licenses/Boost-1.0.txt", "licenses--Boost-1.0.txt"))
+        self.assertFalse(official._member_match("7zip", "x86/7z.exe", "7z.exe"))
+        self.assertTrue(official._member_match("7zip", "x64/7z.exe", "7z.exe"))
+
+    def test_official_redirect_rejects_untrusted_hosts(self):
+        redirect = official._OfficialRedirect()
+        for url in ("http://www.gyan.dev/ffmpeg/builds/redirect",
+                    "https://untrusted.invalid/ffmpeg.7z",
+                    "https://www.gyan.dev@untrusted.invalid/files/ffmpeg.7z"):
+            with self.subTest(url=url):
+                with self.assertRaises(official.ComponentInstallError):
+                    redirect.redirect_request(None, None, 302, "redirect", {}, url)
+
     def test_no_foreign_download_urls(self):
         with self.assertRaises(official.ComponentInstallError):
             official._download("https://untrusted.invalid/tools.7z",
