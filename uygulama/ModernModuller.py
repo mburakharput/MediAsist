@@ -65,7 +65,13 @@ def show_installation_status(owner):
     dialog=W.QWidget();dialog.setObjectName('workspace')
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
-    layout.addWidget(label('Medya araçları ve temel Türkçe denetim MediaSist ile birlikte gelir. Word ek denetim için isteğe bağlıdır.','muted',True))
+    from BilesenYollari import lightweight_build
+    explanation=('Hafif sürüm, bilgisayardaki uyumlu medya araçlarını kullanır. '
+                 'Eksik araçlar için otomatik indirme henüz etkin değildir. '
+                 'Word isteğe bağlıdır.' if lightweight_build() else
+                 'Medya araçları ve temel Türkçe denetim MediAsist ile birlikte gelir. '
+                 'Word ek denetim için isteğe bağlıdır.')
+    layout.addWidget(label(explanation,'muted',True))
     view=table(['Bileşen','Durum','Kullanıldığı yer','Yapılacak']);view.setWordWrap(True);layout.addWidget(view,1)
     external_rows=[]
     def refresh():
@@ -100,6 +106,12 @@ def show_installation_status(owner):
                        tooltip='FFmpeg, MKVToolNix ve 7-Zip kurulumlarını yalnızca denetler; hiçbir program kurmaz.')
     bar.addWidget(scan_button)
     def repair():
+        if lightweight_build():
+            owner.show_notice('Bileşen kurulumu henüz etkin değil',
+                'Hafif sürüm sistemdeki uyumlu FFmpeg, MKVToolNix ve 7-Zip kurulumlarını kullanır. '
+                'Eksik araçları güvenilir kaynaktan ayrı kurabilir veya tam MediAsist paketini kullanabilirsiniz. '
+                'Doğrulanmış bileşen indirimi tamamlanmadan otomatik onarım başlatılmaz.')
+            return
         rows=installation_checks()
         missing=[row[0] for row in rows if row[1] in ('Paket eksik','Bileşen eksik','Bulunamadı','Kontrol gerekli','Sınırlı destek')]
         refresh()
@@ -109,7 +121,7 @@ def show_installation_status(owner):
         if owner.confirm('Eksik bileşenler tamamlansın mı?', 'Eksik veya kontrol gerektirenler: '+', '.join(missing)+'\nİmzalı kurulum paketi indirilerek mevcut kurulum onarılacak. Kişisel veriler korunur; Windows yönetici onayı gerekir.'):
             action()
     bar.addWidget(button('Eksik bileşenleri tamamla',repair))
-    layout.addWidget(label('Önce mevcut bileşenler taranır. Hazırsa indirme yapılmaz. Eksik bileşenler için imzalı kurulum paketiyle mevcut kurulum onarılır; ayrı bir araç kurulmaz. Word isteğe bağlıdır ve otomatik yüklenmez.','muted',True))
+    layout.addWidget(label('Hafif sürümde sistem araçları ayrıca denetlenir; otomatik bileşen kurulumu henüz etkin değildir.' if lightweight_build() else 'Eksik bileşenler için imzalı tam MediAsist kurulum paketiyle onarım yapılır. Word isteğe bağlıdır.','muted',True))
     def word_test():
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
