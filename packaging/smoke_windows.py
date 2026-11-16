@@ -9,7 +9,7 @@ if __name__=='__main__':
         scratch=Path(directory);result_file=scratch/'result.json'
         env=dict(os.environ,PYTHONUTF8='1',QT_QPA_PLATFORM='offscreen',LOCALAPPDATA=str(scratch/'profile'))
         if app=='MediAsist':
-            command=[ROOT/'dist/MediAsist-Tasinabilir/MediAsist.exe','--dogrula',result_file,'--yalniz-dahili']
+            command=[ROOT/'dist/MediAsist.exe','--dogrula',result_file,'--yalniz-dahili']
         elif app=='Mizansen':
             command=[ROOT/'dist/Mizansen/Mizansen.exe','--self-test'];env.update(MIZANSEN_DATA_DIR=str(scratch/'data'),MIZANSEN_SELF_TEST_REPORT=str(result_file))
         elif app=='PlaylistStudio':
