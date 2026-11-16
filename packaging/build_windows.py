@@ -72,6 +72,16 @@ def dependency():
 if __name__=='__main__':
     import sys
     c=json.loads((ROOT/'release-config.json').read_text());app=c['asset_prefix'];version=c['version']
+    # MediAsist's default release contract now delivers only a lightweight EXE;
+    # PackPilot handles Windows Setup. Legacy Setup is explicit, not implicit.
+    if app=='MediAsist' and '--legacy-setup' not in sys.argv[1:]:
+        shell=shutil.which('pwsh') or shutil.which('powershell')
+        if not shell:
+            raise SystemExit('PowerShell required for MediAsist lightweight EXE build')
+        run(shell,'-NoProfile','-ExecutionPolicy','Bypass','-File',
+            str(ROOT/'build-windows.ps1'),'-Version',version)
+        raise SystemExit(0)
+
     if '--lightweight' in sys.argv[1:]:
         os.environ['MEDIASIST_LIGHTWEIGHT_BUILD'] = '1'
     package_root=ROOT/"uygulama"
