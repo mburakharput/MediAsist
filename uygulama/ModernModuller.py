@@ -110,10 +110,52 @@ def show_installation_status(owner):
     bar.addWidget(scan_button)
     def repair():
         if lightweight_build():
-            owner.show_notice('Çevrimiçi bileşen indirimi henüz etkin değil',
-                'Hafif sürüm sistemdeki uyumlu FFmpeg, MKVToolNix ve 7-Zip kurulumlarını kullanır. '
-                'Doğrulanmış ZIP yükle ile yerel onaylı ZIP kullanabilir veya tam MediAsist paketini seçebilirsiniz. '
-                'Doğrulanmış bileşen indirimi tamamlanmadan otomatik onarım başlatılmaz.')
+            from BilesenYollari import find_tool,GROUP as TOOL_GROUP
+            from MedyaBilesenGorunum import LABELS
+            from MedyaBilesenKurulumu import PINNED_CATALOG,install_component
+            from MedyaBilesenleri import GROUPS
+            missing=[group for group in GROUPS if not all(
+                find_tool(name) for name,belongs in TOOL_GROUP.items() if belongs==group)]
+            if not missing:
+                owner.show_notice('Bileşenler hazır','Gerekli medya araçları bulundu. İndirme yapılmadı.')
+                return
+            available=[group for group in missing if group in PINNED_CATALOG]
+            if not available:
+                owner.show_notice('Doğrulanmış indirme henüz yayımlanmadı',
+                    'Doğrulanmış ZIP yükle seçeneğini kullanabilirsiniz. '
+                    'Yayımlanmamış bir bileşen için otomatik indirme başlatılmaz.')
+                return
+            names=[LABELS[group] for group in available]
+            selected,ok=W.QInputDialog.getItem(dialog,'Eksik medya bileşeni',
+                'Doğrulanmış bileşen seç:',names,0,False)
+            if not ok:return
+            group=available[names.index(selected)]
+            plan=PINNED_CATALOG[group]
+            if not owner.confirm('Bileşen indirilsin mi?',
+                    LABELS[group]+' için doğrulanmış paket indirilecek.\\n'
+                    'Kaynak: '+str(plan['url'])+'\\n'
+                    'SHA-256: '+str(plan['sha256'])+'\\n'
+                    'Kurulum yalnız MediAsist kullanıcı bileşen klasörüne yapılır.'):
+                return
+            repair_button.setEnabled(False)
+            task=Task(lambda cancel,progress:install_component(group,approved=True),owner)
+            if not hasattr(owner,'_external_component_tasks'):owner._external_component_tasks=[]
+            owner._external_component_tasks.append(task)
+            def completed(value):
+                refresh()
+                owner.show_notice('Bileşen kuruldu',LABELS[group]+
+                    ' sürümü: '+str(value['version']))
+            def failed(message):
+                owner.show_notice('Bileşen kurulamadı',message)
+            def finished():
+                try:repair_button.setEnabled(True)
+                except RuntimeError:pass
+                if task in owner._external_component_tasks:owner._external_component_tasks.remove(task)
+                task.deleteLater()
+            task.result.connect(completed)
+            task.error.connect(failed)
+            task.finished.connect(finished)
+            task.start()
             return
         rows=installation_checks()
         missing=[row[0] for row in rows if row[1] in ('Paket eksik','Bileşen eksik','Bulunamadı','Kontrol gerekli','Sınırlı destek')]
@@ -123,7 +165,8 @@ def show_installation_status(owner):
         if action is None:owner.show_notice('Onarım kullanılamıyor','Onarım kurulu MediAsist uygulamasında kullanılabilir.');return
         if owner.confirm('Eksik bileşenler tamamlansın mı?', 'Eksik veya kontrol gerektirenler: '+', '.join(missing)+'\nİmzalı kurulum paketi indirilerek mevcut kurulum onarılacak. Kişisel veriler korunur; Windows yönetici onayı gerekir.'):
             action()
-    bar.addWidget(button('Eksik bileşenleri tamamla',repair))
+    repair_button=button('Eksik bileşenleri tamamla',repair)
+    bar.addWidget(repair_button)
     def local_install():
         """Install only explicitly selected reviewed component ZIPs."""
         from MedyaBilesenGorunum import LABELS
