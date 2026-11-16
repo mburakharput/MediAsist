@@ -16,7 +16,8 @@ class ComponentSourceSyntaxTests(unittest.TestCase):
                                  "Module docstring has literal backslash-n escapes")
 
     def test_component_installer_and_catalog_generator_parse(self):
-        for relative in ("uygulama/MedyaBilesenKurulumu.py",
+        for relative in ("uygulama/MedyaBilesenResmi.py",
+                         "uygulama/MedyaBilesenKurulumu.py",
                          "packaging/create_component_catalog.py",
                          "uygulama/ModernModuller.py"):
             with self.subTest(module=relative):
