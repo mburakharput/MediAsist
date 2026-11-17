@@ -232,8 +232,8 @@ def show_installation_status(owner, *, prompt_missing=False):
             unavailable=[group for group in missing if group not in OFFICIAL]
             names=', '.join(LABELS[group] for group in missing)
             if not owner.confirm('Eksik medya araçları', 'Eksik veya uyumsuz gruplar: '+names+
-                '\\nŞimdi uygun olanları resmî kaynaklarından indirip '
-                'MediAsist bileşen klasörüne kurmak ister misiniz?\\n'
+                '\nŞimdi uygun olanları resmî kaynaklarından indirip '
+                'MediAsist bileşen klasörüne kurmak ister misiniz?\n'
                 'Hayır derseniz MediAsist normal çalışır; bu ekrandan sonra kurabilirsiniz.'):
                 return
             available=[group for group in missing if group in OFFICIAL]
@@ -262,15 +262,15 @@ def show_installation_status(owner, *, prompt_missing=False):
                 refresh()
                 summary='Kurulan: '+(', '.join(value['installed']) or 'yok')
                 if value['failed']:
-                    summary+='\\nKurulamayan: '+'; '.join(value['failed'])
+                    summary+='\nKurulamayan: '+'; '.join(value['failed'])
                 if value['unavailable']:
-                    summary+='\\nKaynağı bulunamayan: '+', '.join(
+                    summary+='\nKaynağı bulunamayan: '+', '.join(
                         LABELS[group] for group in value['unavailable'])
-                summary+='\\nEksikleri daha sonra Bileşenler ekranından tamamlayabilirsiniz.'
+                summary+='\nEksikleri daha sonra Bileşenler ekranından tamamlayabilirsiniz.'
                 owner.show_notice('Medya bileşeni denetimi tamamlandı',summary)
             def failed(error):
                 owner.show_notice('Bileşen kurulumu tamamlanamadı',
-                    error+'\\nMediAsist kurulumunuz etkilenmedi.')
+                    error+'\nMediAsist kurulumunuz etkilenmedi.')
             def finished():
                 try:
                     repair_button.setEnabled(True)
