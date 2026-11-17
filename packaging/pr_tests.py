@@ -70,7 +70,10 @@ def main(full=False):
                 break
             selected.update(files)
         elif path in (".github/workflows/windows.yml", "packaging/pr_tests.py"):
-            selected.add("test_recap_pronunciation.py")
+            selected.update(("test_recap_pronunciation.py",
+                             "test_media_build_pipeline_contract.py",
+                             "test_official_media_install.py",
+                             "test_lightweight_build_contract.py"))
         else:
             safe = False
             break
