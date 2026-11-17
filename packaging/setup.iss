@@ -37,10 +37,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 turkish.DesktopShortcut=Masaüstünde kısayol oluştur
 english.DesktopShortcut=Create a desktop shortcut
-turkish.ComponentChoiceTitle=Medya bilesenleri
-turkish.ComponentChoiceSubtitle=Eksik araclar MediAsist kurulumunu engellemez.
-turkish.ComponentChoiceNow=Simdi denetle ve indir (uygulamadan onay vererek)
-turkish.ComponentChoiceLater=Kurulumdan sonra Bilesenler ekranindan tamamla
+turkish.ComponentChoiceTitle=Medya bileşenleri
+turkish.ComponentChoiceSubtitle=Eksik araçlar MediAsist kurulumunu engellemez.
+turkish.ComponentChoiceNow=Şimdi indirip kur (MediAsist açılınca onay vererek)
+turkish.ComponentChoiceLater=Kurulumdan sonra kur (Bileşenler ekranından)
 english.ComponentChoiceTitle=Media components
 english.ComponentChoiceSubtitle=Missing tools will never block the MediAsist installation.
 english.ComponentChoiceNow=Check and download now (approve in the application)
@@ -109,11 +109,11 @@ begin
     Result := Result + '7-Zip';
   end;
   if Result = '' then
-    Result := 'Bilinen kurulum konumlarinda eksik arac saptanmadi.'
+    Result := 'Bilinen kurulum konumlarında eksik araç saptanmadı.'
   else
-    Result := 'Olası eksikler (on kontrol): ' + Result + '.';
+    Result := 'Olası eksikler (ön kontrol): ' + Result + '.';
   Result := Result + #13#10 +
-    'PATH ve surum uyumlulugu MediAsist Bilesenler ekraninda yeniden denetlenir.';
+    'PATH ve sürüm uyumluluğu MediAsist Bileşenler ekranında yeniden denetlenir.';
 end;
 
 procedure InitializeWizard;
@@ -122,8 +122,8 @@ begin
     ExpandConstant('{cm:ComponentChoiceTitle}'),
     ExpandConstant('{cm:ComponentChoiceSubtitle}'),
     PreliminaryMissingTools + #13#10 +
-    'Kurulum hicbir zaman eksik medya araci nedeniyle engellenmez. ' +
-    'Indirme yalniz uygulamadaki ayrica verdiginiz onayla baslar.',
+    'Kurulum hiçbir zaman eksik medya aracı nedeniyle engellenmez. ' +
+    'İndirme yalnız uygulamadaki ayrıca verdiğiniz onayla başlar.',
     True, False);
   ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceNow}'));
   ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceLater}'));
