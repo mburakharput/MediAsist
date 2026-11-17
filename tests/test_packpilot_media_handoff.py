@@ -36,6 +36,16 @@ class PackPilotHandoffTests(unittest.TestCase):
         self.assertNotIn("ISCC.exe", ps)
         self.assertNotIn("setup.iss", ps)
 
+    def test_direct_official_downloads_need_no_own_release_zip(self):
+        from MedyaBilesenResmi import OFFICIAL, official_archive_url
+        self.assertEqual(set(OFFICIAL), set(GROUPS))
+        for group, plan in OFFICIAL.items():
+            with self.subTest(group=group):
+                self.assertTrue(official_archive_url(plan["url"]))
+                self.assertEqual(len(plan["sha256"]), 64)
+                self.assertNotIn("uygulama-guncellemeleri", plan["url"])
+                self.assertTrue(MINIMUM_VERSION[group])
+
     def test_missing_online_catalog_fails_closed(self):
         from MedyaBilesenKurulumu import PINNED_CATALOG, ComponentInstallError, install_component
         self.assertEqual(PINNED_CATALOG, {})
