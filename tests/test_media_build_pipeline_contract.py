@@ -69,6 +69,8 @@ class MediaBuildPipelineTests(unittest.TestCase):
         ):
             self.assertIn(test, workflow)
         self.assertIn("Build lightweight MediAsist EXE on PR", workflow)
+        self.assertIn("python packaging/smoke_official_media.py", workflow)
+        self.assertIn("Verify actual pinned vendor archives", workflow)
 
 
 if __name__ == "__main__":
