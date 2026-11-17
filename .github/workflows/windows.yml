@@ -65,6 +65,9 @@ jobs:
             python -m unittest discover -s tests -p $group -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Verify actual pinned vendor archives without Windows installation
+        if: github.event_name == 'pull_request'
+        run: python packaging/smoke_official_media.py
       - name: Build lightweight MediAsist EXE on PR (no Setup)
         if: github.event_name == 'pull_request'
         shell: pwsh
