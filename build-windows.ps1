@@ -89,6 +89,14 @@ try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw 'Beklenen MediAsist.exe çıktısı bulunamadı.'
     }
+    if (-not $Tam) {
+        # Installed-file checks are not enough: the frozen EXE must open its
+        # component panel with NO external media binaries on disposable data.
+        & $PythonPath @pyArgs -B (Join-Path $root 'packaging\smoke_windows.py')
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Hafif EXE çevrimdışı Bileşenler sağlık kontrolünden geçemedi.'
+        }
+    }
     if (-not $Tam -and (Test-Path -LiteralPath (Join-Path $output '_internal\araclar'))) {
         throw 'Hafif pakette medya araçları bulundu; derleme reddedildi.'
     }
