@@ -39,6 +39,21 @@ Ortak yayın deposuna üç ayrı medya arşivi yüklemek GEREKMEZ.
 Eski MedyaBilesenDagitim.py katalog/ZIP yayın üreticileri bu resmî
 doğrudan indirme yolu için kullanılmaz.
 
+## Kurulumda indirme isteğe bağlıdır
+
+- Kurulum ekranı FFmpeg/FFprobe, MKVToolNix ve 7-Zip için **ön denetim**
+  yapar. PATH ve sürüm uyumu kurulum sonrasında MediAsist içinde yeniden ölçülür.
+- **Şimdi denetle ve indir:** MediAsist normal olarak kurulur. Ardından
+  uygulama Bileşenler ekranını açar, eksik grupları listeler ve tek onayla
+  resmi kaynaklardan sırayla indirip doğrulamayı teklif eder. İndirme
+  başarısızlığı kurulumu başarısız yapmaz.
+- **Kurulumdan sonra tamamla (varsayılan):** Hiçbir indirme başlamaz.
+  Kullanıcı uygulama içindeki Bileşenler ekranından istediği zaman tamamlar.
+- Tam paket, uygulama içine zaten konmuş medya araçları için ayrıca indirme önermez.
+- PackPilot kendi Setup ekranını kullanıyorsa bu iki seçenek ve kesintisiz kurulum
+  davranışı onun paketleme UI'ına da aktarılmalıdır. MediAsist tarafında
+  `--bilesen-kurulum` başlangıç parametresi bu bağlantı için hazırdır.
+
 ## Yerel kabul testleri
 
 1. Kurulumu bileşen indirmeden tamamla ve MediAsist'i başlat.
