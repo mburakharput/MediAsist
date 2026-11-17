@@ -1216,9 +1216,9 @@ class MainWindow(W.QMainWindow):
         super().resizeEvent(event)
         if hasattr(self,'archive'):self.adapt_layouts()
 
-    def show_installation_status(self):
+    def show_installation_status(self, prompt_missing=False):
         from ModernModuller import show_installation_status
-        show_installation_status(self)
+        show_installation_status(self, prompt_missing=prompt_missing)
 
     def navigate(self,name):
         if name!=getattr(self,'current_menu',None):self.clear_page_notice()
@@ -1351,6 +1351,11 @@ class MainWindow(W.QMainWindow):
             self._task.cancel.set();self.stop_button.setEnabled(False);self.statusBar().showMessage('Durdurma istendi; güvenli durma noktası bekleniyor.')
 
     def closeEvent(self,event):
+        # Component workers are owned by this window; do not destroy a live QThread.
+        if any(task.isRunning() for task in getattr(self, '_external_component_tasks', [])):
+            self.statusBar().showMessage('Bileşen denetimi/indirimi sürerken pencere kapatılamaz.', 5000)
+            event.ignore()
+            return
         if getattr(self,'_inline_panels',[]):
             self.statusBar().showMessage('Önce açık formu uygulayın veya Vazgeç / geri dön ile kapatın.',7000);event.ignore();return
         if getattr(getattr(self,'poster_panel',None),'busy',False):
@@ -1403,7 +1408,7 @@ def main():
     # Setup may request the same in-app component screen that remains
     # accessible at any time after installation. Never auto-download.
     if '--bilesen-kurulum' in sys.argv:
-        C.QTimer.singleShot(0, window.show_installation_status)
+        C.QTimer.singleShot(0, lambda: window.show_installation_status(prompt_missing=True))
     return app.exec()
 
 if __name__=='__main__': sys.exit(main())
