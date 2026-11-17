@@ -74,7 +74,7 @@ end;
 
 function HasTool(const AppFolder: String; const Name: String): Boolean;
 begin
-  Result := FileExists(AppFolder + '\\' + Name);
+  Result := FileExists(AppFolder + '\' + Name);
 end;
 
 function PreliminaryMissingTools: String;
@@ -82,28 +82,28 @@ var
   LocalComponents: String;
   ProgramFiles64: String;
 begin
-  LocalComponents := GetEnv('LOCALAPPDATA') + '\\MediAsist\\components';
+  LocalComponents := GetEnv('LOCALAPPDATA') + '\MediAsist\components';
   ProgramFiles64 := ExpandConstant('{pf64}');
   Result := '';
-  if not ((HasTool(LocalComponents + '\\ffmpeg', 'ffmpeg.exe') and
-           HasTool(LocalComponents + '\\ffmpeg', 'ffprobe.exe')) or
-          (HasTool(ProgramFiles64 + '\\ffmpeg\\bin', 'ffmpeg.exe') and
-           HasTool(ProgramFiles64 + '\\ffmpeg\\bin', 'ffprobe.exe'))) then
+  if not ((HasTool(LocalComponents + '\ffmpeg', 'ffmpeg.exe') and
+           HasTool(LocalComponents + '\ffmpeg', 'ffprobe.exe')) or
+          (HasTool(ProgramFiles64 + '\ffmpeg\bin', 'ffmpeg.exe') and
+           HasTool(ProgramFiles64 + '\ffmpeg\bin', 'ffprobe.exe'))) then
     Result := 'FFmpeg / FFprobe';
-  if not ((HasTool(LocalComponents + '\\mkvtoolnix', 'mkvmerge.exe') and
-           HasTool(LocalComponents + '\\mkvtoolnix', 'mkvextract.exe') and
-           HasTool(LocalComponents + '\\mkvtoolnix', 'mkvpropedit.exe')) or
-          (HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvmerge.exe') and
-           HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvextract.exe') and
-           HasTool(ProgramFiles64 + '\\MKVToolNix', 'mkvpropedit.exe'))) then
+  if not ((HasTool(LocalComponents + '\mkvtoolnix', 'mkvmerge.exe') and
+           HasTool(LocalComponents + '\mkvtoolnix', 'mkvextract.exe') and
+           HasTool(LocalComponents + '\mkvtoolnix', 'mkvpropedit.exe')) or
+          (HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvmerge.exe') and
+           HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvextract.exe') and
+           HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvpropedit.exe'))) then
   begin
     if Result <> '' then Result := Result + ', ';
     Result := Result + 'MKVToolNix';
   end;
-  if not ((HasTool(LocalComponents + '\\7zip', '7z.exe') and
-           HasTool(LocalComponents + '\\7zip', '7z.dll')) or
-          (HasTool(ProgramFiles64 + '\\7-Zip', '7z.exe') and
-           HasTool(ProgramFiles64 + '\\7-Zip', '7z.dll'))) then
+  if not ((HasTool(LocalComponents + '\7zip', '7z.exe') and
+           HasTool(LocalComponents + '\7zip', '7z.dll')) or
+          (HasTool(ProgramFiles64 + '\7-Zip', '7z.exe') and
+           HasTool(ProgramFiles64 + '\7-Zip', '7z.dll'))) then
   begin
     if Result <> '' then Result := Result + ', ';
     Result := Result + '7-Zip';
