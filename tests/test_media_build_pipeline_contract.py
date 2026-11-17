@@ -32,6 +32,7 @@ class MediaBuildPipelineTests(unittest.TestCase):
         self.assertIn("py7zr==1.1.4", requirements)
         self.assertIn("collect_submodules('py7zr')", spec)
         self.assertIn("verify_media_build_dependencies.py", build)
+        self.assertIn("packaging\\smoke_windows.py", build)
         self.assertIn("paketleme\\MediAsist.spec", build)
         self.assertNotIn("ISCC", build)
 
