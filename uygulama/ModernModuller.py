@@ -216,7 +216,7 @@ def show_installation_status(owner, *, prompt_missing=False):
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
     owner.show_auxiliary('Bileşenler',dialog)
-    if prompt_missing:
+    if prompt_missing and lightweight_build():
         def begin_optional_install():
             from BilesenYollari import find_tool,GROUP as TOOL_GROUP
             from MedyaBilesenleri import GROUPS
