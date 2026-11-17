@@ -64,7 +64,7 @@ def installation_checks():
     rows.append(('RAR açıcı','Hazır' if full else 'Sınırlı destek' if fallback else 'Bulunamadı','RAR içindeki bölüm/altyazıları okuma','Hazır' if full else 'RAR bileşenini içeren MediaSist paketini yeniden açın.',full or fallback or ''))
     return rows
 
-def show_installation_status(owner):
+def show_installation_status(owner, *, prompt_missing=False):
     dialog=W.QWidget();dialog.setObjectName('workspace')
     layout=W.QVBoxLayout(dialog);layout.setContentsMargins(24,24,24,24);layout.setSpacing(16)
     layout.addWidget(label('Bileşenler ve sağlık kontrolü','section'))
@@ -216,6 +216,75 @@ def show_installation_status(owner):
         owner.open_review();owner.review.diagnose()
     bar.addWidget(button('İsteğe bağlı Word testi',word_test));bar.addStretch();layout.addLayout(bar)
     owner.show_auxiliary('Bileşenler',dialog)
+    if prompt_missing:
+        def begin_optional_install():
+            from BilesenYollari import find_tool,GROUP as TOOL_GROUP
+            from MedyaBilesenleri import GROUPS
+            from MedyaBilesenGorunum import LABELS
+            from MedyaBilesenResmi import OFFICIAL,install_official
+            missing=[group for group in GROUPS if
+                not all(find_tool(name) for name,belongs in TOOL_GROUP.items()
+                        if belongs==group)]
+            if not missing:
+                owner.show_notice('Bileşenler hazır',
+                    'Bu bilgisayardaki gerekli medya araçları uyumludur. İndirme yapılmadı.')
+                return
+            unavailable=[group for group in missing if group not in OFFICIAL]
+            names=', '.join(LABELS[group] for group in missing)
+            if not owner.confirm('Eksik medya araçları', 'Eksik veya uyumsuz gruplar: '+names+
+                '\\nŞimdi uygun olanları resmî kaynaklarından indirip '
+                'MediAsist bileşen klasörüne kurmak ister misiniz?\\n'
+                'Hayır derseniz MediAsist normal çalışır; bu ekrandan sonra kurabilirsiniz.'):
+                return
+            available=[group for group in missing if group in OFFICIAL]
+            if not available:
+                owner.show_notice('İndirme kullanılamıyor',
+                    'Doğrulanmış resmî kaynak bulunamadı. Uygulama kullanılabilir.')
+                return
+            repair_button.setEnabled(False)
+            local_button.setEnabled(False)
+            def work(cancel,progress):
+                outcomes={'installed':[],'failed':[],'unavailable':unavailable}
+                for group in available:
+                    if cancel.is_set():break
+                    progress('Bileşen indiriliyor: '+LABELS[group])
+                    try:
+                        value=install_official(group,approved=True)
+                        outcomes['installed'].append(LABELS[group]+' '+str(value['version']))
+                    except Exception as exc:
+                        outcomes['failed'].append(LABELS[group]+': '+str(exc))
+                return outcomes
+            task=Task(work,owner)
+            if not hasattr(owner,'_external_component_tasks'):
+                owner._external_component_tasks=[]
+            owner._external_component_tasks.append(task)
+            def completed(value):
+                refresh()
+                summary='Kurulan: '+(', '.join(value['installed']) or 'yok')
+                if value['failed']:
+                    summary+='\\nKurulamayan: '+'; '.join(value['failed'])
+                if value['unavailable']:
+                    summary+='\\nKaynağı bulunamayan: '+', '.join(
+                        LABELS[group] for group in value['unavailable'])
+                summary+='\\nEksikleri daha sonra Bileşenler ekranından tamamlayabilirsiniz.'
+                owner.show_notice('Medya bileşeni denetimi tamamlandı',summary)
+            def failed(error):
+                owner.show_notice('Bileşen kurulumu tamamlanamadı',
+                    error+'\\nMediAsist kurulumunuz etkilenmedi.')
+            def finished():
+                try:
+                    repair_button.setEnabled(True)
+                    local_button.setEnabled(True)
+                except RuntimeError:pass
+                if task in owner._external_component_tasks:
+                    owner._external_component_tasks.remove(task)
+                task.deleteLater()
+            task.progress.connect(lambda message:owner.statusBar().showMessage(message))
+            task.result.connect(completed)
+            task.error.connect(failed)
+            task.finished.connect(finished)
+            task.start()
+        C.QTimer.singleShot(100,begin_optional_install)
 
 class ArchivePage(W.QWidget):
     """Folder-only workflow. Original media and companion filenames survive."""
