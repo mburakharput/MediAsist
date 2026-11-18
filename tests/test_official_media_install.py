@@ -134,7 +134,7 @@ class OfficialComponentTests(unittest.TestCase):
             self.assertFalse(kwargs["shell"])
             self.assertEqual(args[1], "x")
             self.assertEqual(Path(args[0]).name, "7zr.exe")
-            self.assertEqual(len(args), 9)
+            self.assertEqual(len(args), 8)
             for member, name in (
                 ("ffmpeg-9.0.2/bin/ffmpeg.exe", "ffmpeg.exe"),
                 ("ffmpeg-9.0.2/bin/ffprobe.exe", "ffprobe.exe")
