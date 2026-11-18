@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "uygulama"))
@@ -97,10 +97,73 @@ class OfficialComponentTests(unittest.TestCase):
     def test_installed_program_files_are_untouched(self):
         self.install()
         self.assertTrue((self.root / "ffmpeg" / "ffmpeg.exe").is_file())
-        # No shell command or OS installation procedure is ever invoked.
+        # A standalone verified 7zr may run; Windows installers must not.
         source = (ROOT / "uygulama" / "MedyaBilesenResmi.py").read_text(encoding="utf-8")
-        self.assertNotIn("subprocess.run", source)
+        self.assertIn('EXTRACTOR["sha256"]', source)
+        self.assertIn("shell=False", source)
         self.assertNotIn("msiexec", source)
+        self.assertNotIn("shell=True", source)
+
+    def test_bcj2_uses_pinned_standalone_extractor_after_metadata_handle_closes(self):
+        """Never use py7zr.extract: it cannot decompress official BCJ2 content."""
+        source = self.root.parent / "mock-vendor.7z"
+        source.write_bytes(b"mock archive header")
+        stage = self.root.parent / "extract"
+        metadata = Mock()
+        metadata.getnames.return_value = [
+            "ffmpeg-9.0.2/bin/ffmpeg.exe", "ffmpeg-9.0.2/bin/ffprobe.exe"
+        ]
+        entered = {"closed": False, "downloaded": False, "executed": False}
+
+        class MetadataContext:
+            def __enter__(self):
+                return metadata
+            def __exit__(self, *args):
+                entered["closed"] = True
+
+        def pinned_download(url, target, digest):
+            self.assertTrue(official.official_archive_url(url))
+            self.assertEqual(url, official.EXTRACTOR["url"])
+            self.assertEqual(digest, official.EXTRACTOR["sha256"])
+            Path(target).write_bytes(b"pinned portable 7zr")
+            entered["downloaded"] = True
+
+        def native_extract(args, **kwargs):
+            self.assertTrue(entered["closed"], "Windows archive handle must close first")
+            self.assertTrue(entered["downloaded"], "Extractor must be SHA-256 checked")
+            self.assertFalse(kwargs["shell"])
+            self.assertEqual(args[1], "x")
+            self.assertEqual(Path(args[0]).name, "7zr.exe")
+            self.assertEqual(len(args), 9)
+            for member, name in (
+                ("ffmpeg-9.0.2/bin/ffmpeg.exe", "ffmpeg.exe"),
+                ("ffmpeg-9.0.2/bin/ffprobe.exe", "ffprobe.exe")
+            ):
+                output = stage / member
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(self.files[name])
+            entered["executed"] = True
+            return Mock(returncode=0)
+
+        with patch("py7zr.SevenZipFile", return_value=MetadataContext()), \\
+             patch.object(official, "_download", side_effect=pinned_download), \\
+             patch.object(official.subprocess, "run", side_effect=native_extract):
+            result = official._unpack_reviewed(source, stage, "ffmpeg")
+        self.assertEqual(set(result), set(self.files))
+        self.assertTrue(entered["executed"])
+        metadata.extract.assert_not_called()
+
+    def test_native_extractor_failure_keeps_cleanup_scope_small(self):
+        self.install()
+        original = (self.root / "ffmpeg" / "ffmpeg.exe").read_bytes()
+        with patch.object(official, "_unpack_reviewed",
+                          side_effect=official.ComponentInstallError("BCJ2 extract failed")):
+            with self.assertRaisesRegex(official.ComponentInstallError, "BCJ2"):
+                official.install_official(
+                    "ffmpeg", approved=True, root=self.root, opener=self.opener
+                )
+        self.assertEqual((self.root / "ffmpeg" / "ffmpeg.exe").read_bytes(), original)
+        self.assertEqual({p.name for p in self.root.iterdir()}, {"ffmpeg"})
 
     def test_reviewed_member_selection_never_accepts_path_traversal(self):
         self.assertFalse(official._member_match("ffmpeg", "../bin/ffmpeg.exe", "ffmpeg.exe"))
