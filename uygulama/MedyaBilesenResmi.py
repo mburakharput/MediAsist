@@ -9,6 +9,7 @@ import io
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 import re
+import subprocess
 import tempfile
 import urllib.request
 import zipfile
@@ -36,9 +37,16 @@ OFFICIAL = {
     },
 }
 
+# Official standalone 7-Zip console (supports BCJ2; never installed).
+# SHA-256 published with 7-Zip 26.04 on SourceForge.
+EXTRACTOR = {
+    "url": "https://downloads.sourceforge.net/project/sevenzip/7-Zip/26.04/7zr.exe",
+    "sha256": "256feca8e274e5da655e2a284fabafd9f554365eb164862089dacd4e8276d282",
+}
+
 def official_archive_url(url):
     """Only allow pinned archive links, not caller-supplied URLs."""
-    return any(url == plan["url"] for plan in OFFICIAL.values())
+    return url == EXTRACTOR["url"] or any(url == plan["url"] for plan in OFFICIAL.values())
 
 
 class _OfficialRedirect(urllib.request.HTTPRedirectHandler):
@@ -101,7 +109,11 @@ def _member_match(group, name, expected):
 
 
 def _unpack_reviewed(source, output, group, *, extractor=None):
-    """Extract selected 7z members into isolation; verify all byte hashes."""
+    """Select safe members and expand with authenticated 7zr (BCJ2 compatible).
+
+    py7zr reads metadata only: its decoder does not support vendor BCJ2 streams.
+    All processes finish before temporary files are deleted on Windows.
+    """
     import py7zr
     pins = PINNED_FILES[group]
     folder = Path(output)
@@ -116,13 +128,33 @@ def _unpack_reviewed(source, output, group, *, extractor=None):
             matched[name] = choices[0]
         if len(set(matched.values())) != len(matched):
             raise ComponentInstallError("Tekrarlanan resmi arsiv uyeleri")
-        archive.extract(path=folder, targets=list(matched.values()))
+    # Never run a Windows installer or an unknown executable: 7zr is the
+    # hash-pinned official portable extractor, downloaded into owned staging.
+    utility = folder.parent / "7zr.exe"
+    _download(EXTRACTOR["url"], utility, EXTRACTOR["sha256"])
+    args = [str(utility), "x", str(Path(source).resolve()),
+            "-o" + str(folder.resolve()), "-y", "--", *matched.values()]
+    try:
+        outcome = subprocess.run(
+            args, shell=False, cwd=str(folder.parent),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=180,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ComponentInstallError("Dogrulanmis 7-Zip arsiv acma islemi basarisiz") from exc
+    if outcome.returncode != 0:
+        raise ComponentInstallError(
+            "Dogrulanmis 7-Zip arsivi acilamadi (kod: " + str(outcome.returncode) + ")"
+        )
     collected = {}
     size = 0
     for name, member in matched.items():
         extracted = folder.joinpath(*PurePosixPath(member.replace("\\", "/")).parts)
-        if extracted.is_symlink() or not extracted.is_file() or not extracted.resolve().is_relative_to(folder.resolve()):
-            raise ComponentInstallError("Resmi arşiv guvenli olmayan dosya iceriyor")
+        if (extracted.is_symlink() or not extracted.is_file()
+                or not extracted.resolve().is_relative_to(folder.resolve())):
+            raise ComponentInstallError("Resmi arsiv guvenli olmayan dosya iceriyor")
         size += extracted.stat().st_size
         if size > MAX_UNPACKED_BYTES:
             raise ComponentInstallError("Cikartilan dosyalar siniri asti")
