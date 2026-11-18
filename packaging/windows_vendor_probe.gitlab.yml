@@ -1,0 +1,49 @@
+# Manual, exact-hash helper reconstruction from official vendor archives.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+stages: [verify]
+windows_vendor_probe:
+  stage: verify
+  tags: [saas-windows-medium-amd64]
+  timeout: 30m
+  variables:
+    GIT_STRATEGY: clone
+    PYTHONUTF8: "1"
+  script:
+    - |
+      & {
+        $ErrorActionPreference = 'Stop'
+        try {
+          py -3.13 packaging/prepare_vendor_tools.py
+          exit $LASTEXITCODE
+        } catch { Write-Host $_; exit 1 }
+      }
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - ci-diagnostics/vendor-tools.json
+      - paketleme/araclar/bilesenler.json
+      - paketleme/araclar/KAYNAKLAR.txt
+      - paketleme/araclar/7zip/7z.dll
+      - paketleme/araclar/7zip/7z.exe
+      - paketleme/araclar/7zip/License.txt
+      - paketleme/araclar/7zip/readme.txt
+      - paketleme/araclar/ffmpeg/ffmpeg.exe
+      - paketleme/araclar/ffmpeg/ffprobe.exe
+      - paketleme/araclar/ffmpeg/LICENSE
+      - paketleme/araclar/ffmpeg/README.txt
+      - paketleme/araclar/mkvtoolnix/COPYING.txt
+      - paketleme/araclar/mkvtoolnix/mkvextract.exe
+      - paketleme/araclar/mkvtoolnix/mkvmerge.exe
+      - paketleme/araclar/mkvtoolnix/mkvpropedit.exe
+      - paketleme/araclar/mkvtoolnix/README.txt
+      - paketleme/araclar/mkvtoolnix/licenses/Boost-1.0.txt
+      - paketleme/araclar/mkvtoolnix/licenses/CC-BY-3.0.txt
+      - paketleme/araclar/mkvtoolnix/licenses/LGPL-2.1.txt
+      - paketleme/araclar/mkvtoolnix/licenses/LGPL-3.0.txt
+      - paketleme/araclar/mkvtoolnix/licenses/nlohmann-json-MIT.txt
+      - paketleme/araclar/mkvtoolnix/licenses/pugixml-MIT.txt
+      - paketleme/araclar/mkvtoolnix/licenses/QtWaitingSpinner-MIT.txt

@@ -62,7 +62,7 @@ def run():
         assert window.naming.command_buttons['Analiz et'].text()=='Bölüm ve teknik bilgileri bul'
         result['inline_utility_pages']=True
 
-        assert len(window.pages)==5
+        assert set(window.pages)=={'İsimlendirme','Arşiv Düzenleyici','Altyazı Stüdyosu','MKV Merkezi','İşlem Merkezi','Kurtarma Merkezi'}
         assert window.studio_tabs.indexOf(window.pairing)>=0
         from AltyaziEsleme import plan
         assert plan(['Africa.S01E02.mkv'],['Africa.1x02.tr.srt'])[0]['target'].name=='Africa.S01E02.tr.srt'

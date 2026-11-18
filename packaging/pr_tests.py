@@ -4,6 +4,15 @@ import sys
 from pathlib import Path
 
 MAPPING = {
+    'MedyaBilesenResmi.py': ['test_official_media_install.py', 'test_component_python_sources.py', 'test_lightweight_component_integration.py'],
+    'MedyaBilesenKurulumu.py': ['test_media_component_staging.py', 'test_media_component_local_import.py', 'test_official_media_install.py'],
+    'MedyaBilesenUyumlulugu.py': ['test_media_component_compatibility.py', 'test_official_media_install.py'],
+    'MedyaBilesenleri.py': ['test_media_component_discovery.py', 'test_private_media_component_location.py', 'test_lightweight_component_integration.py'],
+    'MedyaBilesenPinleri.py': ['test_packpilot_media_handoff.py', 'test_media_component_local_import.py', 'test_official_media_install.py'],
+    'MedyaBilesenDagitim.py': ['test_component_release_catalog.py', 'test_component_python_sources.py'],
+    'MedyaBilesenGorunum.py': ['test_media_component_center.py', 'test_official_media_install.py'],
+    'BilesenYollari.py': ['test_lightweight_media_runtime.py', 'test_lightweight_component_integration.py', 'test_official_media_install.py'],
+
     'AltyaziCeviriBaglantisi.py': ['test_translation_connection.py','test_reference_composition.py','test_dual_studio.py'],
     'OrtakStudioAraclari.py': ['test_reference_composition.py','test_dual_studio.py','test_studio_workbench.py','test_compact_format_menu.py'],
     'ReferansYerlesim.py': ['test_translation_connection.py','test_reference_composition.py','test_subtitle_export_formats.py','test_studio_workbench.py','test_studio_advanced.py','test_dual_studio.py','test_linked_video.py','test_compact_format_menu.py','test_encoding_and_speed.py'],
@@ -19,7 +28,7 @@ MAPPING = {
     'AltyaziEsleme.py': ['test_integrated.py', 'test_pairing_controls.py', 'test_safety_and_zip.py', 'test_subtitle_destination.py'],
     'AltyaziEslemeEkrani.py': ['test_embedded_panels.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_subtitle_destination.py'],
     'IceriAktarmaEkrani.py': ['test_integrated.py', 'test_media_inputs.py', 'test_pairing_controls.py', 'test_safety_and_zip.py'],
-    'ModernModuller.py': ['test_history_search.py','test_archive_preview_ux.py','test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
+    'ModernModuller.py': ['test_official_media_install.py','test_media_component_center.py','test_history_search.py','test_archive_preview_ux.py','test_archive_controls.py', 'test_embedded_panels.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_integrity_ui.py', 'test_media_inputs.py', 'test_missing_sources_ui.py', 'test_modern.py', 'test_naming_usability.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolumKalibi.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'AltyaziOncekiBolum.py': ['test_recap_pronunciation.py', 'test_studio_advanced.py'],
     'ModernArayuz.py': ['test_symbols_and_colors.py','test_reference_composition.py','test_naming_options_ux.py','test_studio_workbench.py','test_encoding_and_speed.py','test_compact_format_menu.py', 'test_dual_studio.py', 'test_embedded_panels.py', 'test_modern.py', 'test_pairing_controls.py', 'test_studio_advanced.py', 'test_sub_to_srt.py', 'test_subtitle_position_tools.py', 'test_theme_paths.py', 'test_update_sidebar_status.py'],
@@ -61,7 +70,10 @@ def main(full=False):
                 break
             selected.update(files)
         elif path in (".github/workflows/windows.yml", "packaging/pr_tests.py"):
-            selected.add("test_recap_pronunciation.py")
+            selected.update(("test_recap_pronunciation.py",
+                             "test_media_build_pipeline_contract.py",
+                             "test_official_media_install.py",
+                             "test_lightweight_build_contract.py"))
         else:
             safe = False
             break

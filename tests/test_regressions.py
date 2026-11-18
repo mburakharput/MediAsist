@@ -22,7 +22,7 @@ class NamingRegressions(unittest.TestCase):
         import runpy
         executable=ROOT/'test-portable'/'MediAsist.exe'
         resources=executable.parent/'_internal'
-        with patch.object(sys,'frozen',True,create=True), patch.object(sys,'_MEIPASS',str(resources),create=True), patch.object(sys,'executable',str(executable)):
+        with patch.dict(os.environ,{'MEDIASIST_DATA_DIR':''}),patch.object(sys,'frozen',True,create=True), patch.object(sys,'_MEIPASS',str(resources),create=True), patch.object(sys,'executable',str(executable)):
             paths=runpy.run_path(str(ROOT/'uygulama'/'Yollar.py'))
         self.assertEqual(paths['ANA_KLASOR'],executable.parent.resolve())
         self.assertEqual(paths['KAYNAK_KLASORU'],resources)

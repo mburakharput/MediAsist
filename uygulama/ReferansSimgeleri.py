@@ -5,6 +5,7 @@ PATHS={
 'naming':'<path d="M3 13 13 3h7v7L10 20z"/><circle cx="16.5" cy="6.5" r="1"/>',
 'studio':'<rect x="3" y="4" width="18" height="15" rx="2"/><path d="M6 13h5m2 0h5M6 16h9"/>',
 'mkv':'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 3v18M16 3v18M4 8h4m8 0h4M4 16h4m8 0h4"/>',
+'operation':'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
 'recovery':'<path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/><path d="M12 7v5l3 2"/>',
 'settings':'<circle cx="12" cy="12" r="3"/><path d="m9 3 1 2h4l1-2 3 2-1 2 2 3 2 1v3l-2 1-2 3 1 2-3 1-1-2h-4l-1 2-3-1 1-2-2-3-2-1v-3l2-1 2-3-1-2z"/>',
 'components':'<path d="M4 4h6V2a2 2 0 0 1 4 0v2h6v6h2a2 2 0 0 1 0 4h-2v6h-6v-2a2 2 0 0 0-4 0v2H4v-6H2a2 2 0 0 1 0-4h2z"/>',
