@@ -151,7 +151,7 @@ def _unpack_reviewed(source, output, group, *, extractor=None):
     collected = {}
     size = 0
     for name, member in matched.items():
-        extracted = folder.joinpath(*PurePosixPath(member.replace("\\\\", "/")).parts)
+        extracted = folder.joinpath(*PurePosixPath(member.replace("\\", "/")).parts)
         if (extracted.is_symlink() or not extracted.is_file()
                 or not extracted.resolve().is_relative_to(folder.resolve())):
             raise ComponentInstallError("Resmi arsiv guvenli olmayan dosya iceriyor")
