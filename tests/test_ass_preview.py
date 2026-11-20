@@ -4,9 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'uygulama'))
 import _isolation
 from AssDisAktarim import ass_text,render_ass
-from SubtitleRendu import SubtitlePainter,rich_text,placement,cue_alignment
-from VideoOnizleme import VideoSurface
-from PySide6 import QtCore as C,QtGui as G,QtWidgets as W
+from PySide6 import QtGui as G,QtWidgets as W
 
 class AssExportTests(unittest.TestCase):
     def setUp(self):self.cues=[dict(start=1000,end=3000,text=r'{\an8}<i>Merhaba</i>'),dict(start=4000,end=6000,text='<font color="#ff0000">Kırmızı</font>')]
