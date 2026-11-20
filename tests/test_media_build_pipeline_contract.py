@@ -1,6 +1,7 @@
 """Source-only regression for the actual MediAsist EXE and optional installer path."""
 from __future__ import annotations
 import importlib.util
+import ast
 from importlib import metadata
 from pathlib import Path
 import unittest
@@ -77,6 +78,25 @@ class MediaBuildPipelineTests(unittest.TestCase):
         self.assertIn("Build lightweight MediAsist EXE on PR", workflow)
         self.assertIn("python packaging/smoke_official_media.py", workflow)
         self.assertIn("Verify actual pinned vendor archives", workflow)
+
+
+class ComponentSourceSyntaxTests(unittest.TestCase):
+    def test_pinned_catalogues_parse_as_python(self):
+        for name in ("MedyaBilesenDagitim.py", "MedyaBilesenPinleri.py"):
+            with self.subTest(module=name):
+                source = (ROOT / "uygulama" / name).read_text(encoding="utf-8")
+                ast.parse(source, filename=name)
+                self.assertFalse(source.startswith('"""') and r"\n" in source.split('"""', 2)[1],
+                                 "Module docstring has literal backslash-n escapes")
+
+    def test_component_installer_and_catalog_generator_parse(self):
+        for relative in ("uygulama/MedyaBilesenResmi.py",
+                         "uygulama/MedyaBilesenKurulumu.py",
+                         "packaging/create_component_catalog.py",
+                         "uygulama/ModernModuller.py"):
+            with self.subTest(module=relative):
+                ast.parse((ROOT / relative).read_text(encoding="utf-8"), filename=relative)
+
 
 
 if __name__ == "__main__":
