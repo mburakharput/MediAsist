@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNT = 4
 IMAGE = 'mcr.microsoft.com/windows/server@sha256:7a15615ebaa86fc085707866747b8806d457ab939a97c98c5af50e6c34b4a5d2'
 SPLIT_TEST_COUNTS = {
+    'tests/test_studio_workbench.py': 3,
+    'tests/test_sub_to_srt.py': 6,
+    'tests/test_reference_composition.py': 4,
     'tests/test_dual_studio.py': 10,
     'tests/test_integrated.py': 5,
     'tests/test_safety_and_zip.py': 8,
@@ -34,6 +37,8 @@ for _stem, _count, _weight in (
     ('safety_and_zip', 8, 180), ('engines', 4, 190),
     ('linked_video', 5, 230), ('studio_advanced', 4, 320),
     ('rar', 4, 200),
+    ('studio_workbench', 3, 240), ('sub_to_srt', 6, 180),
+    ('reference_composition', 4, 220),
 ):
     for _index in range(1, _count + 1):
         WEIGHTS[f'test_{_stem}_{_index}.py'] = _weight
