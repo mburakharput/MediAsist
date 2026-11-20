@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "application": "MediAsist",
+  "executable": "MediAsist.exe",
+  "default_mode": "lightweight",
+  "setup_generated": false
+}

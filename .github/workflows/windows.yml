@@ -42,27 +42,63 @@ jobs:
             if (Test-Path -LiteralPath $verificationReport) { Get-Content -LiteralPath $verificationReport }
             exit $verificationExitCode
           }
+      - name: Lightweight media component security and UI-model tests
+        shell: pwsh
+        run: |
+          $groups = @(
+            'test_media_component_discovery.py',
+            'test_media_component_compatibility.py',
+            'test_media_component_staging.py',
+            'test_media_component_center.py',
+            'test_media_component_bundles.py',
+            'test_media_component_local_import.py',
+            'test_component_release_catalog.py',
+            'test_lightweight_component_integration.py',
+            'test_private_media_component_location.py',
+            'test_packpilot_media_handoff.py',
+            'test_component_python_sources.py',
+            'test_official_media_install.py',
+            'test_lightweight_build_contract.py',
+            'test_media_build_pipeline_contract.py'
+          )
+          foreach ($group in $groups) {
+            python -m unittest discover -s tests -p $group -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Verify actual pinned vendor archives without Windows installation
+        if: github.event_name == 'pull_request'
+        run: python packaging/smoke_official_media.py
+      - name: Build lightweight MediAsist EXE on PR (no Setup)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./build-windows.ps1 -Version 2026.10.28.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/smoke_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fast PR regression tests
         if: github.event_name == 'pull_request' && github.head_ref != 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py
       - name: Application regression tests
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py --all
-      - name: Build candidate installer
+      - name: Build lightweight candidate EXE (PackPilot will package Setup)
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/build_windows.py
       - name: Verify frozen startup with isolated data
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/smoke_windows.py
-      - name: Verify installer and preserve synthetic user data on reinstall
+      - name: Check packaged dependency and nonblocking component choice contract
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
-        run: python packaging/upgrade_windows.py
+        run: python -m unittest discover -s tests -p test_media_build_pipeline_contract.py -v
       - name: Save candidate, checksums and provenance for review
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MediAsist-windows-candidate
-          path: release/
+          path: |
+            dist/
+            release/startup-check.json
           if-no-files-found: error
           retention-days: 14
 

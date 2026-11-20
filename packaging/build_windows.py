@@ -72,9 +72,22 @@ def dependency():
 if __name__=='__main__':
     import sys
     c=json.loads((ROOT/'release-config.json').read_text());app=c['asset_prefix'];version=c['version']
+    # MediAsist's default release contract now delivers only a lightweight EXE;
+    # PackPilot handles Windows Setup. Legacy Setup is explicit, not implicit.
+    if app=='MediAsist' and '--legacy-setup' not in sys.argv[1:]:
+        shell=shutil.which('pwsh') or shutil.which('powershell')
+        if not shell:
+            raise SystemExit('PowerShell required for MediAsist lightweight EXE build')
+        run(shell,'-NoProfile','-ExecutionPolicy','Bypass','-File',
+            str(ROOT/'build-windows.ps1'),'-Version',version)
+        raise SystemExit(0)
+
+    if '--lightweight' in sys.argv[1:]:
+        os.environ['MEDIASIST_LIGHTWEIGHT_BUILD'] = '1'
     package_root=ROOT/"uygulama"
     (package_root/'update_config.py').write_text('CONFIG = '+repr(c)+'\n',encoding='utf-8')
-    dependency()
+    if os.environ.get('MEDIASIST_LIGHTWEIGHT_BUILD') != '1':
+        dependency()
     if app=='MediAsist':
         manifest_path=ROOT/'paketleme/surum.json'
         manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -82,7 +95,7 @@ if __name__=='__main__':
         manifest['sources']={p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'uygulama').rglob('*.py')) if '__pycache__' not in p.parts}
         manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','paketleme/MediAsist.spec')
-        package=ROOT/'dist/MediAsist-Tasinabilir'
+        package=ROOT/'dist'
     elif app=='Mizansen':
         run(sys.executable,'scripts/download_models.py')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','Mizansen.spec')
