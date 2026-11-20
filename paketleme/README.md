@@ -1,43 +1,87 @@
-# MediaSist bağımsız Windows paketi
+# MediAsist — Windows EXE derlemesi
 
-Kullanıcı için:
+## Varsayılan hafif derleme
 
-1. ZIP dosyasını yazma izniniz olan bir klasöre tamamen çıkarın.
-2. `MediAsist.exe` dosyasını çalıştırın. `_internal` klasörünü EXE'nin yanında tutun.
-3. Python, FFmpeg, MKVToolNix, WinRAR veya 7-Zip kurmanız gerekmez.
-4. Türkçe yazım için Altyazı Stüdyosu > Yazım ve onarım > SRT seç ve yerel denetle seçeneğini kullanın. Word ile ek denetim isteğe bağlıdır.
-
-Medya işlemleri ve yerel yazım denetimi çevrimdışıdır. TMDB, TVmaze ve IMDb gibi çevrimiçi aramalar internet bağlantısı ister.
-
-Ayarlar, raporlar ve inceleme oturumları EXE'nin yanında saklanır. Güncelleme paketi kullanıcı arşivlerini veya kişisel ayarları içermez. Mevcut kurulum güncellenirken bu klasörler korunur.
-
-Paketlenen araçlar `_internal/araclar` içindedir; lisanslar, sürümler ve kaynak bağlantıları bu klasörün `KAYNAKLAR.txt` dosyasında bulunur. Araçlar ayrı süreçler olarak kullanılır. Word programa dahil edilmez.
-
-Geliştirici için:
+Proje kökünde PowerShell:
 
 ```powershell
-python -m pip install -r requirements-build.txt
-python -B paketleme/AraclariHazirla.py
-python -B -m PyInstaller --noconfirm --distpath dist --workpath build paketleme/MediAsist.spec
-python -B paketleme/PaketiArsivle.py
+.\build-windows.ps1 -Version 2026.10.28.2
 ```
 
-`AraclariHazirla.py`, geliştirme bilgisayarındaki araçları, orijinal lisanslarını ve SHA-256 dökümünü `paketleme/araclar` içine hazırlar. Bu adım son kullanıcı tarafından çalıştırılmaz. Bileşen sürümleri değişirse kaynak/lisans bilgileri de güncellenmelidir.
+Bu betik **Inno Setup çalıştırmaz**; ZIP veya kurulum EXE'si üretmez.
+Hafif derleme, FFmpeg/FFprobe, MKVToolNix ve 7-Zip yürütülebilirlerini
+uygulama içine koymaz.
 
-Windows kurulum dosyası oluşturmak için Inno Setup 6 kurun ve uygulama paketini önce derleyin. Ardından proje kökünde:
+Çıktı:
+
+```text
+dist/
+  MediAsist.exe
+  _internal/
+    ...
+```
+
+`MediAsist.exe` dosyasını `_internal` klasöründen ayırmayın.
+Ana EXE bilgisi proje kökündeki `windows-build.json` dosyasında
+`"executable": "MediAsist.exe"` olarak kayıtlıdır.
+
+Hafif sürüm, bilgisayardaki uygun FFmpeg/FFprobe, MKVToolNix ve 7-Zip
+araçlarını veya daha önce MediAsist tarafından doğrulanmış ayrı bileşenleri
+arayabilir. Eksik araçlar Bileşenler ve Sağlık Kontrolü ekranından **yalnızca
+kullanıcı onayıyla** resmî kaynaklarından indirilir; doğrulanmış dosyalar
+`%LOCALAPPDATA%\\MediAsist\\components` altında saklanır. İndirme için
+Windows'a genel araç kurulumu veya yönetici izni gerekmez. İndirme hatası
+uygulamanın açılmasını engellemez. Geçici arşivler silinir. Word isteğe bağlıdır.
+
+Tam araçlı derleme için:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" paketleme/MediAsist-Setup.iss
+.\build-windows.ps1 -Version 2026.10.28.2 -Tam
 ```
 
-Kurulum dosyası `dist/MediAsist-2026.10.24.4-Setup-x64.exe` konumunda oluşur. Uygulama yalnızca geçerli Windows kullanıcısı için `%LocalAppData%\Programs\MediAsist` altına kurulur; yönetici izni gerekmez. Başlat menüsü kısayolu eklenir, masaüstü kısayolu isteğe bağlıdır. Kurulum paketi temiz `dist/MediAsist-Tasinabilir` klasöründen alınır; kullanıcı ayarları ve raporları pakete eklenmez. Aynı klasöre güncelleme kurulurken installer tarafından oluşturulmamış kullanıcı dosyaları silinmez.
+Bu seçenek eski tam paket davranışını korur; çıktı konumu yine doğrudan
+`dist/MediAsist.exe` ve `dist/_internal/` şeklindedir.
+Geniş testleri yerelde çalıştırmak için `-TestleriCalistir` parametresi
+kullanılabilir.
 
-Doğrulama:
+## Ayrı isteğe bağlı ZIP paketleme
 
 ```powershell
-MediAsist.exe --dogrula sonuc.json --yalniz-dahili
+py -3 paketleme/PaketiArsivle.py
 ```
 
-Bu seçenek sistem araçlarını ve Word çağrılarını engeller; paket içindeki araçlarla gerçek ses çözümleme, RAR açma, MKV gömme/çıkarma/iz adı düzenleme ve dahili Türkçe denetim yapar. Yalnız üretilen deneme dosyalarını kullanır. Mevcut sonuç dosyasının üzerine yazmaz.
+Bu yardımcı yalnız `dist` içindeki derlemeyi
+`release/MediAsist-<sürüm>-Bagimsiz-Windows-x64.zip` olarak arşivler.
+ZIP içindeki kök doğrudan `MediAsist.exe` ve `_internal/` içerir.
+Kullanıcı verileri veya geçici ZIP'ler dahil edilmez.
 
-Normal geliştirmede `python -B uygulama/Baslat.py` kullanılabilir. Kaynak sürüm paket araçlarını önce kullanır; yoksa geliştirme bilgisayarının araçlarına dönebilir. Derlenmiş sürüm yalnız paket araçlarını kullanır.
+## Kurulum ve güncelleme
+
+Inno Setup bu EXE derleme betiğinin **dışında**, ayrı mevcut
+`packaging/setup.iss` ve CI kurulum yardımcılarıyla yönetilir.
+Setup hazırlığı gerekiyorsa girdi olarak artık `dist/*` kullanılır.
+Var olan Ed25519 güncelleme doğrulaması, kurulum yükseltme/geri alma
+ve kişisel veri koruma işlevleri bu değişiklikle değiştirilmez.
+
+İmza anahtarı, kişisel veri, kurulu uygulama veya kullanıcı veritabanına
+bu derleme betiği yazmaz. Gerçek Windows derleme ve çalışma kabulü ayrıca
+yapılmalıdır.
+
+## Kurulumda veya sonradan bileşen tamamlama
+
+Mevcut `packaging/setup.iss` şablonunda olası eksikler kurulum ekranında
+listelenir ve iki **isteğe bağlı** seçenek sunulur:
+
+- **Şimdi denetle ve indir:** Setup tamamlandıktan sonra MediAsist
+  `--bilesen-kurulum` ile Bileşenler ekranını açar; kullanıcı burada
+  istediği eksik aracı seçip indirime ayrıca onay verir.
+- **Kurulumdan sonra tamamla** (varsayılan): Setup normal tamamlanır,
+  indirme yapılmaz. Kullanıcı istediği zaman MediAsist'in
+  Bileşenler ve Sağlık Kontrolü ekranını açıp tamamlayabilir.
+
+Setup'taki liste **ön denetimdir**: bilinen kurulum klasörlerini kontrol
+eder. PATH, sürümler ve dosya bütünlüğü MediAsist açıldıktan sonra yeniden
+doğrulanır. Eksik medya aracı Setup için hata değildir.
+
+Not: EXE derleme betiği Setup üretmez. PackPilot kendi Setup'ını
+hazırlıyorsa bu seçimleri onun arayüzüne aynı davranışla aktarmalıdır.

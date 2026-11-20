@@ -31,6 +31,12 @@ class ClickSeekSlider(W.QSlider):
 
 
 class VideoSurface(W.QWidget):
+    clicked=C.Signal()
+    def mouseReleaseEvent(self,event):
+        if event.button()==C.Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit();event.accept();return
+        super().mouseReleaseEvent(event)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame = G.QImage(); self.subtitle = '';self.entries=[];self.position_ms=0
@@ -87,6 +93,9 @@ class VideoPanel(W.QFrame):
         self.embedded_tracks=combo(['Harici / çalışma altyazısı']);self.embedded_tracks.setToolTip('Videonun içindeki altyazı izlerini inceleyin. Görüntü tabanlı izler ayrıca belirtilir.');self.embedded_tracks.currentIndexChanged.connect(self.embedded_selected);layout.addWidget(self.embedded_tracks)
         self.export_copy_button=button('Gömülü altyazıyı SRT olarak kaydet',self.export_embedded_copy);self.export_copy_button.hide();layout.addWidget(self.export_copy_button)
         self.surface = VideoSurface();self.surface.setMaximumHeight(320); layout.addWidget(self.surface,1)
+        self.surface.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        self.surface.setToolTip('Videoyu oynatmak veya duraklatmak için görüntüye tıklayın.')
+        self.surface.clicked.connect(self.toggle)
         self.surface.setContextMenuPolicy(C.Qt.ContextMenuPolicy.CustomContextMenu);self.surface.customContextMenuRequested.connect(self.show_video_menu)
         self.player = QMediaPlayer(self); self.audio = QAudioOutput(self); self.audio.setVolume(.5)
         self.player.setAudioOutput(self.audio); self.sink = QVideoSink(self)
@@ -249,6 +258,8 @@ class VideoPanel(W.QFrame):
         self.technical_label.clear();self.technical_label.hide();self.player.stop();self.play_until=None;self.path=path;self.surface.frame=G.QImage();self.surface.update()
         self.filename.setText(path.name);self.filename.setToolTip(str(path));self.message.setText('Video açılıyor…')
         self.player.setSource(C.QUrl.fromLocalFile(str(path)));self.body.show();self.collapse_button.show();self.show()
+        if hasattr(self.studio,'remove_video_button'):self.studio.remove_video_button.setEnabled(True)
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def duration_changed(self,duration):
         self.position.setRange(0,min(duration,2147483647));self.update_position(self.player.position())
@@ -317,7 +328,10 @@ class VideoPanel(W.QFrame):
 
     def jump_to_cue(self):
         cue=self.cue()
-        if cue:self.player.pause();self.seek(cue['start'])
+        if cue:
+            self.seek(cue['start'])
+            self.play_until=None
+            self.player.play()
 
     def play_cue(self):
         cue=self.cue()
@@ -330,7 +344,15 @@ class VideoPanel(W.QFrame):
 
     def hide_preview(self):
         self.player.pause();self.body.hide();self.collapse_button.hide()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
+
+    def remove_video(self):
+        if self.path is None:return
+        self.release()
+        self.hide_preview()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def release(self):
         self.play_until=None;self.player.stop();self.player.setSource(C.QUrl());self.path=None
         self.surface.frame=G.QImage();self.surface.set_subtitle('');self.surface.update();self.filename.setText('Video seçilmedi')
+        if hasattr(self.studio,'remove_video_button'):self.studio.remove_video_button.setEnabled(False)

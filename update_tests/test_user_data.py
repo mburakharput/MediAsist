@@ -10,7 +10,7 @@ class UserDataPaths(unittest.TestCase):
             (program/'unins000.exe').write_bytes(b'synthetic')
             local=base/'profile';legacy=local/'Programs/MediAsist/Ayarlar';legacy.mkdir(parents=True)
             (legacy/'profil.json').write_text('synthetic')
-            with patch.object(sys,'frozen',True,create=True),patch.object(sys,'executable',str(program/'MediAsist.exe')),patch.object(sys,'_MEIPASS',str(program/'_internal'),create=True),patch.dict(os.environ,{'LOCALAPPDATA':str(local)},clear=False):
+            with patch.object(sys,'frozen',True,create=True),patch.object(sys,'executable',str(program/'MediAsist.exe')),patch.object(sys,'_MEIPASS',str(program/'_internal'),create=True),patch.dict(os.environ,{'LOCALAPPDATA':str(local),'MEDIASIST_DATA_DIR':''},clear=False):
                 spec=importlib.util.spec_from_file_location('isolated_paths',MODULE);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
                 self.assertEqual(m.ANA_KLASOR,local/'MediAsist')
                 self.assertEqual((m.ANA_KLASOR/'Ayarlar/profil.json').read_text(),'synthetic')

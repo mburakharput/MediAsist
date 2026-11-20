@@ -1,40 +1,134 @@
-"""Resolve private media tools first. Packaged builds never require system tools."""
+"""Resolve bundled tools or checked external groups in a lightweight build.
+
+Legacy full builds preserve private-only behavior. Lightweight *frozen* builds
+may use complete, version-compatible installations already on the computer.
+This is not a download or installation module.
+"""
+import json
 import os
 import shutil
 import sys
 from pathlib import Path
-from Yollar import KAYNAK_KLASORU,ANA_KLASOR
+from Yollar import KAYNAK_KLASORU, ANA_KLASOR
 
-BUNDLED_ROOT = KAYNAK_KLASORU/'araclar' if getattr(sys,'frozen',False) else ANA_KLASOR/'paketleme'/'araclar'
-LAYOUT={'ffmpeg':('ffmpeg','ffmpeg.exe'),'ffprobe':('ffmpeg','ffprobe.exe'),
-        'mkvmerge':('mkvtoolnix','mkvmerge.exe'),'mkvpropedit':('mkvtoolnix','mkvpropedit.exe'),
-        'mkvextract':('mkvtoolnix','mkvextract.exe'),'7z':('7zip','7z.exe')}
-SYSTEM_LOCATIONS={'mkvmerge':[r'C:\Program Files\MKVToolNix\mkvmerge.exe',r'C:\Program Files (x86)\MKVToolNix\mkvmerge.exe'],
-                  'mkvpropedit':[r'C:\Program Files\MKVToolNix\mkvpropedit.exe',r'C:\Program Files (x86)\MKVToolNix\mkvpropedit.exe'],
-                  'mkvextract':[r'C:\Program Files\MKVToolNix\mkvextract.exe',r'C:\Program Files (x86)\MKVToolNix\mkvextract.exe'],
-                  '7z':[r'C:\Program Files\7-Zip\7z.exe',r'C:\Program Files (x86)\7-Zip\7z.exe']}
+BUNDLED_ROOT = KAYNAK_KLASORU / 'araclar' if getattr(sys, 'frozen', False) else ANA_KLASOR / 'paketleme' / 'araclar'
+LAYOUT = {
+    'ffmpeg': ('ffmpeg', 'ffmpeg.exe'),
+    'ffprobe': ('ffmpeg', 'ffprobe.exe'),
+    'mkvmerge': ('mkvtoolnix', 'mkvmerge.exe'),
+    'mkvpropedit': ('mkvtoolnix', 'mkvpropedit.exe'),
+    'mkvextract': ('mkvtoolnix', 'mkvextract.exe'),
+    '7z': ('7zip', '7z.exe'),
+}
+GROUP = {
+    'ffmpeg': 'ffmpeg', 'ffprobe': 'ffmpeg',
+    'mkvmerge': 'mkvtoolnix', 'mkvpropedit': 'mkvtoolnix',
+    'mkvextract': 'mkvtoolnix', '7z': '7zip',
+}
+SYSTEM_LOCATIONS = {
+    'mkvmerge': [r'C:\Program Files\MKVToolNix\mkvmerge.exe', r'C:\Program Files (x86)\MKVToolNix\mkvmerge.exe'],
+    'mkvpropedit': [r'C:\Program Files\MKVToolNix\mkvpropedit.exe', r'C:\Program Files (x86)\MKVToolNix\mkvpropedit.exe'],
+    'mkvextract': [r'C:\Program Files\MKVToolNix\mkvextract.exe', r'C:\Program Files (x86)\MKVToolNix\mkvextract.exe'],
+    '7z': [r'C:\Program Files\7-Zip\7z.exe', r'C:\Program Files (x86)\7-Zip\7z.exe'],
+}
 
 
 def bundled_path(name):
-    parts=LAYOUT.get(name)
-    if not parts:return None
-    p=BUNDLED_ROOT.joinpath(*parts)
-    if p.is_file() and (name!='7z' or p.with_name('7z.dll').is_file()):return p
+    parts = LAYOUT.get(name)
+    if not parts:
+        return None
+    file = BUNDLED_ROOT.joinpath(*parts)
+    if file.is_file() and (name != '7z' or file.with_name('7z.dll').is_file()):
+        return file
     return None
 
 
+def lightweight_build():
+    """Read a marker embedded by the lightweight PyInstaller build only."""
+    if not getattr(sys, 'frozen', False):
+        return False
+    marker = KAYNAK_KLASORU / 'lightweight-media.json'
+    try:
+        data = json.loads(marker.read_text(encoding='utf-8'))
+        return data == {'schema': 1, 'mode': 'lightweight'}
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def bundled_only():
-    return bool(getattr(sys,'frozen',False)) or os.environ.get('MEDIASIST_BUNDLED_ONLY')=='1'
+    if os.environ.get('MEDIASIST_BUNDLED_ONLY') == '1':
+        return True
+    return bool(getattr(sys, 'frozen', False)) and not lightweight_build()
+
+
+def _managed_files_valid(group, folder):
+    """Verify owned component bytes before trying an externally staged tool."""
+    from MedyaBilesenleri import GROUPS
+    from MedyaBilesenKurulumu import _MARKER
+    marker = folder / _MARKER
+    if not marker.is_file() or marker.is_symlink():
+        return False
+    try:
+        data = json.loads(marker.read_text(encoding='utf-8'))
+        files = data['files']
+        if data.get('schema') != 1 or data.get('managed_by') != 'MediAsist' or data.get('component') != group:
+            return False
+        if not isinstance(files, dict) or not set(GROUPS[group]['files']).issubset(files):
+            return False
+        import hashlib
+        for name, expected in files.items():
+            if not isinstance(name, str) or '/' in name or '\\' in name or name in ('.', '..'):
+                return False
+            candidate = folder / name
+            if candidate.is_symlink() or not candidate.is_file():
+                return False
+            if hashlib.sha256(candidate.read_bytes()).hexdigest() != expected:
+                return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _external_tool(name):
+    """Find one compatible *group*, not a randomly matched lone executable."""
+    from MedyaBilesenleri import candidate_directories, component_root
+    from MedyaBilesenUyumlulugu import check_compatibility
+    group = GROUP[name]
+    owned = component_root().resolve(strict=False) / group
+    for folder in candidate_directories(group):
+        folder = Path(folder)
+        # A MediAsist-owned folder must pass its pinned installed-file hashes.
+        if folder.resolve(strict=False) == owned and not _managed_files_valid(group, folder):
+            continue
+        status = check_compatibility(group, folder)
+        if status.get('status') != 'compatible':
+            continue
+        candidate = folder / LAYOUT[name][1]
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def find_tool(name):
-    name=name.lower().removesuffix('.exe')
-    p=bundled_path(name)
-    if p:return str(p)
-    if bundled_only():return None
-    choices=[shutil.which(name),*SYSTEM_LOCATIONS.get(name,[])]
-    return next((str(p) for p in choices if p and Path(p).is_file()),None)
+    name = str(name).lower().removesuffix('.exe')
+    if name not in LAYOUT:
+        return None
+    file = bundled_path(name)
+    if file:
+        return str(file)
+    if bundled_only():
+        return None
+    if lightweight_build():
+        return _external_tool(name)
+    # Keep the existing source-mode development fallback unchanged.
+    choices = [shutil.which(name), *SYSTEM_LOCATIONS.get(name, [])]
+    return next((str(file) for file in choices if file and Path(file).is_file()), None)
 
 
 def origin(name):
-    return 'Pakete dahil' if bundled_path(name) else 'Sistemde bulundu' if find_tool(name) else 'Paket eksik'
+    name = str(name).lower().removesuffix('.exe')
+    if bundled_path(name):
+        return 'Pakete dahil'
+    if find_tool(name):
+        return 'Harici bileşen' if lightweight_build() else 'Sistemde bulundu'
+    return 'Bileşen eksik' if lightweight_build() else 'Paket eksik'

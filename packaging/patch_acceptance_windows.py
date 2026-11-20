@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT / 'uygulama'))
 
 
 def require_disposable_runner():
-    if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
-        raise SystemExit('Acceptance installer tests require a disposable GitHub-hosted Windows runner.')
+    from ci_environment import require_disposable_windows
+    require_disposable_windows()
     if not ctypes.windll.shell32.IsUserAnAdmin():
         raise SystemExit('The disposable runner must support installer tests.')
 
@@ -98,7 +98,8 @@ def main():
     config['signing_public_key'] = key.verify_key.encode().hex()
     artifacts = ROOT/'acceptance-artifacts'
     artifacts.mkdir(exist_ok=True)
-    report = dict(test_only=True, production_key_used=False, commit=os.environ['GITHUB_SHA'],
+    from ci_environment import build_commit
+    report = dict(test_only=True, production_key_used=False, commit=build_commit(),
                   installer_version=config['version'], checks={})
     target = Path(os.environ['ProgramW6432'])/('MediAsist-PatchAcceptance-'+uuid.uuid4().hex)
     if target.exists():

@@ -37,12 +37,21 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 turkish.DesktopShortcut=Masaüstünde kısayol oluştur
 english.DesktopShortcut=Create a desktop shortcut
+turkish.ComponentChoiceTitle=Medya bileşenleri
+turkish.ComponentChoiceSubtitle=Eksik araçlar MediAsist kurulumunu engellemez.
+turkish.ComponentChoiceNow=Şimdi indirip kur (MediAsist açılınca onay vererek)
+turkish.ComponentChoiceLater=Kurulumdan sonra kur (Bileşenler ekranından)
+english.ComponentChoiceTitle=Media components
+english.ComponentChoiceSubtitle=Missing tools will never block the MediAsist installation.
+english.ComponentChoiceNow=Check and download now (approve in the application)
+english.ComponentChoiceLater=Complete later from the Components screen
 [Files]
-Source: "..\dist\MediAsist-Tasinabilir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\MediAsist"; Filename: "{app}\MediAsist.exe"
 [Run]
-Filename: "{app}\MediAsist.exe"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\MediAsist.exe"; Parameters: "--bilesen-kurulum"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: InstallComponentsNow
+Filename: "{app}\MediAsist.exe"; Description: "{cm:LaunchProgram,MediAsist}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: InstallComponentsLater
 
 [UninstallDelete]
 Type: files; Name: "{autodesktop}\MediAsist.lnk"
@@ -51,9 +60,74 @@ Type: files; Name: "{autodesktop}\MediAsist.lnk"
 var
   DesktopShortcutCheck: TNewCheckBox;
   ShortcutPositioned: Boolean;
+  ComponentChoice: TInputOptionWizardPage;
+
+function InstallComponentsNow: Boolean;
+begin
+  Result := (not WizardSilent) and Assigned(ComponentChoice) and ComponentChoice.Values[0];
+end;
+
+function InstallComponentsLater: Boolean;
+begin
+  Result := not InstallComponentsNow;
+end;
+
+function HasTool(const AppFolder: String; const Name: String): Boolean;
+begin
+  Result := FileExists(AppFolder + '\' + Name);
+end;
+
+function PreliminaryMissingTools: String;
+var
+  LocalComponents: String;
+  ProgramFiles64: String;
+begin
+  LocalComponents := GetEnv('LOCALAPPDATA') + '\MediAsist\components';
+  ProgramFiles64 := ExpandConstant('{pf64}');
+  Result := '';
+  if not ((HasTool(LocalComponents + '\ffmpeg', 'ffmpeg.exe') and
+           HasTool(LocalComponents + '\ffmpeg', 'ffprobe.exe')) or
+          (HasTool(ProgramFiles64 + '\ffmpeg\bin', 'ffmpeg.exe') and
+           HasTool(ProgramFiles64 + '\ffmpeg\bin', 'ffprobe.exe'))) then
+    Result := 'FFmpeg / FFprobe';
+  if not ((HasTool(LocalComponents + '\mkvtoolnix', 'mkvmerge.exe') and
+           HasTool(LocalComponents + '\mkvtoolnix', 'mkvextract.exe') and
+           HasTool(LocalComponents + '\mkvtoolnix', 'mkvpropedit.exe')) or
+          (HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvmerge.exe') and
+           HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvextract.exe') and
+           HasTool(ProgramFiles64 + '\MKVToolNix', 'mkvpropedit.exe'))) then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + 'MKVToolNix';
+  end;
+  if not ((HasTool(LocalComponents + '\7zip', '7z.exe') and
+           HasTool(LocalComponents + '\7zip', '7z.dll')) or
+          (HasTool(ProgramFiles64 + '\7-Zip', '7z.exe') and
+           HasTool(ProgramFiles64 + '\7-Zip', '7z.dll'))) then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + '7-Zip';
+  end;
+  if Result = '' then
+    Result := 'Bilinen kurulum konumlarında eksik araç saptanmadı.'
+  else
+    Result := 'Olası eksikler (ön kontrol): ' + Result + '.';
+  Result := Result + #13#10 +
+    'PATH ve sürüm uyumluluğu MediAsist Bileşenler ekranında yeniden denetlenir.';
+end;
 
 procedure InitializeWizard;
 begin
+  ComponentChoice := CreateInputOptionPage(wpSelectTasks,
+    ExpandConstant('{cm:ComponentChoiceTitle}'),
+    ExpandConstant('{cm:ComponentChoiceSubtitle}'),
+    PreliminaryMissingTools + #13#10 +
+    'Kurulum hiçbir zaman eksik medya aracı nedeniyle engellenmez. ' +
+    'İndirme yalnız uygulamadaki ayrıca verdiğiniz onayla başlar.',
+    True, False);
+  ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceNow}'));
+  ComponentChoice.Add(ExpandConstant('{cm:ComponentChoiceLater}'));
+  ComponentChoice.Values[1] := True;  // Safe default: install without downloads. Runtime check remains available. 
   DesktopShortcutCheck := TNewCheckBox.Create(WizardForm);
   DesktopShortcutCheck.Parent := WizardForm.FinishedPage;
   DesktopShortcutCheck.Left := WizardForm.FinishedLabel.Left;
