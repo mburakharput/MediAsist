@@ -7,14 +7,15 @@ import unittest
 import hashlib
 import os
 import zipfile
-import MedyaBilesenKurulumu as installer
-import MedyaBilesenPinleri as pins
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uygulama"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "uygulama"))
 import BilesenYollari as paths
 from MedyaBilesenleri import component_root, candidate_directories
 import BilesenYollari as resolver
+import MedyaBilesenKurulumu as installer
+import MedyaBilesenPinleri as pins
 
 
 class LightweightBuildTests(unittest.TestCase):
