@@ -4,12 +4,12 @@ import sys
 from pathlib import Path
 
 MAPPING = {
-    'MedyaBilesenResmi.py': ['test_official_media_install.py', 'test_component_python_sources.py', 'test_lightweight_component_integration.py'],
+    'MedyaBilesenResmi.py': ['test_official_media_install.py', 'test_media_build_pipeline_contract.py', 'test_lightweight_component_integration.py'],
     'MedyaBilesenKurulumu.py': ['test_media_component_staging.py', 'test_media_component_local_import.py', 'test_official_media_install.py'],
     'MedyaBilesenUyumlulugu.py': ['test_media_component_compatibility.py', 'test_official_media_install.py'],
     'MedyaBilesenleri.py': ['test_media_component_discovery.py', 'test_private_media_component_location.py', 'test_lightweight_component_integration.py'],
-    'MedyaBilesenPinleri.py': ['test_packpilot_media_handoff.py', 'test_media_component_local_import.py', 'test_official_media_install.py'],
-    'MedyaBilesenDagitim.py': ['test_component_release_catalog.py', 'test_component_python_sources.py'],
+    'MedyaBilesenPinleri.py': ['test_lightweight_build_contract.py', 'test_media_component_local_import.py', 'test_official_media_install.py'],
+    'MedyaBilesenDagitim.py': ['test_component_release_catalog.py', 'test_media_build_pipeline_contract.py'],
     'MedyaBilesenGorunum.py': ['test_media_component_center.py', 'test_official_media_install.py'],
     'BilesenYollari.py': ['test_lightweight_media_runtime.py', 'test_lightweight_component_integration.py', 'test_official_media_install.py'],
 
