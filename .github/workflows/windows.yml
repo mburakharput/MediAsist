@@ -54,7 +54,7 @@ jobs:
             'test_media_component_local_import.py',
             'test_component_release_catalog.py',
             'test_lightweight_component_integration.py',
-            'test_private_media_component_location.py',
+            'test_lightweight_media_runtime.py',
             'test_official_media_install.py',
             'test_lightweight_build_contract.py',
             'test_media_build_pipeline_contract.py'
