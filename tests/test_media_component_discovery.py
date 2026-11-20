@@ -5,11 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import MedyaBilesenGorunum as ui
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uygulama"))
 import MedyaBilesenleri as discovery
+import MedyaBilesenGorunum as ui
 
 
 class ComponentDiscoveryTests(unittest.TestCase):
