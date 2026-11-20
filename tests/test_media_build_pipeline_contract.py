@@ -72,7 +72,7 @@ class MediaBuildPipelineTests(unittest.TestCase):
             "test_lightweight_media_runtime.py",
             "test_lightweight_component_integration.py",
             "test_media_build_pipeline_contract.py",
-            "test_media_build_pipeline_contract.py",
+            "test_lightweight_build_contract.py",
         ):
             self.assertIn(test, workflow)
         self.assertIn("Build lightweight MediAsist EXE on PR", workflow)
