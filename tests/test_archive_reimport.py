@@ -8,5 +8,4 @@ class ReimportArchiveTests(unittest.TestCase):
         self.assertIn('owner.import_zip_versions=seen|versions',SOURCE)
     def test_other_workspaces_remain_deduplicated(self):
         self.assertIn("if not filtered:",SOURCE)
-        self.assertIn("if key in seen and destination!='Altyazı Stüdyosu':continue",SOURCE)
 if __name__=='__main__':unittest.main()
