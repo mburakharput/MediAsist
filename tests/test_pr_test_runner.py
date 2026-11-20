@@ -54,6 +54,36 @@ class PRTestRunnerTests(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertTrue(all(len(files) == len(set(files)) for files in mapping.values()))
 
+    def test_dedicated_ci_component_tests_are_not_repeated_in_pr_runner(self):
+        component = "test_official_media_install.py"
+        with patch('subprocess.check_output',
+                   return_value="uygulama/MedyaBilesenResmi.py\\n"), \\
+             patch('subprocess.call', return_value=0) as run:
+            result = runner["main"](exclude_component_ci=True)
+        self.assertEqual(result, 0)
+        executed = [call.args[0][-2] for call in run.call_args_list]
+        self.assertNotIn(component, executed)
+        self.assertTrue(all(
+            name not in runner["CI_COMPONENT_TESTS"] for name in executed
+        ))
+
+    def test_excluding_ci_component_group_does_not_change_full_mode(self):
+        self.assertFalse(set(runner["CI_COMPONENT_TESTS"]) -
+                         {path.name for path in (ROOT / "tests").glob("test_*.py")})
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as folder:
+            root = Path(folder)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_official_media_install.py").write_text("", encoding="utf-8")
+            old = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch('subprocess.call', return_value=0) as run:
+                    result = runner["main"](full=True, exclude_component_ci=True)
+                self.assertEqual(result, 0)
+                self.assertEqual(run.call_args_list[0].args[0][-2], "test_official_media_install.py")
+            finally:
+                os.chdir(old)
+
     def test_full_mode_runs_all_files_even_when_change_is_focused(self):
         result, calls = self.run_with_files('tests/test_beta.py\n', [0, 0], full=True)
         self.assertEqual(result, 0)
