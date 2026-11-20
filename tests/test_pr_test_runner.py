@@ -67,6 +67,16 @@ class PRTestRunnerTests(unittest.TestCase):
             name not in runner["CI_COMPONENT_TESTS"] for name in executed
         ))
 
+    def test_dedicated_media_ci_suite_and_exclusion_list_match_exactly(self):
+        workflow = (ROOT / ".github/workflows/windows.yml").read_text(encoding="utf-8")
+        start = workflow.index("      - name: Lightweight media component security and UI-model tests")
+        end = workflow.index("      - name:", start + 10)
+        block = workflow[start:end]
+        import re
+        names = set(re.findall(r"'(test_[a-z0-9_]+\\.py)'", block))
+        self.assertEqual(names, runner["CI_COMPONENT_TESTS"])
+        self.assertIn("python packaging/pr_tests.py --exclude-component-ci", workflow)
+
     def test_excluding_ci_component_group_does_not_change_full_mode(self):
         self.assertFalse(set(runner["CI_COMPONENT_TESTS"]) -
                          {path.name for path in (ROOT / "tests").glob("test_*.py")})
