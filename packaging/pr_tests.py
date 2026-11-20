@@ -50,7 +50,22 @@ MAPPING = {
     'Profiller.py': ['test_engines.py', 'test_inplace_archive.py', 'test_integrated.py', 'test_naming_usability.py', 'test_regressions.py', 'test_safety_and_zip.py'],
 }
 
-def main(full=False):
+# These files already run in the mandatory isolated component CI step.
+# Exclude them only when that step has been configured by the caller.
+CI_COMPONENT_TESTS = frozenset((
+    "test_media_component_discovery.py",
+    "test_media_component_compatibility.py",
+    "test_media_component_staging.py",
+    "test_media_component_bundles.py",
+    "test_media_component_local_import.py",
+    "test_component_release_catalog.py",
+    "test_lightweight_media_runtime.py",
+    "test_official_media_install.py",
+    "test_lightweight_build_contract.py",
+    "test_media_build_pipeline_contract.py",
+))
+
+def main(full=False, exclude_component_ci=False):
     try:
         changed = [] if full else subprocess.check_output(
             ["git", "diff", "--name-only", "HEAD^1", "HEAD"],
@@ -82,6 +97,9 @@ def main(full=False):
         selected = {path.name for path in Path("tests").glob("test_*.py")}
         if not selected:
             raise RuntimeError("No regression test files found")
+    if exclude_component_ci and not full:
+        selected.difference_update(CI_COMPONENT_TESTS)
+        print("Already covered in dedicated CI:", sorted(CI_COMPONENT_TESTS), flush=True)
     print("Changed:", changed, "\\nFocused tests:", sorted(selected), flush=True)
     for filename in sorted(selected):
         code = subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", filename, "-v"])
@@ -90,4 +108,5 @@ def main(full=False):
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main(full='--all' in sys.argv[1:]))
+    sys.exit(main(full='--all' in sys.argv[1:],
+                  exclude_component_ci='--exclude-component-ci' in sys.argv[1:]))
