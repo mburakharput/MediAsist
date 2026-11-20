@@ -145,8 +145,8 @@ class OfficialComponentTests(unittest.TestCase):
             entered["executed"] = True
             return Mock(returncode=0)
 
-        with patch("py7zr.SevenZipFile", return_value=MetadataContext()), \\
-             patch.object(official, "_download", side_effect=pinned_download), \\
+        with patch("py7zr.SevenZipFile", return_value=MetadataContext()), \
+             patch.object(official, "_download", side_effect=pinned_download), \
              patch.object(official.subprocess, "run", side_effect=native_extract):
             result = official._unpack_reviewed(source, stage, "ffmpeg")
         self.assertEqual(set(result), set(self.files))
