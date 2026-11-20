@@ -27,9 +27,16 @@ SPLIT_TEST_COUNTS = {
     'tests/test_studio_advanced.py': 4,
     'tests/test_rar.py': 4,
 }
-WEIGHTS = {'test_dual_studio.py': 2285, 'test_integrated.py': 1800,
-           'test_studio_advanced.py': 1200, 'test_compact_format_menu.py': 362,
+WEIGHTS = {'test_compact_format_menu.py': 362,
            'test_embedded_panels.py': 236, 'test_live_preview.py': 300}
+for _stem, _count, _weight in (
+    ('dual_studio', 10, 240), ('integrated', 5, 370),
+    ('safety_and_zip', 8, 180), ('engines', 4, 190),
+    ('linked_video', 5, 230), ('studio_advanced', 4, 320),
+    ('rar', 4, 200),
+):
+    for _index in range(1, _count + 1):
+        WEIGHTS[f'test_{_stem}_{_index}.py'] = _weight
 
 
 def save(path, data):
