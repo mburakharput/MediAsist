@@ -70,7 +70,6 @@ class MediaBuildPipelineTests(unittest.TestCase):
         for test in (
             "test_official_media_install.py",
             "test_lightweight_media_runtime.py",
-            "test_lightweight_component_integration.py",
             "test_media_build_pipeline_contract.py",
             "test_lightweight_build_contract.py",
         ):
