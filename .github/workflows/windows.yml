@@ -74,7 +74,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fast PR regression tests
         if: github.event_name == 'pull_request' && github.head_ref != 'integration/tested-single-candidate'
-        run: python packaging/pr_tests.py
+        run: python packaging/pr_tests.py --exclude-component-ci
       - name: Application regression tests
         if: github.event_name != 'pull_request' || github.head_ref == 'integration/tested-single-candidate'
         run: python packaging/pr_tests.py --all
