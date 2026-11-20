@@ -46,6 +46,14 @@ class PRTestRunnerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(calls[0].args[0][-2], 'test_beta.py')
 
+    def test_focused_test_map_never_refers_to_deleted_files(self):
+        from pathlib import Path
+        names = {file.name for file in (ROOT / "tests").glob("test_*.py")}
+        mapping = runner["MAPPING"]
+        missing = sorted({name for files in mapping.values() for name in files if name not in names})
+        self.assertEqual(missing, [])
+        self.assertTrue(all(len(files) == len(set(files)) for files in mapping.values()))
+
     def test_full_mode_runs_all_files_even_when_change_is_focused(self):
         result, calls = self.run_with_files('tests/test_beta.py\n', [0, 0], full=True)
         self.assertEqual(result, 0)
