@@ -1,15 +1,66 @@
-"""Typography regressions: base sizes stay independent of window width."""
-from pathlib import Path
+"""Check actual Qt typography across window sizes, not textual implementation details."""
+import os
+import re
+import sys
 import unittest
-SOURCE=(Path(__file__).resolve().parents[1]/'uygulama'/'ModernArayuz.py').read_text(encoding='utf-8')
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "uygulama"), str(ROOT / "tests")]
+import _isolation
+import ModernArayuz as UI
+import UygulamaAyarlari as settings
+
+
+def font_size(stylesheet, selector):
+    pattern = re.compile(r"(?<![\w#])" + re.escape(selector) +
+                         r"\s*\{([^}]*)\}")
+    matches = pattern.findall(stylesheet)
+    if not matches:
+        raise AssertionError("Missing Qt selector: " + selector)
+    value = re.search(r"font-size:\s*(\d+(?:\.\d+)?)pt", matches[-1])
+    if not value:
+        raise AssertionError("Missing point-based font size: " + selector)
+    return float(value.group(1))
+
 
 class TypographyTests(unittest.TestCase):
-    def test_core_typography_uses_dpi_aware_point_sizes(self):
-        for rule in ('font-size: 10pt','font-size: 18pt','font-size: 15pt','font-size: 12pt','font-size: 9pt'):
-            self.assertIn(rule,SOURCE)
-    def test_window_resize_does_not_change_global_font_size(self):
-        block=SOURCE.split('def adapt_layouts(self):',1)[1].split('\n    def ',1)[0]
-        self.assertNotIn('setPointSize',block)
-        self.assertNotIn('setPixelSize',block)
+    @classmethod
+    def setUpClass(cls):
+        cls.app = UI.W.QApplication.instance() or UI.W.QApplication([])
 
-if __name__=='__main__':unittest.main()
+    def test_main_labels_use_readable_point_sizes_and_hierarchy(self):
+        settings.apply_theme("Açık")
+        style = self.app.styleSheet()
+        title = font_size(style, "QLabel#title")
+        brand = font_size(style, "QLabel#brandName")
+        section = font_size(style, "QLabel#section")
+        muted = font_size(style, "QLabel#muted")
+        self.assertGreaterEqual(title, brand)
+        self.assertGreater(brand, section)
+        self.assertGreater(section, muted)
+        self.assertGreaterEqual(muted, 9)
+
+    def test_window_resize_preserves_applied_global_typography(self):
+        settings.apply_theme("Açık")
+        window = UI.MainWindow()
+        try:
+            window.show()
+            sizes = []
+            for width, height in ((1180, 760), (1470, 900)):
+                window.resize(width, height)
+                self.app.processEvents()
+                window.adapt_layouts()
+                self.app.processEvents()
+                sizes.append(tuple(font_size(self.app.styleSheet(), selector) for
+                                   selector in ("QLabel#title", "QLabel#brandName",
+                                                "QLabel#section", "QLabel#muted")))
+            self.assertEqual(sizes[0], sizes[1])
+        finally:
+            window.close()
+            window.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()
