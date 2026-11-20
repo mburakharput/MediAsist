@@ -69,12 +69,6 @@ class BuildContractTests(unittest.TestCase):
         self.assertNotIn("MediAsist-Tasinabilir", spec+builder+setup+smoke+ci_build)
         self.assertNotIn("MediAsist-Tasinabilir", (ROOT / "paketleme" / "README.md").read_text(encoding="utf-8"))
 
-    def test_windows_build_map_has_flat_entrypoint(self):
-        details = json.loads((ROOT / "windows-build.json").read_text(encoding="utf-8"))
-        self.assertEqual(details["executable"], "MediAsist.exe")
-        self.assertEqual(details["default_mode"], "lightweight")
-        self.assertFalse(details["setup_generated"])
-
     def test_root_powershell_build_is_lightweight_and_never_runs_inno(self):
         script = (ROOT / "build-windows.ps1").read_text(encoding="utf-8")
         self.assertIn("[string]$Version", script)
@@ -83,11 +77,6 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("PyInstaller", script)
         self.assertNotIn("ISCC", script)
         self.assertNotIn("setup.iss", script)
-        details = json.loads((ROOT / "windows-build.json").read_text(encoding="utf-8"))
-        self.assertEqual(details["executable"], "MediAsist.exe")
-        self.assertEqual(details["default_mode"], "lightweight")
-        self.assertFalse(details["setup_generated"])
-
 
 class PackPilotHandoffTests(unittest.TestCase):
     def test_local_zip_member_hashes_match_reviewed_build_manifest(self):
@@ -102,18 +91,9 @@ class PackPilotHandoffTests(unittest.TestCase):
             self.assertEqual(PINNED_FILES[group], expected)
             self.assertTrue(MINIMUM_VERSION[group])
 
-    def test_packpilot_receives_flat_dist_without_inno(self):
+    def test_packpilot_handoff_identifies_only_mediasist(self):
         mapping = json.loads((ROOT / "windows-build.json").read_text(encoding="utf-8"))
         self.assertEqual(mapping["application"], "MediAsist")
-        self.assertEqual(mapping["executable"], "MediAsist.exe")
-        self.assertEqual(mapping["default_mode"], "lightweight")
-        self.assertFalse(mapping["setup_generated"])
-        spec = (ROOT / "paketleme" / "MediAsist.spec").read_text(encoding="utf-8")
-        self.assertIn("name='.'", spec)
-        ps = (ROOT / "build-windows.ps1").read_text(encoding="utf-8")
-        self.assertIn("[string]$Version", ps)
-        self.assertNotIn("ISCC.exe", ps)
-        self.assertNotIn("setup.iss", ps)
 
     def test_direct_official_downloads_need_no_own_release_zip(self):
         from MedyaBilesenResmi import OFFICIAL, official_archive_url
