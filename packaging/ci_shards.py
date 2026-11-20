@@ -18,6 +18,15 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 COUNT = 4
 IMAGE = 'mcr.microsoft.com/windows/server@sha256:7a15615ebaa86fc085707866747b8806d457ab939a97c98c5af50e6c34b4a5d2'
+SPLIT_TEST_COUNTS = {
+    'tests/test_dual_studio.py': 10,
+    'tests/test_integrated.py': 5,
+    'tests/test_safety_and_zip.py': 8,
+    'tests/test_engines.py': 4,
+    'tests/test_linked_video.py': 5,
+    'tests/test_studio_advanced.py': 4,
+    'tests/test_rar.py': 4,
+}
 WEIGHTS = {'test_dual_studio.py': 2285, 'test_integrated.py': 1800,
            'test_studio_advanced.py': 1200, 'test_compact_format_menu.py': 362,
            'test_embedded_panels.py': 236, 'test_live_preview.py': 300}
@@ -47,7 +56,15 @@ def make_plan(root=ROOT, commit=None):
     for name in manifest['files']:
         path = Path(name)
         if len(path.parts) == 2 and path.parts[0] in {'tests', 'update_tests'} and path.name.startswith('test_') and path.suffix == '.py':
-            paths.add(path.as_posix())
+            count = SPLIT_TEST_COUNTS.get(path.as_posix())
+            if count is not None:
+                for index in range(1, count + 1):
+                    replacement = path.parent / f'{path.stem}_{index}.py'
+                    if not (root / replacement).is_file():
+                        raise FileNotFoundError('Missing required split regression: ' + replacement.as_posix())
+                    paths.add(replacement.as_posix())
+            else:
+                paths.add(path.as_posix())
     paths.add('tests/test_verify_ci_inputs.py')
     if len(paths) < COUNT:
         raise ValueError('Insufficient reviewed tests for the shard plan')
