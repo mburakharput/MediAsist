@@ -69,7 +69,7 @@ class MediaBuildPipelineTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/windows.yml").read_text(encoding="utf-8")
         for test in (
             "test_official_media_install.py",
-            "test_private_media_component_location.py",
+            "test_lightweight_media_runtime.py",
             "test_lightweight_component_integration.py",
             "test_media_build_pipeline_contract.py",
             "test_media_build_pipeline_contract.py",
