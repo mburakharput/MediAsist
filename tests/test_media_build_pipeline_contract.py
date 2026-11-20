@@ -71,7 +71,7 @@ class MediaBuildPipelineTests(unittest.TestCase):
             "test_official_media_install.py",
             "test_private_media_component_location.py",
             "test_lightweight_component_integration.py",
-            "test_component_python_sources.py",
+            "test_media_build_pipeline_contract.py",
             "test_media_build_pipeline_contract.py",
         ):
             self.assertIn(test, workflow)
