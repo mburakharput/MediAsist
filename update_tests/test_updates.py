@@ -34,10 +34,10 @@ class Updates(unittest.TestCase):
         self.config['version']='2.0';self.assertIsNone(u.candidate(self.config,self.release))
     def test_missing_digest_rejected(self):
         del self.release['assets'][0]['digest']
-        with self.assertRaises(u.UpdateError):u.candidate(self.config,self.release)
+        with self.assertRaises(u.UpdateError):self.signed()
     def test_wrong_repository_rejected(self):
         self.release['assets'][0]['browser_download_url']=self.release['assets'][0]['browser_download_url'].replace('owner/releases','attacker/releases')
-        with self.assertRaises(u.UpdateError):u.candidate(self.config,self.release)
+        with self.assertRaises(u.UpdateError):self.signed()
     def test_redirect_restrictions(self):
         for url in ['http://github.com/a','https://github.com.evil.test/a','file:///tmp/a','https://user:secret@github.com/a','https://github.com:444/a']:
             with self.assertRaises(u.UpdateError):u.allowed_url(url)
@@ -69,6 +69,19 @@ class Updates(unittest.TestCase):
     def test_signed_for_other_version_or_app_rejected(self):
         for change in ({'version':'1.4.0'},{'app':'Other'},{'name':'Evil-Setup-x64.exe'}):
             with self.subTest(change=change),self.assertRaises(u.UpdateError):self.signed(manifest=self.record(**change))
+    def test_signed_manifest_selects_the_actual_setup_name(self):
+        name='MediAsist-Custom-Installer.exe'
+        asset=self.release['assets'][0];asset['name']=name
+        asset['browser_download_url']=asset['browser_download_url'].rsplit('/',1)[0]+'/'+name
+        item=self.signed(manifest=self.record(name=name))
+        self.assertEqual(item['name'],name)
+        self.assertEqual(item['url'],asset['browser_download_url'])
+    def test_signed_manifest_rejects_path_like_or_duplicate_setup_names(self):
+        for name in ('../outside.exe','folder\\setup.exe','not-an-exe.zip'):
+            with self.subTest(name=name),self.assertRaises(u.UpdateError):
+                self.signed(manifest=self.record(name=name))
+        name='App-1.3.0-Setup-x64.exe';self.release['assets'].append(copy.deepcopy(self.release['assets'][0]))
+        with self.assertRaises(u.UpdateError):self.signed()
     def test_malformed_signature_rejected(self):
         item=self.signed();item['signature']='zz'
         with self.assertRaises(u.UpdateError):u.authenticate(self.config,item)

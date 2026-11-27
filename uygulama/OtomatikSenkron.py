@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -36,14 +37,15 @@ def identity(path):
     return [s.st_size, s.st_mtime_ns, s.st_dev, s.st_ino]
 
 
-def tools():
+def tools(*, resolver=None):
     from BilesenYollari import find_tool
-    paths = [find_tool('ffmpeg'), find_tool('ffprobe')]
+    resolver = find_tool if resolver is None else resolver
+    paths = [resolver('ffmpeg'), resolver('ffprobe')]
     if not all(paths):
         raise FileNotFoundError('Ses analizi bileşenleri eksik. Bileşenler ve sağlık kontrolü ekranını kontrol edin.')
     import numpy
     import webrtcvad
-    from ffsubsync.aligners import FFTAligner
+    from MediAsistFFT import FFTAligner
     return paths
 
 
@@ -85,22 +87,43 @@ def speech_activity(video, cancel=None, progress=None):
     duration=float(probe.get('format',{}).get('duration',0))
     if not 0<duration<=8*3600:raise ValueError('Video süresi belirlenemedi veya 8 saat sınırını aşıyor.')
     stream = next((s for s in streams if s.get('disposition',{}).get('default')),streams[0])
-    with tempfile.TemporaryDirectory(prefix='MediAsist_ses_') as tmp:
-        pcm = Path(tmp)/'ses.pcm'
-        if progress:progress('Konuşma zamanları çıkarılıyor: '+Path(video).name)
-        command([ffmpeg,'-nostdin','-v','error','-i',video,'-map',f"0:{stream['index']}",
-                 '-vn','-sn','-dn','-ac','1','-ar','16000','-f','s16le',pcm],cancel)
-        vad = webrtcvad.Vad(2)
-        values = []
-        with pcm.open('rb') as audio:
-            while True:
-                check_cancel(cancel)
-                chunk=audio.read(960)  # 30 ms at 16 kHz, signed 16-bit mono
-                if len(chunk)!=960:break
-                values.extend([vad.is_speech(chunk,16000)]*3)
-    if not values:raise ValueError('Ses boş veya çözümlenemiyor.')
-    return np.array(values,dtype=bool), f"Kanal {stream['index']} · {stream.get('tags',{}).get('language','dil belirtilmemiş')}"
-
+    if progress:progress('Speech timestamps are decoded as a stream: '+Path(video).name)
+    vad=webrtcvad.Vad(2);flags=bytearray();pending=bytearray();started=time.monotonic()
+    errors=tempfile.TemporaryFile();proc=None;stop_monitor=threading.Event();timed_out=threading.Event()
+    try:
+        proc=subprocess.Popen([ffmpeg,'-nostdin','-v','error','-i',str(video),'-map',f"0:{stream['index']}",
+            '-vn','-sn','-dn','-ac','1','-ar','16000','-f','s16le','pipe:1'],stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,stderr=errors,bufsize=0,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        def monitor():
+            while not stop_monitor.wait(.05):
+                if cancel is not None and cancel.is_set():proc.kill();return
+                if time.monotonic()-started>7200:timed_out.set();proc.kill();return
+        monitor_thread=threading.Thread(target=monitor,name='MediAsist-speech-cancel',daemon=True)
+        monitor_thread.start()
+        while True:
+            chunk=proc.stdout.read(4096)
+            if not chunk:break
+            pending.extend(chunk)
+            while len(pending)>=960:
+                frame=bytes(pending[:960]);del pending[:960]
+                flags.extend((int(vad.is_speech(frame,16000)),)*3)
+        proc.wait();stop_monitor.set();monitor_thread.join(timeout=1)
+        check_cancel(cancel)
+        if timed_out.is_set():raise TimeoutError('Audio analysis exceeded the time limit.')
+        if proc.returncode:
+            errors.seek(0)
+            raise RuntimeError('Media decode failed: '+errors.read()[-1200:].decode('utf8','replace'))
+    finally:
+        stop_monitor.set()
+        if proc is not None:
+            if proc.poll() is None:
+                proc.terminate()
+                try:proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait()
+            if proc.stdout is not None:proc.stdout.close()
+        errors.close()
+    if not flags:raise ValueError('Audio is empty or cannot be decoded.')
+    return np.frombuffer(flags,dtype=np.bool_), f"Channel {stream['index']} - {stream.get('tags',{}).get('language','language unspecified')}"
 
 def mask(cues, length, scale=1., offset=0.):
     import numpy as np
@@ -122,7 +145,7 @@ def correlation(a,b):
 def assess(cues, speech, cancel=None):
     """FFT proposal + normalized score + five independent local residual checks."""
     import numpy as np
-    from ffsubsync.aligners import FFTAligner
+    from MediAsistFFT import FFTAligner
     if len(cues)<60 or (cues[-1]['end']-cues[0]['start'])<300000:
         return dict(state='İnceleme gerekli',reason='Yeterli uzunlukta konuşma/metin yok (en az 60 satır ve 5 dakika).')
     if any(cues[i]['start']<cues[i-1]['start'] for i in range(1,len(cues))):

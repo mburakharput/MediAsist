@@ -31,6 +31,12 @@ class ClickSeekSlider(W.QSlider):
 
 
 class VideoSurface(W.QWidget):
+    clicked=C.Signal()
+    def mouseReleaseEvent(self,event):
+        if event.button()==C.Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit();event.accept();return
+        super().mouseReleaseEvent(event)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame = G.QImage(); self.subtitle = '';self.entries=[];self.position_ms=0
@@ -68,6 +74,80 @@ class VideoSurface(W.QWidget):
         painter.end()
 
 
+class WaveformTimeline(W.QWidget):
+    """Read-only waveform view with review-only cue boundary drags."""
+    seekRequested=C.Signal(int)
+    boundaryRequested=C.Signal(str,int)
+
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.wave=None;self.current_ms=0;self.cue=None;self.zoom=1;self.offset_ms=0
+        self.drag_boundary=None
+        self.setMinimumHeight(95);self.setMaximumHeight(145)
+        self.setToolTip('Dalga: tıklayarak sahneye git; altyazı işaretçisini sürükleyerek zaman öner. Onay olmadan değişiklik yapılmaz.')
+
+    def set_wave(self,wave):
+        self.wave=wave;self.offset_ms=0;self.update()
+
+    def set_view(self,zoom,offset_ms=0):
+        self.zoom=max(1,min(16,int(zoom)));self.offset_ms=max(0,int(offset_ms));self.update()
+
+    def set_cue(self,cue):
+        self.cue=dict(cue) if cue else None;self.update()
+
+    def _range(self):
+        duration=self.wave.duration_ms if self.wave else 1
+        window=max(1,duration//self.zoom)
+        start=min(self.offset_ms,max(0,duration-window))
+        return start,start+window
+
+    def _to_x(self,ms):
+        a,b=self._range();return round((ms-a)*max(1,self.width()-1)/max(1,b-a))
+
+    def _to_ms(self,x):
+        a,b=self._range();return max(0,min(self.wave.duration_ms if self.wave else 0,
+                 round(a+max(0,min(self.width()-1,x))*max(1,b-a)/max(1,self.width()-1))))
+
+    def paintEvent(self,event):
+        painter=G.QPainter(self);painter.fillRect(self.rect(),self.palette().base())
+        painter.setRenderHint(G.QPainter.RenderHint.Antialiasing,False)
+        if not self.wave:
+            painter.setPen(self.palette().text().color());painter.drawText(self.rect(),C.Qt.AlignmentFlag.AlignCenter,'Dalga formunu oluştur');return
+        a,b=self._range();w=max(1,self.width());h=self.height();mid=h//2
+        painter.setPen(G.QPen(G.QColor('#4db5c4'),1))
+        n=len(self.wave.peaks)
+        for x in range(w):
+            first=max(0,min(n-1,int((a+(b-a)*x/w)*n/max(1,self.wave.duration_ms))))
+            last=max(first+1,min(n,int((a+(b-a)*(x+1)/w)*n/max(1,self.wave.duration_ms))+1))
+            height=round(max(self.wave.peaks[first:last],default=0)*(h-24)/2)
+            painter.drawLine(x,mid-height,x,mid+height)
+        if self.cue:
+            for boundary,color in (('start','#28a745'),('end','#f0a13d')):
+                ms=self.cue.get(boundary,-1)
+                if a<=ms<=b:
+                    x=self._to_x(ms);painter.setPen(G.QPen(G.QColor(color),2));painter.drawLine(x,5,x,h-5)
+        if a<=self.current_ms<=b:
+            x=self._to_x(self.current_ms);painter.setPen(G.QPen(G.QColor('#e35d66'),2));painter.drawLine(x,0,x,h)
+        painter.setPen(self.palette().text().color())
+        from AltyaziMotoru import stamp
+        painter.drawText(5,13,stamp(a));painter.drawText(max(0,w-125),13,stamp(b))
+
+    def mousePressEvent(self,event):
+        if event.button()!=C.Qt.MouseButton.LeftButton or not self.wave:return
+        x=event.position().x();self.drag_boundary=None
+        if self.cue:
+            options=[(abs(x-self._to_x(self.cue[key])),key) for key in ('start','end')]
+            distance,key=min(options)
+            if distance<=9:self.drag_boundary=key
+        if self.drag_boundary is None:self.seekRequested.emit(self._to_ms(x))
+        event.accept()
+
+    def mouseReleaseEvent(self,event):
+        if self.drag_boundary is not None and self.wave:
+            self.boundaryRequested.emit(self.drag_boundary,self._to_ms(event.position().x()))
+        self.drag_boundary=None;event.accept()
+
+
 class VideoPanel(W.QFrame):
     def __init__(self, studio):
         super().__init__(studio); self.setObjectName('card'); self.studio = studio
@@ -87,12 +167,27 @@ class VideoPanel(W.QFrame):
         self.embedded_tracks=combo(['Harici / çalışma altyazısı']);self.embedded_tracks.setToolTip('Videonun içindeki altyazı izlerini inceleyin. Görüntü tabanlı izler ayrıca belirtilir.');self.embedded_tracks.currentIndexChanged.connect(self.embedded_selected);layout.addWidget(self.embedded_tracks)
         self.export_copy_button=button('Gömülü altyazıyı SRT olarak kaydet',self.export_embedded_copy);self.export_copy_button.hide();layout.addWidget(self.export_copy_button)
         self.surface = VideoSurface();self.surface.setMaximumHeight(320); layout.addWidget(self.surface,1)
+        self.surface.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        self.surface.setToolTip('Videoyu oynatmak veya duraklatmak için görüntüye tıklayın.')
+        self.surface.clicked.connect(self.toggle)
         self.surface.setContextMenuPolicy(C.Qt.ContextMenuPolicy.CustomContextMenu);self.surface.customContextMenuRequested.connect(self.show_video_menu)
         self.player = QMediaPlayer(self); self.audio = QAudioOutput(self); self.audio.setVolume(.5)
         self.player.setAudioOutput(self.audio); self.sink = QVideoSink(self)
         self.player.setVideoSink(self.sink); self.sink.videoFrameChanged.connect(self.surface.set_frame)
         self.position = ClickSeekSlider(C.Qt.Orientation.Horizontal); self.position.setRange(0,0);self.position.setToolTip('Zaman çubuğuna tıklayarak sahneye gidin; sürükleyerek de ilerleyebilirsiniz.');self.position.setAccessibleName('Video zaman çizelgesi')
         self.position.sliderMoved.connect(self.seek); layout.addWidget(self.position)
+        self.waveform=WaveformTimeline(self);layout.addWidget(self.waveform)
+        self.waveform.seekRequested.connect(self.seek)
+        self.waveform.boundaryRequested.connect(self._wave_boundary)
+        wavebar=W.QHBoxLayout()
+        self.wave_button=button('Dalga formunu oluştur',self.generate_waveform);wavebar.addWidget(self.wave_button)
+        wavebar.addWidget(label('Yakınlaştırma','muted'))
+        self.wave_zoom=W.QSpinBox(self);self.wave_zoom.setRange(1,16);self.wave_zoom.setValue(1)
+        self.wave_zoom.valueChanged.connect(self._wave_view);wavebar.addWidget(self.wave_zoom)
+        self.wave_pan=W.QSlider(C.Qt.Orientation.Horizontal,self);self.wave_pan.setRange(0,1000)
+        self.wave_pan.valueChanged.connect(self._wave_view);wavebar.addWidget(self.wave_pan,1)
+        layout.addLayout(wavebar)
+        self._wave_generation=0
         self.clock = label('00:00:00,000 / 00:00:00,000','muted'); layout.addWidget(self.clock)
         bar=W.QHBoxLayout();bar.setSpacing(6)
         def icon_button(title,command,icon):
@@ -126,7 +221,9 @@ class VideoPanel(W.QFrame):
         self.player.tracksChanged.connect(lambda:self.player.setActiveSubtitleTrack(-1))
         # The media clock can update less often than the video. Refresh text independently.
         self.timer=C.QTimer(self);self.timer.setInterval(60);self.timer.timeout.connect(self.update_subtitle);self.timer.start()
-        self.studio.text.textChanged.connect(self.update_subtitle);self.studio.start.textChanged.connect(self.update_subtitle);self.studio.end.textChanged.connect(self.update_subtitle)
+        self._cue_timeline=None;self._cue_timeline_source=None;self._cue_timeline_row=None
+        self.studio.text.textChanged.connect(self._subtitle_edit_changed);self.studio.start.textChanged.connect(self._subtitle_edit_changed);self.studio.end.textChanged.connect(self._subtitle_edit_changed)
+        if hasattr(self.studio,'lines'):self.studio.lines.itemChanged.connect(self._subtitle_edit_changed)
         self.setMinimumWidth(300);self.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Maximum)
         self.body.hide();self.collapse_button.hide()
         self.destroyed.connect(lambda *_,caches=self._working_caches:[cache.cleanup() for cache in caches])
@@ -244,11 +341,14 @@ class VideoPanel(W.QFrame):
             except (ValueError,OSError) as exc:self.message.setText(str(exc))
 
     def load_path(self,path):
+        self._cue_timeline=None;self._cue_timeline_source=None;self._cue_timeline_row=None
         path=Path(path).resolve()
         if not path.is_file():raise ValueError('Video dosyası bulunamadı.')
-        self.technical_label.clear();self.technical_label.hide();self.player.stop();self.play_until=None;self.path=path;self.surface.frame=G.QImage();self.surface.update()
+        self._wave_generation+=1;self.wave_button.setEnabled(True);self.waveform.set_wave(None);self.technical_label.clear();self.technical_label.hide();self.player.stop();self.play_until=None;self.path=path;self.surface.frame=G.QImage();self.surface.update()
         self.filename.setText(path.name);self.filename.setToolTip(str(path));self.message.setText('Video açılıyor…')
         self.player.setSource(C.QUrl.fromLocalFile(str(path)));self.body.show();self.collapse_button.show();self.show()
+        if hasattr(self.studio,'remove_video_button'):self.studio.remove_video_button.setEnabled(True)
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def duration_changed(self,duration):
         self.position.setRange(0,min(duration,2147483647));self.update_position(self.player.position())
@@ -256,14 +356,19 @@ class VideoPanel(W.QFrame):
     def update_position(self,value):
         if not self.position.isSliderDown():self.position.setValue(min(value,2147483647))
         self.clock.setText(stamp(value)+' / '+stamp(self.player.duration()))
+        self.waveform.current_ms=value;self.waveform.update()
         if self.play_until is not None and value>=self.play_until:
             end=self.play_until;self.play_until=None;self.player.pause();self.player.setPosition(end)
+        self.update_subtitle()
+
+    def _subtitle_edit_changed(self,*_):
+        self._cue_timeline=None
         self.update_subtitle()
 
     def update_subtitle(self):
         if not self.path or getattr(self,'_suppress_overlay',False):
             self.surface.set_subtitle('');return
-        position=self.player.position();cues=self.studio.cues
+        position=self.player.position();source_cues=self.studio.cues;cues=source_cues
         row=self.studio.active_row
         if 0<=row<len(cues):
             try:
@@ -271,8 +376,13 @@ class VideoPanel(W.QFrame):
             except ValueError:pass
         controls=getattr(self.studio,'ass_controls',None)
         options,rows=controls['preview_options']() if controls and controls['toggle'].isChecked() else ({},set())
-        entries=[(cue,dict(options) if i in rows else {}) for i,cue in enumerate(cues) if cue['start']<=position<cue['end']]
+        if (self._cue_timeline is None or self._cue_timeline_source is not source_cues
+                or self._cue_timeline_row!=row):
+            from AltyaziZamanIndeksi import CueTimeline
+            self._cue_timeline=CueTimeline(cues);self._cue_timeline_source=source_cues;self._cue_timeline_row=row
+        entries=[(cue,dict(options) if i in rows else {}) for i,cue in self._cue_timeline.active(position)]
         self.surface.set_entries(entries,position)
+        self.waveform.set_cue(cues[row] if 0<=row<len(cues) else None)
 
     def preview_current_cue(self):
         if not self.path:return
@@ -317,7 +427,10 @@ class VideoPanel(W.QFrame):
 
     def jump_to_cue(self):
         cue=self.cue()
-        if cue:self.player.pause();self.seek(cue['start'])
+        if cue:
+            self.seek(cue['start'])
+            self.play_until=None
+            self.player.play()
 
     def play_cue(self):
         cue=self.cue()
@@ -328,9 +441,72 @@ class VideoPanel(W.QFrame):
         if not self.path or self.studio.active_row<0:return
         getattr(self.studio,field).setText(stamp(self.player.position()))
 
+    def _wave_view(self,*_):
+        wave=self.waveform.wave
+        if not wave:return
+        zoom=self.wave_zoom.value()
+        window=max(1,wave.duration_ms//zoom)
+        self.waveform.set_view(zoom,round((wave.duration_ms-window)*self.wave_pan.value()/1000))
+
+    def generate_waveform(self):
+        if not self.path:
+            self.message.setText('Önce video açın.');return
+        from SesDalgaFormu import extract_waveform
+        video=self.path;self._wave_generation+=1;generation=self._wave_generation
+        self.wave_button.setEnabled(False)
+        self.message.setText('Ses dalga formu arka planda hazırlanıyor…')
+        def complete(wave):
+            if generation!=self._wave_generation or self.path!=video:return
+            self.waveform.set_wave(wave);self._wave_view();self.wave_button.setEnabled(True)
+            self.message.setText('Dalga formu hazır. Başlangıç/bitiş işaretçisini sürüklemek yalnızca öneri oluşturur.')
+        def work(cancel,progress):
+            return extract_waveform(video,cancel,
+                                    lambda pct:progress('Dalga formu: %{} tamamlandı'.format(pct)))
+        try:
+            started=self.studio.owner.run_task(work,complete)
+            if started is False:
+                self.wave_button.setEnabled(True)
+                self.message.setText('Başka bir işlem sürüyor. Analiz başlatılmadı.')
+            elif getattr(self.studio.owner, '_task', None) is not None:
+                self.studio.owner._task.finished.connect(self._restore_wave_button)
+        except Exception:
+            self.wave_button.setEnabled(True)
+            raise
+
+    def _restore_wave_button(self):
+        self.wave_button.setEnabled(True)
+
+    def _wave_boundary(self,boundary,time_ms):
+        from SesDalgaFormu import propose_boundary
+        if not self.path or self.studio.active_row<0:return
+        try:
+            original=self.studio.editor_value()
+            proposed=propose_boundary(original,boundary,time_ms,self.waveform.wave.duration_ms)
+        except (ValueError,AttributeError) as exc:
+            self.message.setText('Zaman önerisi geçersiz: '+str(exc));return
+        if proposed==original:return
+        from AltyaziMotoru import stamp
+        field='Başlangıç' if boundary=='start' else 'Bitiş'
+        before=stamp(original[boundary]);after=stamp(proposed[boundary])
+        choice=W.QMessageBox.question(self,'Zaman değişikliğini önizle',
+            field+': '+before+' → '+after+'\n\nYalnızca satır editörüne aktarılsın mı?\nKaydetmek için ayrıca Satırı güncelle düğmesine basın.',
+            W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
+            W.QMessageBox.StandardButton.No)
+        if choice==W.QMessageBox.StandardButton.Yes:
+            getattr(self.studio,boundary).setText(after)
+            self.message.setText('Yeni zaman editöre aktarıldı. Satırı güncelle ile onaylayabilirsiniz.')
+
     def hide_preview(self):
         self.player.pause();self.body.hide();self.collapse_button.hide()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
+
+    def remove_video(self):
+        if self.path is None:return
+        self.release()
+        self.hide_preview()
+        if hasattr(self.studio,'workbench'):self.studio.workbench.fit_preview(getattr(self,'reference_compact',False))
 
     def release(self):
-        self.play_until=None;self.player.stop();self.player.setSource(C.QUrl());self.path=None
+        self._wave_generation+=1;self.wave_button.setEnabled(True);self.waveform.set_wave(None);self.play_until=None;self.player.stop();self.player.setSource(C.QUrl());self.path=None
         self.surface.frame=G.QImage();self.surface.set_subtitle('');self.surface.update();self.filename.setText('Video seçilmedi')
+        if hasattr(self.studio,'remove_video_button'):self.studio.remove_video_button.setEnabled(False)

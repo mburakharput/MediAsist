@@ -28,6 +28,10 @@ def open_url(url):
     req=urllib.request.Request(allowed_url(url),headers={'User-Agent':'Windows-App-Updater','Accept':'application/vnd.github+json'})
     return urllib.request.build_opener(Redirects()).open(req,timeout=30)
 
+def safe_installer_name(name):
+    return (isinstance(name,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.exe',name,re.I)
+            and '..' not in name and '/' not in name and '\\' not in name)
+
 def candidate(config,release):
     if release.get('draft') or release.get('prerelease'): return None
     full_tag=release.get('tag_name','')
@@ -35,25 +39,17 @@ def candidate(config,release):
     tag=full_tag[len(config['tag_prefix']):]
     if version(tag)<=version(config['version']): return None
     patch_item=patch_candidate(config,release,tag)
-    if patch_item: return patch_item
-    name=f"{config['asset_prefix']}-{tag.removeprefix('v')}-Setup-x64.exe"
-    matches=[a for a in release.get('assets',[]) if a.get('name')==name and a.get('state')=='uploaded']
-    if len(matches)!=1: raise UpdateError('Bu sürümün kurulum dosyası bulunamadı.')
-    asset=matches[0];digest=asset.get('digest','')
-    if not re.fullmatch('sha256:[0-9a-f]{64}',digest): raise UpdateError('Kurulumun SHA-256 özeti yok.')
-    size=asset.get('size',0)
-    if not isinstance(size,int) or not 0<size<=2*1024**3: raise UpdateError('Kurulum boyutu geçersiz.')
-    url=asset.get('browser_download_url','');allowed_url(url)
+    if patch_item:return patch_item
     prefix=f"https://github.com/{config['repository']}/releases/download/{full_tag}/"
-    if not url.startswith(prefix) or url[len(prefix):]!=name: raise UpdateError('Kurulum kaynağı eşleşmiyor.')
     links={}
     for kind,suffix in (('manifest','-manifest.json'),('signature','-manifest.json.sig')):
         wanted=f"{config['asset_prefix']}-{tag.removeprefix('v')}{suffix}"
         found=[a for a in release.get('assets',[]) if a.get('name')==wanted and a.get('state')=='uploaded']
         link=found[0].get('browser_download_url','') if len(found)==1 else ''
-        if not link.startswith(prefix) or link[len(prefix):]!=wanted: raise UpdateError('Bu sürümün imzalı kaydı bulunamadı.')
+        if not link.startswith(prefix) or link[len(prefix):]!=wanted:
+            raise UpdateError('The signed release record is missing or ambiguous.')
         allowed_url(link);links[kind+'_url']=link
-    return dict(version=tag.removeprefix('v'),name=name,url=url,size=size,sha256=digest[7:],**links)
+    return dict(version=tag.removeprefix('v'),tag=full_tag,release=release,**links)
 
 def _read_small(url,limit=16*1024):
     with open_url(url) as response: data=response.read(limit+1)
@@ -70,20 +66,58 @@ def _manifest_json(raw):
         return result
     return json.loads(raw,object_pairs_hook=unique)
 
-def authenticate(config,item):
-    """Only our own Ed25519 signature over name, version, size and SHA-256 makes a release installable."""
+def _signed_manifest(config,item):
     try:
-        key=bytes.fromhex(config['signing_public_key']);signature=bytes.fromhex(item['signature'].strip())
-        manifest=item['manifest'].encode('ascii');signed=_manifest_json(manifest)
-    except (KeyError,ValueError,AttributeError,TypeError): raise UpdateError('İmzalı sürüm kaydı okunamadı.') from None
-    if not update_signature.verify(key,manifest,signature): raise UpdateError('Sürüm kaydının imzası doğrulanamadı.')
-    expected=dict(schema=1,app=config['asset_prefix'],version=item['version'],tag=config['tag_prefix']+item['version'],name=item['name'],size=item['size'],sha256=item['sha256'])
-    if signed!=expected or type(signed.get('schema')) is not int or type(signed.get('size')) is not int: raise UpdateError('İmzalı kayıt kurulum bilgileriyle eşleşmiyor.')
+        key=bytes.fromhex(config['signing_public_key'])
+        signature=bytes.fromhex(item['signature'].strip())
+        manifest=item['manifest'].encode('ascii')
+        signed=_manifest_json(manifest)
+    except (KeyError,ValueError,AttributeError,TypeError,UnicodeError):
+        raise UpdateError('Signed release record could not be read.') from None
+    if not update_signature.verify(key,manifest,signature):
+        raise UpdateError('Release record signature could not be verified.')
+    return manifest,signed
+
+def authenticate(config,item):
+    # Only the trusted signature can authorize installer identity and content.
+    _manifest,signed=_signed_manifest(config,item)
+    expected=dict(schema=1,app=config['asset_prefix'],version=item['version'],
+                  tag=config['tag_prefix']+item['version'],name=item['name'],
+                  size=item['size'],sha256=item['sha256'])
+    if (signed!=expected or type(signed.get('schema')) is not int
+            or type(signed.get('size')) is not int or not safe_installer_name(signed.get('name'))):
+        raise UpdateError('Signed installer record does not match the selected release.')
 
 def signed_item(config,item):
     item=dict(item,manifest=_read_small(item['manifest_url']),signature=_read_small(item['signature_url']))
-    if item.get("kind") == "patch": authenticate_patch(config,item)
-    else: authenticate(config,item)
+    if item.get('kind') == 'patch':
+        authenticate_patch(config,item)
+        return item
+    _manifest,signed=_signed_manifest(config,item)
+    if (signed.get('schema')!=1 or signed.get('app')!=config['asset_prefix']
+            or signed.get('version')!=item['version']
+            or signed.get('tag')!=config['tag_prefix']+item['version']
+            or type(signed.get('schema')) is not int or type(signed.get('size')) is not int
+            or not safe_installer_name(signed.get('name'))):
+        raise UpdateError('Signed installer identity or filename is invalid.')
+    release=item.get('release')
+    if not isinstance(release,dict):
+        raise UpdateError('Release metadata is missing.')
+    matches=[a for a in release.get('assets',[]) if a.get('name')==signed['name'] and a.get('state')=='uploaded']
+    if len(matches)!=1:
+        raise UpdateError('The signed installer asset is missing or ambiguous.')
+    asset=matches[0];digest=asset.get('digest','');size=asset.get('size')
+    if (not re.fullmatch(r'sha256:[0-9a-f]{64}',digest)
+            or digest[7:]!=signed.get('sha256') or size!=signed.get('size')
+            or not isinstance(size,int) or not 0<size<=2*1024**3):
+        raise UpdateError('Published installer metadata does not match its signed record.')
+    prefix=f"https://github.com/{config['repository']}/releases/download/{item['tag']}/"
+    url=asset.get('browser_download_url','')
+    allowed_url(url)
+    if not url.startswith(prefix) or url[len(prefix):]!=signed['name']:
+        raise UpdateError('Signed installer URL does not match the release.')
+    item.update(name=signed['name'],url=url,size=size,sha256=signed['sha256'])
+    authenticate(config,item)
     return item
 
 def check(config):

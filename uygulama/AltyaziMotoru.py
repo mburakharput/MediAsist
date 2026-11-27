@@ -16,15 +16,31 @@ def read_srt(path):
     raw=Path(path).read_bytes()
     from SrtBicimi import decode
     text,_=decode(raw)
-    text=text.replace('\r\n','\n').replace('\r','\n').strip(); cues=[]
+    text=text.replace('\r\n','\n').replace('\r','\n').strip(); cues=[]; seen_numbers=set()
     for block in re.split(r'\n\s*\n',text):
         lines=block.splitlines()
-        if len(lines)==2 and '-->' in lines[1]:continue
-        if len(lines)<3 or not lines[0].strip().isdigit() or '-->' not in lines[1]: raise ValueError('Geçersiz SRT bloğu; kaynak dosya değiştirilmedi.')
+        if len(lines)<2:
+            raise ValueError('SRT bloğunda sıra numarası veya zaman satırı eksik; kaynak dosya değiştirilmedi.')
+        number_text=lines[0].strip()
+        if not number_text.isdigit() or int(number_text)<1:
+            raise ValueError('SRT sıra numarası geçersiz; kaynak dosya değiştirilmedi.')
+        number=int(number_text)
+        if number in seen_numbers:
+            raise ValueError(f'SRT sıra numarası yineleniyor: {number}; kaynak dosya değiştirilmedi.')
+        seen_numbers.add(number)
+        if '-->' not in lines[1]:
+            raise ValueError('SRT zaman satırı eksik veya geçersiz; kaynak dosya değiştirilmedi.')
+        if len(lines)<3:
+            raise ValueError(f'SRT bloğunun metni boş (sıra {number}); dosya sessizce atlanmadı.')
         time=lines[1].split('-->')
-        if len(time)!=2: raise ValueError('Geçersiz zaman satırı')
-        start,end=millis(time[0]),millis(time[1]); body='\n'.join(lines[2:]).strip()
-        if end<=start or not body: raise ValueError('Bitiş başlangıçtan büyük olmalı ve metin boş olmamalı.')
+        if len(time)!=2: raise ValueError(f'SRT zaman satırı geçersiz (sıra {number}); kaynak dosya değiştirilmedi.')
+        try:
+            start,end=millis(time[0]),millis(time[1])
+        except ValueError:
+            raise ValueError(f'SRT zaman kodu geçersiz (sıra {number}); kaynak dosya değiştirilmedi.') from None
+        body='\n'.join(lines[2:]).strip()
+        if end<=start: raise ValueError(f'SRT bitiş zamanı başlangıçtan büyük olmalı (sıra {number}).')
+        if not body: raise ValueError(f'SRT bloğunun metni boş (sıra {number}); dosya sessizce atlanmadı.')
         cues.append(dict(start=start,end=end,text=body))
     if not cues: raise ValueError('SRT içinde satır bulunamadı')
     return raw,cues

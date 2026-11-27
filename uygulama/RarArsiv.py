@@ -26,10 +26,13 @@ def archive_stem(path):
     stem=Path(path).stem
     return re.sub(r'(?i)\.part0*1$','',stem) if Path(path).suffix.lower()=='.rar' else stem
 
-def tools():
-    from BilesenYollari import find_tool,bundled_path,bundled_only
+def tools(*, resolver=None):
+    from BilesenYollari import find_tool,bundled_path,bundled_only,lightweight_build
     bundled=bundled_path('7z')
     if bundled or bundled_only():return dict(unrar=None,sevenzip=str(bundled) if bundled else None,bsdtar=None)
+    if lightweight_build():
+        resolver=find_tool if resolver is None else resolver
+        return dict(unrar=None,sevenzip=resolver('7z'),bsdtar=None)
     def find(names,locations):
         return next((str(p) for p in [*(shutil.which(n) for n in names),*locations] if p and Path(p).is_file()),None)
     return dict(unrar=find(['unrar'],[r'C:\Program Files\WinRAR\UnRAR.exe',r'C:\Program Files (x86)\WinRAR\UnRAR.exe']),

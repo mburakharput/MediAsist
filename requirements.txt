@@ -1,6 +1,8 @@
 PySide6==6.12.0
 pywin32; sys_platform == "win32"
 
-ffsubsync==0.5.1
+numpy>=1.26,<3
+webrtcvad-wheels==2.0.14.post1
 
 PyNaCl==1.6.0
+py7zr==1.1.4

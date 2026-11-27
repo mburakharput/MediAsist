@@ -15,22 +15,43 @@ class PreviewWorkspace(W.QSplitter):
     def fit_preview(self, compact=False):
         self.compact_preview=compact
         if self.orientation()!=C.Qt.Orientation.Horizontal:self.setOrientation(C.Qt.Orientation.Horizontal)
+        has_video=bool(getattr(self.widget(0),'path',None))
+        self.widget(0).setVisible(has_video)
+        self.fit_columns(compact)
+        parent=self.parentWidget()
+        if not has_video:
+            self._preview_fit=None
+            # Let the editor use the space available in the window. A fixed
+            # 420/500 px host clipped controls on shorter displays.
+            self.setMinimumHeight(260 if compact else 300)
+            self.setMaximumHeight(16777215)
+            if parent is not None and parent.property('previewHost'):
+                parent.setMinimumHeight(260 if compact else 300)
+                parent.setMaximumHeight(16777215)
+            return
         signature=(compact,self.width())
         if getattr(self,'_preview_fit',None)!=signature:
             self._preview_fit=signature
             ratio=.45 if compact else .47
             self.setSizes([round(self.width()*ratio),round(self.width()*(1-ratio))])
         video_width=self.sizes()[0]
-        height=max(220 if compact else 280,min(340 if compact else 440,round(video_width*9/16)+48))
-        if self.minimumHeight()!=height:self.setMinimumHeight(height);self.setMaximumHeight(height)
-        parent=self.parentWidget()
-        if parent is not None and parent.property('previewHost'):parent.setFixedHeight(height)
+        height=max(200 if compact else 240,min(340 if compact else 440,round(video_width*9/16)+48))
+        available=parent.height() if parent is not None else 0
+        if available>0:
+            height=min(height,max(190 if compact else 220,available))
+        self.setMinimumHeight(height)
+        self.setMaximumHeight(16777215)
+        if parent is not None and parent.property('previewHost'):
+            parent.setMinimumHeight(height)
+            parent.setMaximumHeight(16777215)
+    def fit_columns(self,compact):
         lines=self.widget(1)
-        lines.setStyleSheet('QTableWidget { font-size: 10px; } QTableWidget::item { padding: 3px; } QHeaderView::section { font-size: 9px; padding: 3px; }' if compact else '')
+        # Retain the theme's readable font even when comparing two subtitles.
+        lines.setStyleSheet('QTableWidget::item { padding: 3px; } QHeaderView::section { padding: 3px; }' if compact else '')
         narrow=self.width()<1000
         time_width=max(110,lines.fontMetrics().horizontalAdvance('00:00:00,000')+34)
         if compact:
-            font=G.QFont(lines.font());font.setPixelSize(10);time_width=G.QFontMetrics(font).horizontalAdvance('00:00:00,000')+12
+            time_width=lines.fontMetrics().horizontalAdvance('00:00:00,000')+14
         for column,width in ((0,52 if compact else 55),(1,time_width if compact or narrow else 120),(2,time_width if compact or narrow else 120)):lines.setColumnWidth(column,width)
 
     def resizeEvent(self, event):
@@ -105,7 +126,8 @@ def install(page, box, recap_layout):
     page.start.setAccessibleName('Seçili satır başlangıç zamanı')
     page.end.setAccessibleName('Seçili satır bitiş zamanı')
     page.text.setAccessibleName('Seçili altyazı metni')
-    page.text.setFixedHeight(70)
+    page.text.setMinimumHeight(60)
+    page.text.setMaximumHeight(140)
     for widget in (page.ass_controls['toggle'],page.ass_controls['panel']):
         layout.removeWidget(widget);layout.addWidget(widget)
     # Secondary tools stay available without taking space from the current row.

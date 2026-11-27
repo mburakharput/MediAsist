@@ -9,6 +9,16 @@ def dependency():
     info=ROOT/'build-dependency.json'
     if not info.exists():return
     config=json.loads(info.read_text());dest=ROOT/config['destination']
+    if not dest.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit('Unsafe tool destination')
+    # A CI preparation step may reconstruct the same pinned files directly
+    # from vendor archives. Trust the full file manifest, never mere presence.
+    for relative in config['files']:
+        if '\\' in relative or not (dest/relative).resolve().is_relative_to(dest.resolve()):
+            raise SystemExit('Unsafe tool path')
+    if config['files'] and all((dest/name).is_file() and hashlib.sha256((dest/name).read_bytes()).hexdigest()==digest for name,digest in config['files'].items()):
+        print('All pinned helper files already verified.')
+        return
     local=os.environ.get('BUILD_BUNDLE_FILE','');archive=ROOT/'build-tools.zip'
     if local:
         shutil.copyfile(local,archive)
@@ -62,9 +72,22 @@ def dependency():
 if __name__=='__main__':
     import sys
     c=json.loads((ROOT/'release-config.json').read_text());app=c['asset_prefix'];version=c['version']
+    # MediAsist's default release contract now delivers only a lightweight EXE;
+    # PackPilot handles Windows Setup. Legacy Setup is explicit, not implicit.
+    if app=='MediAsist' and '--legacy-setup' not in sys.argv[1:]:
+        shell=shutil.which('pwsh') or shutil.which('powershell')
+        if not shell:
+            raise SystemExit('PowerShell required for MediAsist lightweight EXE build')
+        run(shell,'-NoProfile','-ExecutionPolicy','Bypass','-File',
+            str(ROOT/'build-windows.ps1'),'-Version',version)
+        raise SystemExit(0)
+
+    if '--lightweight' in sys.argv[1:]:
+        os.environ['MEDIASIST_LIGHTWEIGHT_BUILD'] = '1'
     package_root=ROOT/"uygulama"
     (package_root/'update_config.py').write_text('CONFIG = '+repr(c)+'\n',encoding='utf-8')
-    dependency()
+    if os.environ.get('MEDIASIST_LIGHTWEIGHT_BUILD') != '1':
+        dependency()
     if app=='MediAsist':
         manifest_path=ROOT/'paketleme/surum.json'
         manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -72,7 +95,7 @@ if __name__=='__main__':
         manifest['sources']={p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'uygulama').rglob('*.py')) if '__pycache__' not in p.parts}
         manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','paketleme/MediAsist.spec')
-        package=ROOT/'dist/MediAsist-Tasinabilir'
+        package=ROOT/'dist'
     elif app=='Mizansen':
         run(sys.executable,'scripts/download_models.py')
         run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','Mizansen.spec')
@@ -98,6 +121,7 @@ if __name__=='__main__':
     if not installer.is_file():raise SystemExit('Expected installer missing')
     digest=hashlib.sha256(installer.read_bytes()).hexdigest()
     (output/(installer.name+'.sha256')).write_text(digest+'  '+installer.name+'\n',encoding='ascii')
-    provenance={'app':app,'version':version,'commit':os.environ.get('GITHUB_SHA','local-unverified'),'sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
+    from ci_environment import build_commit,disposable_provider
+    provenance={'app':app,'version':version,'commit':build_commit(),'ci_provider':disposable_provider() or 'local','sha256':digest,'signed':False,'publication':'blocked pending installer smoke/upgrade tests and offline release signature'}
     (output/'build-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
     print(installer)

@@ -24,6 +24,7 @@ def embedded_exec(dialog):
     if owner is None:
         return int(Qt.QDialog.DialogCode.Rejected)
     previous = owner.stack.currentWidget()
+    previous_focus = owner.focusWidget()
     original_parent = dialog.parentWidget()
     original_enabled = previous.isEnabled()
     controls = list(owner.nav.values()) + list(getattr(owner, 'sidebar_controls', []))
@@ -59,6 +60,12 @@ def embedded_exec(dialog):
         owner.stack.setCurrentWidget(previous)
         previous.setEnabled(original_enabled)
         for control,was_enabled in enabled:control.setEnabled(was_enabled)
+        if previous_focus is not None:
+            try:
+                if previous_focus.isVisible() and previous_focus.isEnabled():
+                    previous_focus.setFocus(C.Qt.FocusReason.OtherFocusReason)
+            except RuntimeError:
+                pass
         owner.stack.removeWidget(scroll);scroll.deleteLater()
     return result[0]
 

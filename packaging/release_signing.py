@@ -3,7 +3,7 @@
   python packaging/release_signing.py keygen --key-file C:\\path\\outside\\repo\\release.key
   python packaging/release_signing.py sign --key-file ... --installer MediAsist-1.2.3-Setup-x64.exe --app MediAsist --tag-prefix MediAsist-v
 """
-import argparse,getpass,hashlib,json,os,subprocess,sys
+import argparse,getpass,hashlib,json,os,re,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'uygulama'))
@@ -31,10 +31,15 @@ def keygen(path):
     if os.name=='nt':subprocess.run(['icacls',str(path),'/inheritance:r','/grant:r',os.environ['USERDOMAIN']+'\\'+getpass.getuser()+':(R)'],check=True,capture_output=True)
     return public_key(seed)
 
-def manifest_for(installer,app,tag_prefix):
-    installer=Path(installer);prefix=f'{app}-';suffix='-Setup-x64.exe'
-    if not (installer.name.startswith(prefix) and installer.name.endswith(suffix)):raise SystemExit('Unexpected installer name.')
-    version=installer.name[len(prefix):-len(suffix)];data=installer.read_bytes()
+def manifest_for(installer,app,tag_prefix,version=None):
+    installer=Path(installer)
+    if not (re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.exe',installer.name,re.I)
+            and '..' not in installer.name):
+        raise SystemExit('Unsafe installer filename.')
+    if version is None:
+        version=json.loads((ROOT/'release-config.json').read_text(encoding='utf-8'))['version']
+    if not re.fullmatch(r'\d+(?:\.\d+){1,3}',version):raise SystemExit('Invalid installer version.')
+    data=installer.read_bytes()
     return json.dumps({'schema':1,'app':app,'version':version,'tag':tag_prefix+version,'name':installer.name,'size':len(data),'sha256':hashlib.sha256(data).hexdigest()},indent=2,sort_keys=True).encode('ascii')+b'\n'
 
 def sign_release(key_file,installer,app,tag_prefix):
@@ -42,7 +47,7 @@ def sign_release(key_file,installer,app,tag_prefix):
     seed=read_seed(key_file)
     if app!=config['asset_prefix'] or tag_prefix!=config['tag_prefix'] or public_key(seed).hex()!=config['signing_public_key']:
         raise SystemExit('Signing key/application does not match the trusted build configuration.')
-    manifest=manifest_for(installer,app,tag_prefix);installer=Path(installer)
+    manifest=manifest_for(installer,app,tag_prefix,config['version']);installer=Path(installer)
     if json.loads(manifest)['version']!=config['version']:
         raise SystemExit('Installer version does not match the reviewed source version.')
     version=json.loads(manifest)['version'];base=installer.with_name(f'{app}-{version}-manifest.json')

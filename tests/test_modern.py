@@ -36,6 +36,31 @@ class StudioEngineTests(unittest.TestCase):
         found=issues([dict(start=1000,end=5000,text='A'),dict(start=2000,end=2500,text='Uzun bir altyazı satırı.'*5)])
         self.assertIn('Zaman çakışması',found[0]); self.assertIn('Zaman çakışması',found[1]); self.assertIn('Hızlı okuma',found[1]); self.assertIn('Uzun satır',found[1])
 
+    def test_empty_or_malformed_srt_blocks_are_never_silently_dropped(self):
+        cases = (
+            ('1\n00:00:01,000 --> 00:00:02,000\n', 'metni boş'),
+            ('x\n00:00:01,000 --> 00:00:02,000\nMetin\n', 'sıra numarası'),
+            ('1\n00:00:61,000 --> 00:00:62,000\nMetin\n', 'zaman kodu'),
+            ('1\n00:00:01,000 --> 00:00:02,000\nBir\n\n1\n00:00:03,000 --> 00:00:04,000\nİki\n', 'yineleniyor'),
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'strict.srt'
+            for contents, expected in cases:
+                with self.subTest(expected=expected):
+                    raw = contents.encode('utf-8')
+                    source.write_bytes(raw)
+                    with self.assertRaisesRegex(ValueError, expected):
+                        read_srt(source)
+                    self.assertEqual(source.read_bytes(), raw)
+
+    def test_utf8_bom_roundtrip_keeps_all_cues(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'bom.srt'
+            source.write_bytes('\ufeff1\n00:00:01,000 --> 00:00:02,000\nMerhaba\n'.encode('utf-8'))
+            raw, cues = read_srt(source)
+            saved = save_srt(source, raw, cues)
+            self.assertEqual(read_srt(saved)[1][0]['text'], 'Merhaba')
+
 class ModernUITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
