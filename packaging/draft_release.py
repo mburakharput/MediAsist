@@ -24,7 +24,12 @@ def create_draft():
     version=config['version'];prefix=config['asset_prefix'];tag=config['tag_prefix']+version
     if not re.fullmatch(r'\d+(?:\.\d+){1,3}',version):raise SystemExit('Invalid version')
     destination='mburakharput/uygulama-guncellemeleri'
-    artifact=ROOT/'review-artifact';name=f'{prefix}-{version}-Setup-x64.exe';installer=artifact/name
+    artifact=ROOT/'review-artifact'
+    executables=[p for p in artifact.glob('*.exe') if p.is_file()]
+    if len(executables)!=1:raise SystemExit('Expected exactly one Windows Setup executable in the reviewed artifact.')
+    installer=executables[0];name=installer.name
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.exe',name,re.I) or '..' in name:
+        raise SystemExit('Unsafe Windows Setup filename.')
     provenance=artifact/'build-provenance.json';checksum=artifact/(name+'.sha256')
     data=json.loads(provenance.read_text());digest=hashlib.sha256(installer.read_bytes()).hexdigest()
     if data.get('app')!=prefix or data.get('version')!=version or data.get('commit')!=os.environ['GITHUB_SHA'] or data.get('sha256')!=digest:

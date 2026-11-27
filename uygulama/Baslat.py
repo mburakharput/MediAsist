@@ -10,6 +10,9 @@ try:
 except ImportError as exc:
     raise SystemExit('Arayüz bileşenleri yüklenemedi. MediAsist klasörünün tamamını birlikte tutun. '+str(exc))
 if __name__=='__main__':
+    if '--dogrula-hafif' in sys.argv:
+        from PaketDogrulamaHafif import run
+        sys.exit(run())
     if '--dogrula' in sys.argv:
         from PaketDogrulama import run
         sys.exit(run())

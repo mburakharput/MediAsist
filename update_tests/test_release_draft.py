@@ -23,6 +23,21 @@ class ReleaseDraft(unittest.TestCase):
         created=next(a for a in calls if a[:2]==('release','create'))
         self.assertIn('--draft',created);self.assertIn(str(self.installer),created)
         self.assertEqual(len([x for x in created if x.startswith(str(self.artifact))]),3)
+    def test_custom_single_setup_name_is_taken_from_the_artifact(self):
+        custom=self.artifact/'MediAsist-Reviewed-Setup.exe'
+        self.installer.rename(custom);self.name=custom.name;self.installer=custom
+        digest=hashlib.sha256(custom.read_bytes()).hexdigest()
+        self.provenance.write_text(json.dumps(dict(app='App',version='1.2.3',commit='abc123',sha256=digest)))
+        (self.artifact/(self.name+'.sha256')).write_text(digest+'  '+self.name+'\n')
+        calls=[]
+        def gh(*args,**kwargs):calls.append(args);return SimpleNamespace(returncode=1 if args[:2]==('release','view') else 0,stdout='')
+        with patch.object(m,'gh',side_effect=gh):m.create_draft()
+        created=next(a for a in calls if a[:2]==('release','create'))
+        self.assertIn(str(custom),created)
+    def test_multiple_setup_executables_are_rejected(self):
+        (self.artifact/'Other.exe').write_bytes(b'MZ-other')
+        with patch.object(m,'gh') as gh,self.assertRaises(SystemExit):m.create_draft()
+        gh.assert_not_called()
     def test_tampered_installer_rejected(self):
         self.installer.write_bytes(b'tampered')
         with patch.object(m,'gh') as gh,self.assertRaises(SystemExit):m.create_draft()

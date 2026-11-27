@@ -1,4 +1,4 @@
-import os,sys,tempfile,unittest,copy
+import io,os,sys,tempfile,unittest,copy,threading
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'uygulama'));tempfile.tempdir=str(Path(__file__).resolve().parent)
@@ -23,13 +23,49 @@ class AudioNameTests(unittest.TestCase):
         import json
         import OtomatikSenkron as S
         probe=dict(format=dict(duration='1'),streams=[dict(index=1,codec_type='audio',tags=dict(title='İngilizce · Yorum'),disposition=dict(default=1)),dict(index=2,codec_type='audio',tags=dict(title='İngilizce'),disposition={})])
-        calls=[]
+        calls=[];process_args=[]
+        class Process:
+            def __init__(self,args,*_args,**_kwargs):process_args.append(args);self.stdout=io.BytesIO(b'\0'*960*3);self.returncode=0
+            def poll(self):return self.returncode
+            def wait(self,*_args,**_kwargs):return self.returncode
+            def kill(self):self.returncode=-9
+            def terminate(self):self.returncode=-15
         def command(args,*_args):
             calls.append(args)
             if len(calls)==1:return json.dumps(probe).encode()
-            Path(args[-1]).write_bytes(b'\0'*960*3);return b''
-        with patch.object(S,'tools',return_value=['ffmpeg','ffprobe']),patch.object(S,'command',side_effect=command):S.speech_activity(Path('reference.mkv'))
-        self.assertEqual(calls[1][calls[1].index('-map')+1],'0:2')
+        with patch.object(S,'tools',return_value=['ffmpeg','ffprobe']),patch.object(S,'command',side_effect=command),patch.object(S.subprocess,'Popen',Process):
+            values,_=S.speech_activity(Path('reference.mkv'))
+        self.assertIn('-show_format',calls[0])
+        self.assertEqual(process_args[0][process_args[0].index('-map')+1],'0:2')
+        self.assertEqual(process_args[0][-1],'pipe:1')
+        self.assertEqual(len(values),9)
+
+    def test_streaming_decode_cancellation_kills_ffmpeg(self):
+        import json
+        import OtomatikSenkron as S
+        cancel=threading.Event();entered=threading.Event();killed=threading.Event()
+        class BlockingPipe:
+            def read(self,_size):
+                entered.set();killed.wait(2);return b''
+            def close(self):pass
+        class Process:
+            def __init__(self,*_args,**_kwargs):self.stdout=BlockingPipe();self.returncode=None
+            def poll(self):return self.returncode
+            def kill(self):self.returncode=-9;killed.set()
+            def terminate(self):self.kill()
+            def wait(self,*_args,**_kwargs):
+                killed.wait(2)
+                return self.returncode
+        probe={'format':{'duration':'1'},'streams':[{'index':2,'codec_type':'audio','disposition':{'default':1}}]}
+        with patch.object(S,'tools',return_value=['ffmpeg','ffprobe']), \
+             patch.object(S,'command',return_value=json.dumps(probe).encode()), \
+             patch.object(S.subprocess,'Popen',Process):
+            timer=threading.Timer(.1,cancel.set);timer.start()
+            try:
+                with self.assertRaises(S.Cancelled):S.speech_activity(Path('cancel.mkv'),cancel)
+            finally:timer.cancel()
+        self.assertTrue(entered.is_set())
+        self.assertTrue(killed.is_set())
 
     def test_verification_rejects_missing_new_name(self):
         original=dict(id=1,type='audio',codec='AAC',properties=dict(language='eng',track_name='Old',audio_channels=2))

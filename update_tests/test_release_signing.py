@@ -22,9 +22,14 @@ class OfflineSigning(unittest.TestCase):
         manifest,signature=sign.sign_release(self.key,self.installer,'App','App-v')
         changed=manifest.read_bytes().replace(b'1.4.0',b'1.4.1')
         self.assertFalse(ed.verify(sign.public_key(bytes(range(32))),changed,bytes.fromhex(signature.read_text().strip())))
-    def test_unexpected_installer_name_is_refused(self):
-        other=self.root/'Evil.exe';other.write_bytes(b'x')
-        with self.assertRaises(SystemExit):sign.sign_release(self.key,other,'App','App-v')
+    def test_custom_safe_installer_name_is_signed(self):
+        other=self.root/'Reviewed-App-Setup.exe';other.write_bytes(b'MZ-custom')
+        manifest,_=sign.sign_release(self.key,other,'App','App-v')
+        self.assertEqual(json.loads(manifest.read_bytes())['name'],other.name)
+    def test_path_like_installer_name_is_rejected(self):
+        other=self.root/'Safe.exe';other.write_bytes(b'x')
+        with patch.object(sign.Path,'name',new=property(lambda _self:'../outside.exe')):
+            with self.assertRaises(SystemExit):sign.sign_release(self.key,other,'App','App-v')
     def test_private_key_cannot_be_created_in_repository(self):
         with self.assertRaises(SystemExit):sign.keygen(self.root/'inside.key')
         self.assertFalse((self.root/'inside.key').exists())

@@ -41,6 +41,15 @@ def install_qt(window,config,updater,auto_check=True,auto_delay_ms=5000):
             label='Güncelsin'
         else:
             label='Güncellemeler'
+        # Fit the progress caption to the actual sidebar button, including DPI scaling.
+        # Details are retained in the tooltip rather than squeezed into the caption.
+        if state['busy'] and state.get('kind') in ('install','repair') and state.get('progress'):
+            pct=round(100*state['progress'][0]/state['progress'][1]) if state['progress'][1] else 0
+            available=max(0,button.width()-24)
+            if available and button.fontMetrics().horizontalAdvance(label)>available:
+                label=f'İndir %{pct}'
+            if available and button.fontMetrics().horizontalAdvance(label)>available:
+                label=f'%{pct}'
         button.setText(label)
         if state['busy'] and state.get('kind') in ('install','repair') and state.get('progress'):
             done,total=state['progress']

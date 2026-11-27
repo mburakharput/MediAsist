@@ -20,17 +20,23 @@ class SharedStudioTools(W.QFrame):
                     panel=W.QWidget();layout=W.QVBoxLayout(panel);layout.setContentsMargins(0,0,0,0);layout.setSpacing(6)
                     page.row_editor.grid.removeItem(page.row_editor.footer);page.row_editor.footer.setParent(None);layout.addLayout(page.row_editor.footer)
                     for widget in (page.transform_toggle,page.transform_body,page.recap_toggle,page.recap_body):
-                        page.editor_layout.removeWidget(widget);layout.addWidget(widget)
+                        page.layout().removeWidget(widget);layout.addWidget(widget)
                     self.panels[page]=panel;self.stack.addWidget(panel);page.shared_tools_panel=panel
                     if not getattr(page,'_shared_tools_wired',False):
-                        page.input_list.currentIndexChanged.connect(lambda *_,page=page:self.update_target(page));page._shared_tools_wired=True
+                        page.input_list.currentIndexChanged.connect(lambda *_,page=page:self.update_target(page))
+                        # Clicking a subtitle row must switch the target even if Qt
+                        # retains focus on the shared action buttons.
+                        page.lines.cellClicked.connect(lambda *_,page=page:self.select(page))
+                        page.lines.currentCellChanged.connect(lambda *_,page=page:self.select(page))
+                        page.text.cursorPositionChanged.connect(lambda page=page:self.select(page) if page.text.hasFocus() else None)
+                        page._shared_tools_wired=True
             self.enabled=True;self.show();self.select(self.workspace.active)
         elif self.enabled:
             self.enabled=False
             for page,panel in self.panels.items():
                 layout=panel.layout();layout.removeItem(page.row_editor.footer);page.row_editor.footer.setParent(None);page.row_editor.grid.addLayout(page.row_editor.footer,3,0,1,3)
                 for widget in (page.transform_toggle,page.transform_body,page.recap_toggle,page.recap_body):
-                    layout.removeWidget(widget);page.editor_layout.addWidget(widget)
+                    layout.removeWidget(widget);page.layout().insertWidget(1 if widget is page.transform_toggle else (2 if widget is page.transform_body else (3 if widget is page.recap_toggle else 4)),widget)
                 self.stack.removeWidget(panel);panel.deleteLater()
             self.panels.clear();self.hide();self.workspace.active=self.workspace.primary
     def select(self,page):
@@ -45,3 +51,7 @@ class SharedStudioTools(W.QFrame):
         if current is None or not self.enabled:return
         for page,panel in self.panels.items():
             if current is page or page.isAncestorOf(current) or current is panel or panel.isAncestorOf(current):self.select(page);return
+    def resizeEvent(self,event):
+        direction=W.QBoxLayout.Direction.TopToBottom if self.width()<1200 else W.QBoxLayout.Direction.LeftToRight
+        for page in self.panels:page.row_editor.footer.setDirection(direction)
+        super().resizeEvent(event)

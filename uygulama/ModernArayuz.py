@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W, QtSvg  # Load the SVG runtime before stylesheet image plugins.
+import shiboken6
 from PanelWidgets import W
 from Profiller import FIELDS, DEFAULTS, FOLDERS, META, LABELS, metadata, target_for, validate, execute, save_profiles
 from EsAltyazi import companion_jobs
@@ -13,18 +14,18 @@ from EsAltyazi import companion_jobs
 from Yollar import ANA_KLASOR as BASE, KAYNAK_KLASORU as ASSETS
 PROFILE_FILE = BASE / 'Ayarlar' / 'profiller.json'
 STYLE = '''
-QWidget { font-family: "Calibri", "Segoe UI"; font-size: 14px; color: #17324d; }
+QWidget { font-family: "Segoe UI", "Calibri"; font-size: 10pt; color: #17324d; }
 QMainWindow, QWidget#workspace { background: #f5f8fb; }
 QFrame#sidebar { background: white; border: none; }
 QFrame#card { background: white; border: 1px solid #e4ebf1; border-radius: 16px; }
 QFrame#hero { background: #315e70; border-radius: 18px; }
 QFrame#preview { background: #edfafa; border: 1px solid #c9eeee; border-radius: 12px; }
 QLabel { background: transparent; border: none; }
-QLabel#title { font-size: 25px; font-weight: 600; color: #102e49; }
-QLabel#brandName { font-size: 20px; font-weight: 700; color: #102e49; }
-QLabel#section { font-size: 16px; font-weight: 600; }
-QLabel#muted { color: #647b8c; font-size: 12px; }
-QLabel#eyebrow { color: #009eae; font-size: 10px; font-weight: 600; }
+QLabel#title { font-size: 18pt; font-weight: 600; color: #102e49; }
+QLabel#brandName { font-size: 15pt; font-weight: 700; color: #102e49; }
+QLabel#section { font-size: 12pt; font-weight: 600; }
+QLabel#muted { color: #647b8c; font-size: 9pt; }
+QLabel#eyebrow { color: #009eae; font-size: 9pt; font-weight: 600; }
 QPushButton { background: #eef8fa; border: 1px solid #b6dfe5; border-radius: 11px; padding: 7px 12px; font-weight: 500; color: #4d677d; }
 QPushButton:hover { background: #e0f6f8; border-color: #70a9bc; }
 QPushButton:pressed, QPushButton#primary:pressed, QPushButton#accent:pressed, QPushButton#nav:pressed { background: #315e70; color: white; border: 1px solid #315e70; }
@@ -56,7 +57,7 @@ QListWidget::item:selected { background: #edfafa; color: #12465d; border-color: 
 QListWidget::item:hover { background: #f5fafc; }
 QTableWidget { background: white; border: none; gridline-color: transparent; outline: none; selection-background-color: #e9f7fa; selection-color: #17324d; }
 QTableWidget::item { padding: 8px; border-bottom: 1px solid #edf2f6; }
-QHeaderView::section { background: #f8fafc; color: #647b8c; border: none; border-bottom: 1px solid #e6edf2; padding: 10px; font-size: 12px; font-weight: 600; }
+QHeaderView::section { background: #f8fafc; color: #647b8c; border: none; border-bottom: 1px solid #e6edf2; padding: 10px; font-size: 9pt; font-weight: 600; }
 QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { width: 13px; background: #f0f5f8; margin: 0; border-radius: 6px; }
 QScrollBar::handle:vertical { background: #a8c5d2; border-radius: 5px; min-height: 36px; margin: 2px; }
@@ -69,11 +70,11 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QProgressBar { background: #edf3f7; border: none; border-radius: 6px; text-align: center; color: #17324d; }
 QProgressBar::chunk { background: #8bcaca; border-radius: 6px; }
-QTextEdit, QPlainTextEdit { background: #f8fafc; border: 1px solid #e4edf2; border-radius: 10px; padding: 14px; font-size: 15px; }
+QTextEdit, QPlainTextEdit { background: #f8fafc; border: 1px solid #e4edf2; border-radius: 10px; padding: 14px; font-size: 11pt; }
 QSplitter::handle { background: transparent; width: 15px; }
-QStatusBar { background: #f5f8fb; color: #7d8e9d; font-size: 11px; border: none; }
+QStatusBar { background: #f5f8fb; color: #7d8e9d; font-size: 8pt; border: none; }
 QDialog { background: #f5f8fb; }
-QToolTip { background: #315e70; color: white; border: none; border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+QToolTip { background: #f0f7fa; color: #29485e; border: 1px solid #cfdee7; border-radius: 6px; padding: 5px 8px; font-size: 9pt; }
 QTabWidget::pane { border: none; background: transparent; }
 QTabBar::tab { background: #edf3f7; color: #6b8195; border: none; padding: 8px 14px; margin: 0 6px 6px 0; border-radius: 9px; }
 QTabBar::tab:selected { background: #e0f6f8; color: #008fa5; border-bottom: 2px solid #00b9cc; font-weight: 600; }
@@ -119,13 +120,16 @@ class ActionGrid(W.QGridLayout):
         while self.count():self.takeAt(0)
         self.controls=list(controls);self._columns=None;self.reflow()
 
-    def reflow(self):
-        parent=self.parentWidget()
-        margins=parent.layout().contentsMargins() if parent and parent.layout() else C.QMargins(16,0,16,0)
-        available=max(0,parent.width()-margins.left()-margins.right()) if parent else 0
+    def reflow(self, available=None):
         count=len(self.controls)
         preferred=self.reference_columns or (count if count<=4 else min(4,(count+1)//2))
         columns=max(1,preferred)
+        if available is not None:
+            while columns>1:
+                widths=[max((control.minimumSizeHint().width() for control in self.controls[i::columns]),default=0)
+                        for i in range(columns)]
+                if sum(widths)+(columns-1)*self.horizontalSpacing()<=available:break
+                columns-=1
         if columns==self._columns:return
         for control in self.controls:self.removeWidget(control)
         for index in range(max(4,self._columns or 0)):
@@ -206,14 +210,19 @@ class NamingPage(W.QWidget):
         outer = W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(14)
         head = W.QHBoxLayout(); titles = W.QVBoxLayout()
         self.title = label('İsimlendirme tasarımcısı', 'title'); titles.addWidget(self.title)
-        titles.addWidget(label('Bileşenleri seçin, sıralayın. Sonucu uygulamadan önce görün.', 'muted'))
+        titles.addWidget(label('Dosya adlarını uygulamadan önce önizleyin.', 'muted'))
         head.addLayout(titles,1); outer.addLayout(head)
+        # All primary file-entry actions share the left-aligned row below the title.
+        self.file_entry_toolbar=W.QHBoxLayout();self.file_entry_toolbar.setSpacing(8)
+        self.add_button=button('Dosya / klasör / ZIP / RAR ekle',self.add,'primary')
+        self.file_entry_toolbar.addWidget(self.add_button);self.file_entry_toolbar.addStretch()
+        outer.addLayout(self.file_entry_toolbar)
         split = W.QHBoxLayout(); split.setSpacing(14); outer.addLayout(split, 1)
         main = W.QVBoxLayout(); main.setSpacing(12); split.addLayout(main, 1)
         files, fl = card(); main.addWidget(files, 1)
         fl.setSpacing(9); self.file_tools_layout = fl
         row = W.QHBoxLayout(); row.addWidget(label('Dosyalarınız', 'section')); row.addStretch()
-        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); self.add_button = button('Dosya / klasör / ZIP / RAR ekle', self.add, 'primary'); row.addWidget(self.add_button); fl.addLayout(row)
+        self.count = label('0 dosya', 'muted'); row.addWidget(self.count); fl.addLayout(row)
         self.apply_button = button('Onayla ve uygula', self.apply, 'primary')
         self.files = DropTable(); self.files.setHorizontalHeaderLabels(['', 'MEVCUT DOSYA', 'YENİ AD / HEDEF', 'DURUM'])
         self.files.verticalHeader().hide(); self.files.setShowGrid(False)
@@ -242,7 +251,7 @@ class NamingPage(W.QWidget):
         self.component_summary=label('','muted');self.component_summary.setSizePolicy(W.QSizePolicy.Policy.Ignored,W.QSizePolicy.Policy.Preferred);fieldlayout.addWidget(self.component_summary)
         self.components_dialog=W.QDialog(self);self.components_dialog.setWindowTitle('Dosya adı bileşenleri');self.components_dialog.resize(620,700)
         editor_layout=W.QVBoxLayout(self.components_dialog);editor_layout.setContentsMargins(24,24,24,24);editor_layout.setSpacing(14);editor_layout.addWidget(label('Sürükleyin, sıralayın, kullanacaklarınızı seçin.','section'))
-        editor_layout.addWidget(label('Seçimler canlı önizlemeye yansır. Kalıcı saklamak için Profili kaydet düğmesini kullanın.','muted',True))
+        editor_layout.addWidget(label('Değişiklikler önizlemede gösterilir.','muted',True))
         self.fields = W.QListWidget(); self.fields.setDragDropMode(W.QAbstractItemView.DragDropMode.InternalMove)
         self.fields.setDefaultDropAction(C.Qt.DropAction.MoveAction)
         self.fields.itemChanged.connect(self.refresh); self.fields.model().rowsMoved.connect(self.refresh)
@@ -253,13 +262,18 @@ class NamingPage(W.QWidget):
         pl.addWidget(label('CANLI ÖNİZLEME', 'eyebrow')); self.preview_text = label('', None, True)
         self.preview_text.setObjectName('previewName'); pl.addWidget(self.preview_text)
         self.preview_note = label('Örnek dosya · gerçek dosyalara işlem yapılmaz', 'muted'); pl.addWidget(self.preview_note)
-        profile_body, rl = card(); right = W.QScrollArea(); right.setWidgetResizable(True); right.setWidget(profile_body)
-        right.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Ignored); right.setMinimumHeight(220)
-        right.setFixedWidth(280); self.profile_panel=right; self.content_split=split; split.addWidget(right)
-        rl.setSpacing(4);rl.setContentsMargins(20,16,20,16)
+        right, rl = card()
+        right.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Maximum)
+        self.profile_panel=right; self.content_split=split; split.addWidget(right)
+        split.setAlignment(right,C.Qt.AlignmentFlag.AlignTop)
+        rl.setSpacing(6);rl.setContentsMargins(16,16,16,16)
         rl.addWidget(label('Profil ayarları', 'section'))
         self.kind = combo(['Dizi','Film'], self.change_kind)
         self.profile = combo(list(self.profiles)); self.profile.setEditable(False);self.profile.addItem('Yeni profil oluştur…','create_profile');self.profile.activated.connect(self.profile_activated);self._profile_name=self.profile.currentText()
+        self.profile.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.profile.setMinimumContentsLength(14)
+        self.profile.currentTextChanged.connect(self.profile.setToolTip)
+        self.profile.setToolTip(self.profile.currentText())
         self.separator = combo([' - ','.',' ','_'], self.refresh)
         self.group_separator=combo(['-','.','Bileşen ayırıcısı'],self.refresh)
         self.folder = combo(FOLDERS, self.refresh)
@@ -268,9 +282,9 @@ class NamingPage(W.QWidget):
         self.folder.hide()
         rl.addWidget(label('Dosyalar mevcut klasörlerinde kalır. Klasör taşıma için Arşiv Düzenleyici’yi kullanın.','muted',True))
         self.year = W.QCheckBox('Yayın yılını paranteze al'); self.year.toggled.connect(self.refresh); rl.addWidget(self.year)
-        self.sync_title=W.QCheckBox('Adlandırırken MKV iç başlığını eşitle');rl.addWidget(self.sync_title)
+        self.sync_title=W.QCheckBox('MKV iç başlığını eşitle');self.sync_title.setToolTip('Adlandırırken MKV iç başlığını da eşitle.');rl.addWidget(self.sync_title)
         self.subtitles = W.QCheckBox('Altyazıyı videoyla adlandır'); self.subtitles.toggled.connect(self.refresh); self.subtitles.setToolTip('Aynı klasörde videoyla aynı temel adı taşıyan altyazılar yeni video adına uyar. Adları farklıysa Altyazı Stüdyosu → Video–altyazı eşleştir bölümünü kullanın.'); rl.addWidget(self.subtitles)
-        rl.addWidget(label('Örnek: Film.mkv ile Film.tr.srt birlikte yeniden adlandırılır. Altyazı metni değişmez.','muted',True))
+        rl.addWidget(label('Eş altyazı adları birlikte güncellenir.','muted',True))
         rl.addWidget(button('Eşleşen altyazıları incele', self.subtitle_preview))
         rl.addWidget(button('Seçili profili güncelle', self.save_profile))
         rl.addStretch()
@@ -291,6 +305,18 @@ class NamingPage(W.QWidget):
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if hasattr(self,'component_summary'):self.update_component_summary()
+
+    def fit_profile_panel(self, available):
+        panel=self.profile_panel;split=self.content_split
+        width=max(panel.minimumSizeHint().width(), min(340,max(254,round(available*.26))))
+        side_by_side=available-width-split.spacing()>=475
+        split.setDirection(W.QBoxLayout.Direction.LeftToRight if side_by_side else W.QBoxLayout.Direction.TopToBottom)
+        panel.setFixedWidth(width if side_by_side else available)
+        split.setAlignment(panel,C.Qt.AlignmentFlag.AlignTop)
+        left=available-width-split.spacing() if side_by_side else available
+        padding=self.file_tools_layout.contentsMargins()
+        for grid in (self.command_grid,self.file_actions):
+            grid.reflow(left-padding.left()-padding.right())
 
     def update_component_summary(self):
         text='  ›  '.join(FIELDS[key] for key in self.current()['fields']) or 'Henüz bileşen seçilmedi'
@@ -529,7 +555,7 @@ class StudioPage(W.QWidget):
     def __init__(self,owner,column=False):
         super().__init__(); self.owner=owner; self.path=None; self.cues=[]; self.history=[]; self.future=[]; self.saved_raw=None; self.saved_cues=[]; self.active_row=-1
         outer=W.QVBoxLayout(self); outer.setContentsMargins(0,0,0,0); outer.setSpacing(14)
-        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Metni düzenleyin, zamanlamayı kontrol edin. Orijinali koruyarak kaydedin.','muted')); head.addLayout(titles,1)
+        head=W.QHBoxLayout(); titles=W.QVBoxLayout(); titles.addWidget(label('Altyazı Stüdyosu','title')); titles.addWidget(label('Satırları düzenleyin ve önizleyin.','muted')); head.addLayout(titles,1)
         if not column:outer.addLayout(head)
         self.inputs=[]
         queue=W.QHBoxLayout();queue.setSpacing(8)
@@ -584,7 +610,10 @@ class StudioPage(W.QWidget):
         self.format_action.setMaxVisibleItems(20)
         self.format_action.activated.connect(self.apply_format)
         tools.addWidget(self.format_action,2)
-        self.format_scope = combo(['Seçili tablo satırları','Seçili metin','Satırın tamamı','İmleç konumu','Metnin başı','Metnin sonu'])
+        from ScopeCombo import ScopeCombo
+        self.format_scope = ScopeCombo()
+        self.format_scope.addItems(['Seçili tablo satırları','Seçili metin','Satırın tamamı','İmleç konumu','Metnin başı','Metnin sonu'])
+        self.format_scope.setToolTip('Uygulama yeri: seçili metin, satır, imleç veya metnin başı/sonu. Seçili kapsam korunur.')
         self.lines.cellClicked.connect(self.format_table_selection)
         self.text.selectionChanged.connect(self.format_text_selection)
         tools.addWidget(self.format_scope,1)
@@ -1071,13 +1100,27 @@ class MainWindow(W.QMainWindow):
         self.logo_label.setAlignment(C.Qt.AlignmentFlag.AlignCenter);self.logo_label.setFixedHeight(48);sl.addWidget(self.logo_label)
         self.brand_name=label('MediAsist');self.brand_name.setObjectName('brandName');self.brand_name.setAlignment(C.Qt.AlignmentFlag.AlignCenter);self.brand_name.setFixedHeight(26);sl.addWidget(self.brand_name);sl.addSpacing(4)
         self.nav={}
-        for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','Kurtarma Merkezi']:
+        for text in ['Arşiv Düzenleyici','İsimlendirme','Altyazı Stüdyosu','MKV Merkezi','İşlem Merkezi','Kurtarma Merkezi']:
             b=button(text,lambda checked=False,n=text:self.navigate(n),'nav'); b.setCheckable(True); sl.addWidget(b); self.nav[text]=b
         sl.addStretch();self.sidebar_layout=sl;self.settings_button=button('Ayarlar',self.show_settings);sl.addWidget(self.settings_button);self.install_button=button('Bileşenler',self.show_installation_status,tooltip='Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.');sl.addWidget(self.install_button)
         from update_ui import display_version
         from update_config import CONFIG
-        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');sl.addWidget(self.version_label)
         self.update_button=button('Güncellemeler',lambda:None,tooltip='Güncellemeleri kontrol et; yeni sürüm varsa güncelleştir.');sl.addWidget(self.update_button)
+        self.version_label=label(display_version(CONFIG['version']),'muted');self.version_label.setObjectName('sidebar_version');self.version_label.setAlignment(C.Qt.AlignmentFlag.AlignLeft|C.Qt.AlignmentFlag.AlignVCenter)
+        # Installed release version opens its matching published Windows installer.
+        from html import escape as html_escape
+        from urllib.parse import quote
+        release_version=CONFIG['version'];release_tag=CONFIG['tag_prefix']+release_version
+        installer_name=CONFIG['asset_prefix']+'-'+release_version+'-Setup-x64.exe'
+        installer_url=('https://github.com/'+CONFIG['repository']+'/releases/download/'
+                       +quote(release_tag,safe='')+'/'+quote(installer_name,safe=''))
+        self.version_label.setTextFormat(C.Qt.TextFormat.RichText)
+        self.version_label.setText('<a href="'+html_escape(installer_url,quote=True)+'">'+html_escape(display_version(release_version))+'</a>')
+        self.version_label.setOpenExternalLinks(True)
+        self.version_label.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.version_label.setToolTip('Bu sürümün Windows kurulum dosyasını GitHub üzerinden indir.')
+        self.version_label.setCursor(C.Qt.CursorShape.PointingHandCursor)
+        sl.addWidget(self.version_label)
         for control in (self.settings_button,self.install_button):
             control.setCheckable(True)
             control.setObjectName('sidebar_action')
@@ -1089,7 +1132,8 @@ class MainWindow(W.QMainWindow):
         self.stop_button=button('Durdur',self.stop_task)
         self.statusBar().addPermanentWidget(self.stop_button);self.stop_button.hide()
         self.notice_panel=W.QFrame();self.notice_panel.setObjectName('card');nl=W.QHBoxLayout(self.notice_panel)
-        self.notice_text=W.QPlainTextEdit();self.notice_text.setReadOnly(True);self.notice_text.setMaximumHeight(125);nl.addWidget(self.notice_text,1)
+        self.notice_text=W.QLabel();self.notice_text.setWordWrap(False);self.notice_text.setObjectName('noticeText');self.notice_text.setMaximumHeight(32);nl.addWidget(self.notice_text,1)
+        self.notice_panel.setMaximumHeight(54)
         nl.addWidget(button('Kapat',self.notice_panel.hide));wl.addWidget(self.notice_panel);self.notice_panel.hide()
         self.stack=W.QStackedWidget(); self.stack.setContentsMargins(18,18,18,12); wl.addWidget(self.stack,1); outer.addWidget(workspace,1)
         from ModernModuller import ReviewPage,MKVPage,RecoveryPage,ArchivePage,wire_naming
@@ -1107,7 +1151,9 @@ class MainWindow(W.QMainWindow):
         from OtomatikSenkronEkrani import AutoSyncPage
         self.auto_sync=AutoSyncPage(self);self.studio_tabs.addTab(self.auto_sync,'Toplu senkron');self.studio_tabs.setTabToolTip(2,'Birden fazla altyazıyı ses analiziyle otomatik senkronla')
         self.mkv=MKVPage(self); self.recovery=RecoveryPage(self)
-        for name,widget in [('Arşiv Düzenleyici',self.archive),('İsimlendirme',self.naming),('Altyazı Stüdyosu',self.studio_tabs),('MKV Merkezi',self.mkv),('Kurtarma Merkezi',self.recovery)]:
+        from IslemMerkezi import OperationCenter
+        self.operation_center=OperationCenter(self)
+        for name,widget in [('Arşiv Düzenleyici',self.archive),('İsimlendirme',self.naming),('Altyazı Stüdyosu',self.studio_tabs),('MKV Merkezi',self.mkv),('İşlem Merkezi',self.operation_center),('Kurtarma Merkezi',self.recovery)]:
             self.pages[name]=widget; widget.setObjectName('workspace')
             scroll=W.QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(widget); scroll.setMinimumWidth(0)
             self.stack.addWidget(scroll)
@@ -1127,14 +1173,23 @@ class MainWindow(W.QMainWindow):
 
     def show_notice(self,title,text,level='info',scope=None):
         self._notice_scope=scope or getattr(self,'current_menu',None)
-        self.notice_text.setPlainText(title+'\n'+str(text));self.notice_panel.show()
+        summary=str(title)+' · '+str(text).replace('\n',' ')[:160]
+        self.notice_text.setText(summary);self.notice_text.setToolTip(str(text));self.notice_panel.show()
         self.notice_panel.setAccessibleName(title)
         self.statusBar().showMessage(title,7000)
 
     def show_auxiliary(self,name,widget):
         old=self.aux_wrappers.get(name)
         scroll=W.QScrollArea();scroll.setWidgetResizable(True);widget.setObjectName('workspace');scroll.setWidget(widget)
-        self.aux_wrappers[name]=scroll;self.stack.addWidget(scroll)
+        # One consistent navigation control for every auxiliary workspace.
+        shell=W.QWidget();shell.setObjectName('workspace')
+        shell_layout=W.QVBoxLayout(shell);shell_layout.setContentsMargins(10,8,10,8);shell_layout.setSpacing(4)
+        back=button('← Geri',self.return_to_workspace,tooltip='Önceki ana çalışma alanına dön.')
+        back.setAccessibleName('Geri');back.setObjectName('auxiliaryBack')
+        navigation=W.QHBoxLayout();navigation.addWidget(back);navigation.addStretch()
+        shell_layout.addLayout(navigation);shell_layout.addWidget(scroll,1)
+        shell.auxiliary_back_button=back
+        self.aux_wrappers[name]=shell;self.stack.addWidget(shell)
         if old is not None:self.stack.removeWidget(old);old.deleteLater()
         self.navigate(name)
 
@@ -1146,20 +1201,27 @@ class MainWindow(W.QMainWindow):
         show_settings(self)
 
     def adapt_layouts(self):
-        if not hasattr(self,'archive'):return
+        # QTimer callbacks can run after Qt has destroyed child C++ widgets.
+        # A Python attribute can still hold an invalid Shiboken wrapper.
+        if not hasattr(self,'archive') or not shiboken6.isValid(self):return
+        required=('studio_tabs','studio','review','pairing','auto_sync',
+                  'studio_workspace','naming','archive','mkv','recovery')
+        for name in required:
+            widget=getattr(self,name,None)
+            if widget is None or not shiboken6.isValid(widget):return
         active_tab=self.studio_tabs.currentWidget()
         for page in [self.studio,self.review,self.pairing,self.auto_sync]:
             visible=(active_tab is self.studio_workspace and page in (self.studio,self.review)) or active_tab is page
             page.setSizePolicy(W.QSizePolicy.Policy.Expanding if visible else W.QSizePolicy.Policy.Ignored,
                                W.QSizePolicy.Policy.Preferred if visible else W.QSizePolicy.Policy.Ignored)
-        compact=self.width()<1150
-        for page in [self.naming,self.archive]:
-            panel=page.profile_panel;split=page.content_split
-            split.setDirection(W.QBoxLayout.Direction.LeftToRight)
-            width=round(getattr(page,'profile_width',280)*max(.72,min(1.12,self.width()/1672)));panel.setMinimumWidth(width);panel.setMaximumWidth(width)
+        panel=self.archive.profile_panel
+        width=round(self.archive.profile_width*max(.72,min(1.12,self.width()/1672)))
+        panel.setFixedWidth(width)
+        viewport=self.page_wrappers['İsimlendirme'].viewport()
+        if viewport.width()>0:self.naming.fit_profile_panel(viewport.width())
         for page in [self.naming,self.archive,self.studio_tabs,self.mkv,self.recovery]:
             for grid in page.findChildren(W.QGridLayout):
-                if isinstance(grid,ActionGrid):grid.reflow()
+                if isinstance(grid,ActionGrid) and grid not in (self.naming.command_grid,self.naming.file_actions):grid.reflow()
             for box in page.findChildren(W.QHBoxLayout):
                 widgets=[box.itemAt(i).widget() for i in range(box.count()) if box.itemAt(i).widget() is not None]
                 if sum(isinstance(w,W.QPushButton) for w in widgets)<3:continue
@@ -1174,9 +1236,11 @@ class MainWindow(W.QMainWindow):
         super().resizeEvent(event)
         if hasattr(self,'archive'):self.adapt_layouts()
 
-    def show_installation_status(self):
+    def show_installation_status(self, prompt_missing=False):
+        if 'Bileşenler' in self.aux_wrappers:
+            self.navigate('Bileşenler');return
         from ModernModuller import show_installation_status
-        show_installation_status(self)
+        show_installation_status(self, prompt_missing=prompt_missing)
 
     def navigate(self,name):
         if name!=getattr(self,'current_menu',None):self.clear_page_notice()
@@ -1281,11 +1345,12 @@ class MainWindow(W.QMainWindow):
             self.statusBar().showMessage('Önce devam eden işlemi tamamlayın.',6000);return False
         from ModernModuller import Task
         worker=Task(function,self);self._task=worker;state={}
+        self.operation_center.record('Sürüyor','İşlem başlatıldı.')
         self.stack.setEnabled(False)
         if hasattr(self,'archive'):self.archive.archive_check_button.setText('İşlem sürüyor…')
         for b in self.nav.values():b.setEnabled(False)
         self.stop_button.show();self.stop_button.setEnabled(True)
-        worker.progress.connect(lambda text:self.statusBar().showMessage(text))
+        worker.progress.connect(lambda text:(self.statusBar().showMessage(text),self.operation_center.record('Sürüyor',text)))
         worker.result.connect(lambda result:state.update(result=result))
         worker.error.connect(lambda error:state.update(error=error))
         def finished():
@@ -1293,8 +1358,11 @@ class MainWindow(W.QMainWindow):
             if hasattr(self,'archive'):self.archive.archive_check_button.setText('Arşivi kontrol et')
             for b in self.nav.values():b.setEnabled(True)
             worker.deleteLater()
-            if 'error' in state:W.QMessageBox.warning(self,'İşlem tamamlanamadı',state['error'])
+            if 'error' in state:
+                self.operation_center.record('Hata',state['error'])
+                W.QMessageBox.warning(self,'İşlem tamamlanamadı',state['error'])
             else:
+                self.operation_center.record('Durduruldu' if worker.cancel.is_set() else 'Başarılı','İşlem tamamlandı.')
                 self.statusBar().showMessage('Durduruldu; tamamlanan dosyaların sonuçları korundu.' if worker.cancel.is_set() else 'İşlem tamamlandı.',6000)
                 try:completed(state.get('result'))
                 except Exception as exc:W.QMessageBox.warning(self,'Sonuç görüntülenemedi',str(exc))
@@ -1305,6 +1373,12 @@ class MainWindow(W.QMainWindow):
             self._task.cancel.set();self.stop_button.setEnabled(False);self.statusBar().showMessage('Durdurma istendi; güvenli durma noktası bekleniyor.')
 
     def closeEvent(self,event):
+        # Component workers are owned by this window; do not destroy a live QThread.
+        if any(task.isRunning() for attr in ('_external_component_tasks','_component_status_tasks')
+               for task in getattr(self,attr,[])):
+            self.statusBar().showMessage('Bileşen denetimi/indirimi sürerken pencere kapatılamaz.', 5000)
+            event.ignore()
+            return
         if getattr(self,'_inline_panels',[]):
             self.statusBar().showMessage('Önce açık formu uygulayın veya Vazgeç / geri dön ile kapatın.',7000);event.ignore();return
         if getattr(getattr(self,'poster_panel',None),'busy',False):
@@ -1332,8 +1406,11 @@ def configure_app(app):
     for filename in ['calibri.ttf','calibrib.ttf','calibrii.ttf','calibril.ttf','SegUIVar.ttf','segoeui.ttf','segoeuib.ttf','seguisb.ttf','segoeuii.ttf','seguisym.ttf']:
         if (fonts/filename).is_file(): G.QFontDatabase.addApplicationFont(str(fonts/filename))
     family = 'Calibri' if 'Calibri' in G.QFontDatabase.families() else 'Segoe UI'
-    font = G.QFont(family,11); font.setHintingPreference(G.QFont.HintingPreference.PreferNoHinting); app.setFont(font)
-    app.setStyle('Fusion');app.setProperty('mediasist_theme',None)
+    font = G.QFont(family,10)
+    font.setHintingPreference(G.QFont.HintingPreference.PreferDefaultHinting)
+    app.setFont(font)
+    if os.name!='nt':app.setStyle('Fusion')
+    app.setProperty('mediasist_theme',None)
     app.setApplicationName('MediAsist');app.setOrganizationName('MediAsist')
     app.setWindowIcon(G.QIcon(str(ASSETS/'tasarim'/'MediAsist.ico')))
     if os.name=='nt':
@@ -1354,6 +1431,10 @@ def main():
     window._updater=install_qt(window,CONFIG,release_updater,auto_check=getattr(sys,'frozen',False))
     if window.preferences['window']=='Son boyutu hatırla' and window.preferences['last_maximized']:window.showMaximized()
     else:window.show()
+    # Setup may request the same in-app component screen that remains
+    # accessible at any time after installation. Never auto-download.
+    if '--bilesen-kurulum' in sys.argv:
+        C.QTimer.singleShot(0, lambda: window.show_installation_status(prompt_missing=True))
     return app.exec()
 
 if __name__=='__main__': sys.exit(main())

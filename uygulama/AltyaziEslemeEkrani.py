@@ -14,7 +14,7 @@ class PairPage(W.QWidget):
         outer.addWidget(label('Adlandırma yönünü seçin. Altyazılar her iki yönde de videonun klasörüne gider. ZIP / RAR asılları korunur.','muted',True))
         direction=W.QHBoxLayout();direction.addWidget(label('Eşleştirme yönü','section'));self.direction=W.QComboBox();self.direction.addItems(['Altyazı videonun adını alsın','Video altyazının adını alsın']);direction.addWidget(self.direction,1);outer.addLayout(direction)
         bar=W.QHBoxLayout()
-        for text,fn in [('Video ekle',lambda:self.add_files(True)),('Altyazı ekle',lambda:self.add_files(False)),('Klasör ekle',self.add_folder),('Listeleri temizle',self.clear)]:bar.addWidget(button(text,fn))
+        for text,fn in [('Video ekle',lambda:self.add_files(True)),('Altyazı ekle',lambda:self.add_files(False)),('Klasör ekle',self.add_folder),('Sezon denetimi',self.season_audit),('Listeleri temizle',self.clear)]:bar.addWidget(button(text,fn))
         bar.addStretch();outer.addLayout(bar)
         split=W.QSplitter(C.Qt.Orientation.Horizontal);self.pair_split=split;split.setChildrenCollapsible(False)
         f,fl=card();fl.addWidget(label('Videolar','section'));self.media=W.QListWidget();fl.addWidget(self.media);split.addWidget(f)
@@ -29,6 +29,23 @@ class PairPage(W.QWidget):
         matchbar=ActionGrid([button('Elle eşleştir',self.manual_pair),button('Otomatik eşleştir',self.automatic),button('Tümünü seç / kaldır',self.toggle),button('Onayla ve uygula',self.apply,'primary',tooltip='Seçilen yönde adlandırır; altyazıları videoların yanına taşır. Önce son işlem planını gösterir.')],columns=2);self.match_actions=matchbar;fl.addLayout(matchbar)
         outer.addWidget(label('Video kendi klasöründe kalır; altyazı yanına kaydedilir. Mevcut dosyaların üzerine yazılmaz.','muted',True))
         self.note=label('Dosyaları veya klasörleri bu alana sürükleyebilirsiniz. Belirsiz eşleşmeler uygulanmaz.','muted',True);outer.addWidget(self.note)
+    def season_audit(self):
+        """Mevcut arka plan görev altyapısı üzerinden salt okunur sezon taraması."""
+        if getattr(self.owner, '_task', None) is not None:
+            W.QMessageBox.information(self, 'İşlem devam ediyor',
+                'Önce devam eden işlemi bitirin veya Durdur düğmesine basın.')
+            return
+        folder = W.QFileDialog.getExistingDirectory(self, 'Denetlenecek sezon klasörü')
+        if not folder:
+            return
+        from SezonAltyaziDenetimi import analyze_season
+        def completed(result):
+            from SezonDenetimPaneli import SezonDenetimPaneli
+            self._season_report_panel = SezonDenetimPaneli(self.owner, result)
+            self._season_report_panel.show()
+            self._season_report_panel.raise_()
+        self.owner.run_task(lambda cancel, progress: analyze_season(folder, cancel, progress), completed)
+
     def add_files(self,video):
         ext=VIDEO if video else SUB|{'.zip','.rar','.r??'}
         paths,_=W.QFileDialog.getOpenFileNames(self,'Videolar' if video else 'Altyazılar','','Dosyalar ('+' '.join('*'+x for x in sorted(ext))+')')

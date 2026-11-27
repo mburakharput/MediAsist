@@ -1,9 +1,5 @@
 name: Prepare reviewed release draft
 on:
-  workflow_run:
-    workflows: ['Windows candidate']
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       build_run_id:
@@ -15,7 +11,7 @@ permissions:
   actions: read
 jobs:
   review-draft:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

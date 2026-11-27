@@ -3,15 +3,15 @@ REFERENCE_STYLE = '''
 QFrame#referenceFileBar { background: white; border: 1px solid #e4ebf1; border-radius: 6px; }
 QFrame#referenceEditor { background: white; border: 1px solid #e4ebf1; border-radius: 6px; }
 QFrame#referenceTransport { background: #192b3c; border-radius: 0; }
-QLabel#transportClock { color: white; font-size: 11px; }
+QLabel#transportClock { color: white; font-size: 8pt; }
 QToolButton[transportControl="true"] { background: transparent; color: white; border: none; padding: 3px; }
 QPushButton[referenceSidebarAction="true"] { text-align: left; border-color: transparent; }
 
-QWidget { font-family: "Segoe UI", "Calibri"; font-size: 15px; color: #102e49; }
+QWidget { font-family: "Segoe UI", "Calibri"; font-size: 11pt; color: #102e49; }
 QMainWindow, QWidget#workspace { background: #f5f8fb; }
 QFrame#card { background: white; border: 1px solid #e4ebf1; border-radius: 9px; }
-QLabel#title { color: #102e49; font-weight: 700; font-size: 32px; }
-QLabel#section { color: #102e49; font-weight: 600; }
+QLabel#title { color: #102e49; font-weight: 700; font-size: 18pt; }
+QLabel#section { color: #102e49; font-weight: 600; font-size: 12pt; }
 QPushButton { background: white; border: 1px solid #c9d8e2; border-radius: 6px; color: #102e49; }
 QPushButton:hover { background: #e6f8fa; border-color: #70a9bc; }
 QPushButton:pressed { background: #007f92; color: white; border-color: #007f92; }
@@ -19,7 +19,7 @@ QPushButton#primary, QPushButton#accent { background: #007f92; border: 1px solid
 QPushButton#primary:hover, QPushButton#accent:hover { background: #006b7b; border-color: #006b7b; color: white; }
 QPushButton#primary:pressed, QPushButton#accent:pressed { background: #006b7b; border-color: #006b7b; color: white; }
 QPushButton:disabled, QPushButton#primary:disabled, QPushButton#accent:disabled { background: #f0f5f8; color: #7c8d9e; border-color: #e0e8ee; }
-QPushButton#nav { font-size: 16px; background: white; color: #102e49; border: 1px solid transparent; border-radius: 6px; padding: 14px 16px; }
+QPushButton#nav { font-size: 12pt; background: white; color: #102e49; border: 1px solid transparent; border-radius: 6px; padding: 14px 16px; }
 QPushButton#nav:hover { background: #e6f8fa; border-color: #b6dfe5; }
 QPushButton#nav:checked { background: #007f92; color: white; border: 1px solid #007f92; padding: 14px 16px; font-weight: 600; }
 QPushButton#nav:checked:hover { background: #006b7b; border-color: #006b7b; color: white; }
