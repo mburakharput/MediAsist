@@ -1,0 +1,22 @@
+{
+  "notice": "Test fixture generated with Node.js Ed25519; no private key retained. Not a release.",
+  "repository": "fixture-owner/fixture-releases",
+  "public_key": "2279cd1c5aa1b82c77c77e771be746216f869788d5fd84466c148c0c4bf84b02",
+  "manifest": "{\"schema\":1,\"app\":\"MediAsist\",\"version\":\"2026.12.13\",\"tag\":\"MediAsist-v2026.12.13\",\"name\":\"Custom-Installer-x64.exe\",\"size\":29,\"sha256\":\"306c0ef4db442f13dbd4ce0a83cac90b985fa28240bef5e74de4eb7608889b5d\"}",
+  "signature": "eee64b79c4f9bdf934b83ab0a82b59988bab16bd54e17689170e7b6e457d4ae07f882148662ecfccba2e59283f55f12a88b63dd21517af5098f5676002776502",
+  "release": {
+    "tag_name": "MediAsist-v2026.12.13",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "Custom-Installer-x64.exe",
+        "state": "uploaded",
+        "size": 29,
+        "digest": "sha256:306c0ef4db442f13dbd4ce0a83cac90b985fa28240bef5e74de4eb7608889b5d",
+        "browser_download_url": "https://github.com/fixture-owner/fixture-releases/releases/download/MediAsist-v2026.12.13/Custom-Installer-x64.exe"
+      }
+    ]
+  },
+  "payload": "TEST ONLY, not an executable\n"
+}

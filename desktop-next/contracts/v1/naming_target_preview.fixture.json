@@ -1,0 +1,500 @@
+[
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.MKV",
+    "metadata": {
+      "title": "Bir: Film",
+      "season": "1",
+      "number": "2",
+      "number_last": "4",
+      "episode_title": "İlk / Son",
+      "codec": "x265_HEVC",
+      "group": "[i_c]"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode",
+        "episode_title",
+        "codec",
+        "group"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": "Girdi/Bir.Film.S01E02-E04.İlk.Son.x265.HEVC-[i_c].MKV"
+  },
+  {
+    "kind": "Film",
+    "source": "Girdi/video.mp4",
+    "metadata": {
+      "title": "NUL",
+      "year": "2025",
+      "episode_title": "ignore",
+      "codec": "X264",
+      "group": "ABC"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "year",
+        "episode_title",
+        "codec",
+        "group"
+      ],
+      "separator": " - ",
+      "folder": "Klasörleme yok",
+      "group_separator": "Bileşen ayırıcısı",
+      "year_parentheses": true
+    },
+    "expected": "Girdi/_NUL - (2025) - x264 - AVC - ABC.mp4"
+  },
+  {
+    "kind": "Dizi",
+    "source": "sample.srt",
+    "metadata": {
+      "title": "Dizi Adı",
+      "season": "٠",
+      "number": "٠٣",
+      "group": "Grup"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "season_code",
+        "episode_code",
+        "group"
+      ],
+      "separator": "_",
+      "folder": "Klasörleme yok",
+      "group_separator": "."
+    },
+    "expected": "Dizi_Adı_S00_E03.Grup.srt"
+  },
+  {
+    "kind": "Film",
+    "source": ".hidden",
+    "metadata": {
+      "title": "Ankara"
+    },
+    "profile": {
+      "fields": [
+        "title"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": "Ankara"
+  },
+  {
+    "kind": "Dizi",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "Dizi",
+      "season": "1",
+      "number": "2",
+      "number_last": "2"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Film",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "Film"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "title"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Film",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "Film",
+      "group": "../escape"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "group"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Film",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "Film"
+    },
+    "profile": {
+      "fields": [
+        "year"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Dizi",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "Film",
+      "season": "1",
+      "number": "2"
+    },
+    "profile": {
+      "fields": [
+        "episode",
+        "season_code"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Film",
+    "source": "video.mkv",
+    "metadata": {
+      "title": "<>"
+    },
+    "profile": {
+      "fields": [
+        "title"
+      ],
+      "separator": ".",
+      "folder": "Klasörleme yok"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Dizi ve sezon"
+    },
+    "expected": "Girdi/Bir Dizi (2020–2024)/Bir Dizi S02 (2022)/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Yalnız sezon",
+      "include_series_folder": true,
+      "include_season_folder": false
+    },
+    "expected": "Girdi/Bir Dizi (2020–2024)/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel Arşiv Formatım"
+    },
+    "expected": "Girdi/Bir Dizi (2020–2024)/Bir Dizi S02 (2022)/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Standart Sezon Düzeni"
+    },
+    "expected": "Girdi/Bir Dizi/Season 02/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Türkçe Klasörleme",
+      "include_series_folder": false
+    },
+    "expected": "Girdi/Sezon 02/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "0",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Kompakt Düzen",
+      "special_template": "Özel {season}"
+    },
+    "expected": "Girdi/Bir Dizi/Özel S00/Bir.Dizi.S00E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Mini dizi / tek sezon / belgesel",
+      "include_season_folder": true
+    },
+    "expected": "Girdi/Bir Dizi (2020)/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel şablon",
+      "root_template": "{{Arşiv}} {title:}",
+      "season_template": "{season_number} ({year})"
+    },
+    "expected": "Girdi/{Arşiv} Bir Dizi/02 (2024)/Bir.Dizi.S02E03.mkv"
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel şablon",
+      "root_template": "{title"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel şablon",
+      "root_template": "{title!r}"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel şablon",
+      "root_template": "../{title}"
+    },
+    "expected": null
+  },
+  {
+    "kind": "Film",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2024",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Özel şablon",
+      "root_template": "{title}",
+      "include_series_folder": false
+    },
+    "expected": null
+  },
+  {
+    "kind": "Dizi",
+    "source": "Girdi/video.mkv",
+    "metadata": {
+      "title": "Bir Dizi",
+      "year": "2024",
+      "start_year": "2020",
+      "end_year": "2019",
+      "season_first": "2022",
+      "season_last": "2022",
+      "season": "2",
+      "number": "3"
+    },
+    "profile": {
+      "fields": [
+        "title",
+        "episode"
+      ],
+      "separator": ".",
+      "folder": "Dizi ve sezon"
+    },
+    "expected": null
+  }
+]

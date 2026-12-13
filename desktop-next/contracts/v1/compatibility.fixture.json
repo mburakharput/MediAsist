@@ -1,0 +1,101 @@
+[
+  {
+    "name": "request",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n",
+    "valid": true
+  },
+  {
+    "name": "CRLF request",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\r\n",
+    "valid": true
+  },
+  {
+    "name": "wrong version",
+    "line": "{\"schemaVersion\":2,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n",
+    "valid": false
+  },
+  {
+    "name": "unknown field",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{},\"extra\":0}\n",
+    "valid": false
+  },
+  {
+    "name": "duplicate request ID",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r0\",\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n",
+    "valid": false
+  },
+  {
+    "name": "invalid payload",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":null}\n",
+    "valid": false
+  },
+  {
+    "name": "malformed JSON",
+    "line": "{\n",
+    "valid": false
+  },
+  {
+    "name": "oversized",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n",
+    "valid": false,
+    "maxBytes": 8
+  },
+  {
+    "name": "unterminated",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}",
+    "valid": false
+  },
+  {
+    "name": "two lines",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n{\"schemaVersion\":1,\"requestId\":\"r1\",\"operation\":\"fixture.inspect\",\"payload\":{}}\n",
+    "valid": false
+  },
+  {
+    "name": "success",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":true,\"result\":{},\"error\":null}\n",
+    "valid": true,
+    "requestId": "r1"
+  },
+  {
+    "name": "typed failure",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":false,\"result\":null,\"error\":{\"code\":\"conflict\",\"message\":\"Conflict\",\"retryable\":false}}\n",
+    "valid": true,
+    "requestId": "r1"
+  },
+  {
+    "name": "mismatched response ID",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":true,\"result\":{},\"error\":null}\n",
+    "valid": false,
+    "requestId": "r2"
+  },
+  {
+    "name": "both result and error",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":true,\"result\":{},\"error\":{\"code\":\"conflict\",\"message\":\"Conflict\",\"retryable\":false}}\n",
+    "valid": false,
+    "requestId": "r1"
+  },
+  {
+    "name": "missing response error",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":true,\"result\":{}}\n",
+    "valid": false,
+    "requestId": "r1"
+  },
+  {
+    "name": "unknown error code",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":false,\"result\":null,\"error\":{\"code\":\"unknown\",\"message\":\"Conflict\",\"retryable\":false}}\n",
+    "valid": false,
+    "requestId": "r1"
+  },
+  {
+    "name": "missing result on failure",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":false,\"error\":{\"code\":\"conflict\",\"message\":\"Conflict\",\"retryable\":false}}\n",
+    "valid": false,
+    "requestId": "r1"
+  },
+  {
+    "name": "duplicate error field",
+    "line": "{\"schemaVersion\":1,\"requestId\":\"r1\",\"ok\":false,\"result\":null,\"error\":{\"code\":\"conflict\",\"message\":\"Conflict\",\"retryable\":false,\"retryable\":true}}\n",
+    "valid": false,
+    "requestId": "r1"
+  }
+]

@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "appName": "MediAsist",
+  "buildVersion": "0.1.0",
+  "migrationStage": "shell"
+}

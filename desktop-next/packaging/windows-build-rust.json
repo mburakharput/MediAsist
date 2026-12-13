@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "application": "MediAsist",
+  "runtime": "rust-tauri-v2",
+  "executable": "MediAsist.exe",
+  "default_mode": "lightweight",
+  "setup_generated": true,
+  "app_id": "{56a9ea1b-5e25-4c9b-acf3-b576dda217d8}",
+  "signing_public_key": "89827de7d64c2802ffc7095d3df77d92c0408090e494f02e98c2a58268fac304"
+}

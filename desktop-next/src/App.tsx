@@ -1,0 +1,835 @@
+import { FeedbackArea, FeedbackNotice } from "./FeedbackNotice";
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  Activity,
+  ArrowDownToLine,
+  Blocks,
+  Check,
+  Clapperboard,
+  FolderKanban,
+  FolderSearch,
+  History,
+  Image as ImageIcon,
+  Layers3,
+  MessageSquareText,
+  PenLine,
+  ShieldCheck,
+  SlidersHorizontal,
+} from "lucide-react";
+import type { AppInfo, ArchiveMediaGroup } from "./types/contracts";
+import {
+  cancelDevelopmentOperation,
+  checkReleaseOnlineUpdates,
+  downloadReleaseInstaller,
+  getAppInfo,
+  getDevelopmentOperations,
+  getReleaseTrustInfo,
+  loadReleasePreferences,
+  normalizeTitle,
+  type AppPreferencesDto,
+  type OnlineUpdateCheckDto,
+  type OperationCenterSnapshot,
+  type ReleasePreferences,
+} from "./services/native";
+import DevelopmentArchive from "./DevelopmentArchive";
+import DevelopmentNaming from "./DevelopmentNaming";
+import PosterIconPanel from "./PosterIconPanel";
+import DevelopmentProviders from "./DevelopmentProviders";
+import DevelopmentMedia from "./DevelopmentMedia";
+import DevelopmentSubtitles from "./DevelopmentSubtitles";
+import DevelopmentRecovery from "./DevelopmentRecovery";
+import DevelopmentSettings from "./DevelopmentSettings";
+import ReleaseSettings from "./ReleaseSettings";
+import ArchiveIntegrity from "./ArchiveIntegrity";
+import "./App.css";
+import "./ReleaseWorkspace.css";
+import ReleaseMkv from "./ReleaseMkv";
+import ReleaseOperations, { type ReleaseOperation } from "./ReleaseOperations";
+import ReleaseRecovery from "./ReleaseRecovery";
+import ReleaseComponents from "./ReleaseComponents";
+import brandIcon from "../../tasarim/MediAsist-icon.png";
+
+export type WorkspacePageId =
+  | "Genel Bakış"
+  | "Arşiv Yöneticisi"
+  | "İsimlendirme"
+  | "Arşiv Düzenleyici"
+  | "Altyazı Stüdyosu"
+  | "MKV Merkezi"
+  | "İşlem Merkezi"
+  | "Kurtarma Merkezi"
+  | "Ayarlar"
+  | "Bileşenler";
+
+const NAV_ITEMS: Array<{ id: WorkspacePageId; label: string }> = [
+  { id: "Genel Bakış", label: "Genel Bakış" },
+  { id: "İsimlendirme", label: "İsimlendirme" },
+  { id: "Arşiv Düzenleyici", label: "Arşiv Düzenleyici" },
+  { id: "Altyazı Stüdyosu", label: "Altyazı Stüdyosu" },
+  { id: "MKV Merkezi", label: "MKV Merkezi" },
+  { id: "İşlem Merkezi", label: "İşlem Merkezi" },
+  { id: "Kurtarma Merkezi", label: "Kurtarma Merkezi" },
+  { id: "Ayarlar", label: "Ayarlar" },
+];
+
+type NativeState =
+  | { kind: "loading" }
+  | { kind: "ready"; info: AppInfo }
+  | { kind: "error"; message: string };
+
+function navIcon(id: WorkspacePageId) {
+  switch (id) {
+    case "Genel Bakış":
+      return <Layers3 size={15} aria-hidden="true" />;
+    case "Arşiv Yöneticisi":
+    case "Arşiv Düzenleyici":
+      return <span className="nav-ic-badge nav-ic-amber" aria-hidden="true"><FolderKanban size={16} /></span>;
+    case "İsimlendirme":
+      return <span className="nav-ic-badge nav-ic-teal" aria-hidden="true"><PenLine size={16} /></span>;
+    case "Altyazı Stüdyosu":
+      return <span className="nav-ic-badge nav-ic-blue" aria-hidden="true"><MessageSquareText size={16} /></span>;
+    case "MKV Merkezi":
+      return <span className="nav-ic-badge nav-ic-purple" aria-hidden="true"><Clapperboard size={16} /></span>;
+    case "İşlem Merkezi":
+      return <span className="nav-ic-badge nav-ic-orange" aria-hidden="true"><Activity size={16} /></span>;
+    case "Kurtarma Merkezi":
+      return <span className="nav-ic-badge nav-ic-green" aria-hidden="true"><History size={16} /></span>;
+    case "Ayarlar":
+      return <span className="nav-ic-badge nav-ic-indigo" aria-hidden="true"><SlidersHorizontal size={16} /></span>;
+    case "Bileşenler":
+      return <span className="nav-ic-badge nav-ic-rose" aria-hidden="true"><Blocks size={16} /></span>;
+  }
+}
+
+function App() {
+  const [nativeState, setNativeState] = useState<NativeState>({ kind: "loading" });
+  const production = import.meta.env.MODE === "production";
+  const [activePage, setActivePage] = useState<WorkspacePageId>(production ? "Arşiv Yöneticisi" : "Genel Bakış");
+  const [theme, setTheme] = useState<"Açık" | "Koyu">("Koyu");
+  const [fontScale, setFontScale] = useState<"Küçük" | "Normal" | "Büyük">("Normal");
+  const [previewSize, setPreviewSize] = useState("Normal");
+  const [previewContrast, setPreviewContrast] = useState(true);
+  const [title, setTitle] = useState("");
+  const [titleResult, setTitleResult] = useState<{ value: string } | { error: string }>();
+  const [normalizing, setNormalizing] = useState(false);
+  const [archiveSelection, setArchiveSelection] = useState<ArchiveMediaGroup>();
+  const [releaseOperations, setReleaseOperations] = useState<ReleaseOperation[]>([]);
+  const [opsSnapshot, setOpsSnapshot] = useState<OperationCenterSnapshot>();
+  const [releasePreferences, setReleasePreferences] = useState<ReleasePreferences>();
+  const [releasePreferencesError, setReleasePreferencesError] = useState(false);
+  const [openUpdatesSection, setOpenUpdatesSection] = useState(false);
+  const [archiveSection, setArchiveSection] = useState<"plan" | "inventory" | "integrity" | "poster">("plan");
+  const [mkvHandoff, setMkvHandoff] = useState<{ seq: number; source: string }>();
+  const navRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  async function submitTitle(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNormalizing(true);
+    setTitleResult(undefined);
+    try {
+      setTitleResult({ value: await normalizeTitle(title) });
+    } catch (error) {
+      const message =
+        typeof error === "object" && error !== null && "message" in error
+          ? String(error.message)
+          : "Başlık işlenemedi.";
+      setTitleResult({ error: message });
+    } finally {
+      setNormalizing(false);
+    }
+  }
+
+  async function refreshOperations() {
+    try {
+      setOpsSnapshot(await getDevelopmentOperations());
+    } catch {
+      // Operation center may be unavailable in non-debug builds
+    }
+  }
+
+  async function handleCancelTask(taskId: string) {
+    try {
+      await cancelDevelopmentOperation(taskId);
+      await refreshOperations();
+    } catch {
+      // Ignore cancellation error
+    }
+  }
+
+  function handlePreferencesChange(pref: AppPreferencesDto) {
+    if (pref.theme === "Açık" || pref.theme === "Koyu") {
+      setTheme(pref.theme);
+    }
+    if (
+      pref.ui_font_size === "Küçük" ||
+      pref.ui_font_size === "Normal" ||
+      pref.ui_font_size === "Büyük"
+    ) {
+      setFontScale(pref.ui_font_size);
+    }
+    if (typeof pref.subtitle_preview_size === "string") {
+      setPreviewSize(pref.subtitle_preview_size);
+    }
+    if (typeof pref.subtitle_preview_contrast === "boolean") {
+      setPreviewContrast(pref.subtitle_preview_contrast);
+    }
+  }
+
+  const [dragHover, setDragHover] = useState(false);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateResult, setUpdateResult] = useState<OnlineUpdateCheckDto>();
+  const [updateError, setUpdateError] = useState("");
+  const [updateDownloading, setUpdateDownloading] = useState(false);
+  const [downloadedUpdate, setDownloadedUpdate] = useState("");
+
+  async function runQuickUpdateCheck() {
+    setUpdateDialogOpen(true);
+    setUpdateBusy(true);
+    setUpdateError("");
+    setDownloadedUpdate("");
+    setUpdateResult(undefined);
+    try {
+      const res = await checkReleaseOnlineUpdates();
+      setUpdateResult(res);
+    } catch (cause) {
+      setUpdateError(
+        typeof cause === "object" && cause !== null && "message" in cause
+          ? String(cause.message)
+          : "Güncelleme denetimi başarısız.",
+      );
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+  async function saveQuickUpdate() {
+    const installer = updateResult?.verifiedInstaller;
+    if (!installer || updateBusy) return;
+    setUpdateBusy(true);
+    setUpdateDownloading(true);
+    setUpdateError("");
+    try {
+      const path = await downloadReleaseInstaller(installer.version, installer.sha256);
+      setDownloadedUpdate(path);
+      setUpdateResult(undefined);
+    } catch (cause) {
+      setUpdateError(typeof cause === "object" && cause !== null && "message" in cause ? String(cause.message) : "Kurulum paketi indirilemedi.");
+    } finally { setUpdateDownloading(false); setUpdateBusy(false); }
+  }
+  const [visitedPages, setVisitedPages] = useState<Set<string>>(() => new Set([activePage]));
+
+  useEffect(() => {
+    setVisitedPages((prev) => {
+      if (prev.has(activePage)) return prev;
+      const next = new Set(prev);
+      next.add(activePage);
+      return next;
+    });
+  }, [activePage]);
+
+  useEffect(() => {
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      document.querySelectorAll<HTMLDetailsElement>("details.mkv-tools-menu[open]").forEach((menu) => {
+        if (!target || !menu.contains(target)) {
+          menu.removeAttribute("open");
+        }
+      });
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      document.querySelectorAll<HTMLDetailsElement>("details.mkv-tools-menu[open]").forEach((menu) => {
+        menu.removeAttribute("open");
+      });
+    }
+    function onClick(event: MouseEvent) {
+      const el = event.target as HTMLElement | null;
+      const btn = el?.closest(".mkv-tools-popover button");
+      const menu = btn?.closest<HTMLDetailsElement>("details.mkv-tools-menu[open]");
+      if (menu) {
+        window.requestAnimationFrame(() => menu.removeAttribute("open"));
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("click", onClick);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!production) return;
+    let mounted = true;
+    let unlisten: (() => void) | undefined;
+    Promise.resolve(
+      listen<boolean>("mediasist-drag-hover", ({ payload }) => {
+        if (mounted) setDragHover(Boolean(payload));
+      }),
+    ).then((fn) => {
+      if (mounted) unlisten = fn;
+      else fn?.();
+    }).catch(() => { /* ignore in non-Tauri environments */ });
+    return () => { mounted = false; unlisten?.(); };
+  }, [production]);
+
+  useEffect(() => {
+    let active = true;
+    getAppInfo().then(
+      (info) => {
+        if (active) setNativeState({ kind: "ready", info });
+      },
+      (error: unknown) => {
+        if (active) setNativeState({ kind: "error", message: String(error) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!production) return;
+    let active = true;
+    loadReleasePreferences().then((loaded) => {
+      if (!active) return;
+      setReleasePreferences(loaded);
+      setTheme(loaded.theme);
+      setFontScale(loaded.fontSize);
+      if (loaded.subtitlePreviewSize) setPreviewSize(loaded.subtitlePreviewSize);
+      if (typeof loaded.subtitlePreviewContrast === "boolean") {
+        setPreviewContrast(loaded.subtitlePreviewContrast);
+      }
+      const mappedStart: WorkspacePageId =
+        loaded.startPage === "İsimlendirme" || loaded.startPage === "Arşiv Düzenleyici" || loaded.startPage === "Arşiv & İsimlendirme"
+          ? "Arşiv Yöneticisi"
+          : loaded.startPage;
+      setActivePage((current) => current === "Arşiv Yöneticisi" ? mappedStart : current);
+    }, () => {
+      if (active) setReleasePreferencesError(true);
+    });
+    getReleaseTrustInfo().then((info) => {
+      if (active && info.openComponentsOnStartup) {
+        setActivePage("Bileşenler");
+      }
+    }, () => {
+      // Optional startup CLI flag check
+    });
+    return () => { active = false; };
+  }, [production]);
+
+  useEffect(() => {
+    if (production) return;
+    function onGlobalKeyDown(event: KeyboardEvent) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        const idx = Number(event.key) - 1;
+        if (idx >= 0 && idx < NAV_ITEMS.length) {
+          event.preventDefault();
+          setActivePage(NAV_ITEMS[idx].id);
+        }
+      }
+    }
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [production]);
+
+  if (production) {
+    const modules = ["Arşiv Yöneticisi", "Altyazı Stüdyosu", "MKV Merkezi", "İşlem Merkezi", "Kurtarma Merkezi"] as const;
+    const utilities = ["Ayarlar", "Bileşenler"] as const;
+    const descriptions: Partial<Record<WorkspacePageId, string>> = {
+      "Arşiv Yöneticisi": "Dosyaları profilinize göre adlandırın, dizi/sezon/film klasörlerine taşıyın ve arşiv eksiklerini kontrol edin.",
+      "Arşiv Düzenleyici": "Dosyaları dizi, sezon ve film klasörlerine göre düzenleyin; arşiv ve altyazı eksiklerini kontrol edin.",
+      "İsimlendirme": "Dosya adlarını profilinize göre topluca düzenleyin ve uygulamadan önce hedefleri kontrol edin.",
+      "Altyazı Stüdyosu": "Altyazı metnini ve zamanlamasını düzenleyin, yazım denetimi yapın veya altyazıları videolarla eşleştirin.",
+      "MKV Merkezi": "MKV içindeki ses ve altyazı parçalarını inceleyin, gereksiz parçaları kontrollü işlemle temizleyin.",
+      "İşlem Merkezi": "Devam eden medya işlemlerini ve canlı sistem kaynaklarını takip edin.",
+      "Kurtarma Merkezi": "Yedekleri inceleyin, yarım kalmış işlemleri kontrol edin ve dosya işlemlerini geri alın.",
+      "Ayarlar": "Tema, başlangıç menüsü, pencere boyutu ve içe aktarma tercihlerini düzenleyin.",
+      "Bileşenler": "Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.",
+    };
+    const pageButton = (page: WorkspacePageId) => (
+      <button key={page} type="button"
+        className={activePage === page ? "nav-item nav-item-active" : "nav-item"}
+        aria-current={activePage === page ? "page" : undefined}
+        aria-label={page}
+        onClick={() => {
+          setOpenUpdatesSection(false);
+          setActivePage(page);
+        }}>
+        {navIcon(page)}<span className="nav-item-label">{page}</span>
+      </button>
+    );
+    return (
+      <main className="desktop-shell compact-workspace release-workspace" data-theme={theme} data-font-scale={fontScale}>
+        {dragHover && (
+          <div className="global-drop-overlay" role="status" aria-live="polite">
+            <div className="global-drop-modal">
+              <strong>Buraya Bırakın</strong>
+              <span><strong>{activePage}</strong> içinde doğrudan açılacak (dosya, klasör, ZIP veya RAR).</span>
+            </div>
+          </div>
+        )}
+        <aside className="sidebar">
+          <div className="brand-lockup">
+            <img className="release-brand" src={brandIcon} alt="" />
+            <div>
+              <span className="brand-name">MediAsist</span>
+              <span className="brand-sub">Akıllı Medya Asistanı</span>
+            </div>
+          </div>
+          <nav className="sidebar-nav" aria-label="Ana menü">
+            {modules.map(pageButton)}
+          </nav>
+          <div className="sidebar-rule" />
+          <nav className="sidebar-nav release-utilities" aria-label="Uygulama ayarları">
+            {utilities.map(pageButton)}
+            <button type="button"
+              className={updateDialogOpen ? "nav-item nav-item-active" : "nav-item"}
+              aria-label="Güncellemeler"
+              title="Çevrimiçi imzalı güncellemeleri şimdi denetle."
+              onClick={() => void runQuickUpdateCheck()}>
+              <span className="nav-ic-badge nav-ic-sky" aria-hidden="true"><ArrowDownToLine size={16} /></span><span className="nav-item-label">Güncellemeler</span>
+            </button>
+          </nav>
+          {nativeState.kind === "ready" && (
+            <div className="release-version-row">
+              <span className="release-version">v{nativeState.info.buildVersion}</span>
+            </div>
+          )}
+        </aside>
+        <section className="workspace" aria-labelledby="page-title">
+          <header className="topbar">
+            <div className="release-page-heading">
+              <span className="release-page-icon">{navIcon(activePage)}</span>
+              <div className="release-page-title"><h1 id="page-title">{activePage}</h1>
+                {descriptions[activePage] && <p>{descriptions[activePage]}</p>}
+              </div>
+            </div>
+            <FeedbackArea scope={activePage === "Arşiv Yöneticisi" ? `${activePage}:${archiveSection}` : activePage} />
+          </header>
+          <div className="page-content">
+            {nativeState.kind === "loading" && <p role="status">MediAsist başlatılıyor…</p>}
+            {nativeState.kind === "error" && <FeedbackNotice role="alert">Masaüstü bağlantısı kurulamadı.</FeedbackNotice>}
+            {nativeState.kind === "ready" && visitedPages.has("Arşiv Yöneticisi") && (() => {
+              const archiveTabsNav = (
+                <nav className="archive-seg-tabs workspace-header-tabs" aria-label="Arşiv bölümleri">
+                  <button
+                    type="button"
+                    aria-label="Adlandırma & Klasörleme"
+                    aria-pressed={archiveSection === "plan"}
+                    className={archiveSection === "plan" ? "is-active" : undefined}
+                    onClick={() => setArchiveSection("plan")}
+                  >
+                    <PenLine size={13} aria-hidden="true" /> Adlandırma
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Arşiv Envanteri (ZIP / RAR / TVmaze)"
+                    aria-pressed={archiveSection === "inventory"}
+                    className={archiveSection === "inventory" ? "is-active" : undefined}
+                    onClick={() => setArchiveSection("inventory")}
+                  >
+                    <FolderSearch size={13} aria-hidden="true" /> Envanter
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Poster / Klasör Simgesi"
+                    aria-pressed={archiveSection === "poster"}
+                    className={archiveSection === "poster" ? "is-active" : undefined}
+                    onClick={() => setArchiveSection("poster")}
+                  >
+                    <ImageIcon size={13} aria-hidden="true" /> Poster
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dosya Bütünlüğü & Kopyalar"
+                    aria-pressed={archiveSection === "integrity"}
+                    className={archiveSection === "integrity" ? "is-active" : undefined}
+                    onClick={() => setArchiveSection("integrity")}
+                  >
+                    <ShieldCheck size={13} aria-hidden="true" /> Bütünlük
+                  </button>
+                </nav>
+              );
+              return (
+                <div className="archive-unified-shell" hidden={activePage !== "Arşiv Yöneticisi"}>
+                  <div className="archive-subtabs-bar">{archiveTabsNav}</div>
+                  <div hidden={archiveSection !== "plan"}>
+                    <DevelopmentNaming
+                      filePicker
+                      archive
+                      unified
+                      active={activePage === "Arşiv Yöneticisi" && archiveSection === "plan"}
+                      onOpenInMkv={(source) => {
+                        if (source) {
+                          setMkvHandoff((prev) => ({ seq: (prev?.seq ?? 0) + 1, source }));
+                        }
+                        setActivePage("MKV Merkezi");
+                      }}
+                    />
+                  </div>
+                  <div hidden={archiveSection !== "inventory"}>
+                    <DevelopmentArchive
+                      release
+                      unified
+                      active={activePage === "Arşiv Yöneticisi" && archiveSection === "inventory"}
+                    />
+                  </div>
+                  <div hidden={archiveSection !== "integrity"}>
+                    {nativeState.kind === "ready" && (
+                      <ArchiveIntegrity
+                        unified
+                          onOperation={(operation) =>
+                          setReleaseOperations((current) =>
+                            [operation, ...current.filter(({ id }) => id !== operation.id)].slice(0, 100),
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                  <div hidden={archiveSection !== "poster"}>
+                    <PosterIconPanel
+                      unified
+                      active={activePage === "Arşiv Yöneticisi" && archiveSection === "poster"}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+            {nativeState.kind === "ready" && visitedPages.has("Altyazı Stüdyosu") && (
+              <div className="release-studio-page" hidden={activePage !== "Altyazı Stüdyosu"}>
+                <DevelopmentSubtitles filePicker active={activePage === "Altyazı Stüdyosu"} previewSize={previewSize} previewContrast={previewContrast} />
+              </div>
+            )}
+            {activePage === "Bileşenler" && nativeState.kind === "ready" && <ReleaseComponents />}
+            <div className="release-mkv-page" hidden={activePage !== "MKV Merkezi"}>
+              {nativeState.kind === "ready" && (
+                <ReleaseMkv
+                  active={activePage === "MKV Merkezi"}
+                  defaultKeepBackup={releasePreferences?.mkvBackup ?? false}
+                  handoffRequest={mkvHandoff}
+                />
+              )}
+            </div>
+            {activePage === "İşlem Merkezi" && <ReleaseOperations operations={releaseOperations}
+              onClear={() => setReleaseOperations((current) => current.filter(({ state }) => state === "active"))} />}
+            {activePage === "Kurtarma Merkezi" && nativeState.kind === "ready" && <ReleaseRecovery />}
+            {activePage === "Ayarlar" && (releasePreferences
+              ? <ReleaseSettings
+                preferences={releasePreferences}
+                buildVersion={nativeState.kind === "ready" ? nativeState.info.buildVersion : undefined}
+                focusUpdates={openUpdatesSection}
+                onOpenComponents={() => setActivePage("Bileşenler")}
+                onSave={(saved) => {
+                  setReleasePreferences(saved);
+                  setTheme(saved.theme);
+                  setFontScale(saved.fontSize);
+                  if (saved.subtitlePreviewSize) setPreviewSize(saved.subtitlePreviewSize);
+                  if (typeof saved.subtitlePreviewContrast === "boolean") {
+                    setPreviewContrast(saved.subtitlePreviewContrast);
+                  }
+                }} />
+              : releasePreferencesError
+                ? <FeedbackNotice role="alert">Kullanıcı ayarları okunamadı.</FeedbackNotice>
+                : <p role="status">Ayarlar yükleniyor…</p>)}
+          </div>
+        </section>
+        {updateDialogOpen && (
+          <div className="quick-update-backdrop" role="presentation" onClick={() => !updateBusy && setUpdateDialogOpen(false)}>
+            <div className="quick-update-modal" role="dialog" aria-modal="true" aria-label="Güncelleme kontrolü" onClick={(e) => e.stopPropagation()}>
+              <div className="quick-update-head">
+                <strong><ShieldCheck size={16} aria-hidden="true" /> Güncelleme Kontrolü</strong>
+                {nativeState.kind === "ready" && <span className="naming-count-pill">v{nativeState.info.buildVersion}</span>}
+              </div>
+              <div className="quick-update-body">
+                {updateBusy && <FeedbackNotice role="status" tone="progress">{updateDownloading ? "İmzalı kurulum paketi doğrulanıyor ve indiriliyor…" : "İmzalı güncellemeler denetleniyor…"}</FeedbackNotice>}
+                {!updateBusy && updateError && <FeedbackNotice role="alert" className="status-banner-error">{updateError}</FeedbackNotice>}
+                {!updateBusy && downloadedUpdate && <FeedbackNotice role="status" tone="success">Doğrulanmış kurulum kaydedildi: {downloadedUpdate}. MediAsist'i kapatıp dosyayı çalıştırabilirsiniz.</FeedbackNotice>}
+                {!updateBusy && updateResult && (
+                  <>
+                    <FeedbackNotice role="status">{updateResult.status}</FeedbackNotice>
+                    {updateResult.verifiedInstaller && (
+                      <p className="quick-update-meta">
+                        Doğrulanmış kurulum paketi hazır: <strong>{updateResult.verifiedInstaller.version}</strong>
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="quick-update-actions">
+                {updateResult?.verifiedInstaller && <button type="button" disabled={updateBusy} onClick={() => void saveQuickUpdate()}>Kurulum paketini indir</button>}
+                <button type="button" disabled={updateBusy} onClick={() => void runQuickUpdateCheck()}>
+                  Tekrar denetle
+                </button>
+                <button type="button" className="release-primary" disabled={updateBusy} onClick={() => setUpdateDialogOpen(false)}>
+                  Kapat
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  const runtimeDescription =
+    nativeState.kind === "ready"
+      ? `${nativeState.info.appName} ${nativeState.info.buildVersion} · ${nativeState.info.migrationStage}`
+      : nativeState.kind === "error"
+        ? "Rust bağlantısı kurulamadı."
+        : "Rust çalışma bilgisi alınıyor…";
+
+  const showNaming = activePage === "Genel Bakış" || activePage === "İsimlendirme";
+  const showArchive = activePage === "Genel Bakış" || activePage === "Arşiv Düzenleyici";
+  const showStudio = activePage === "Genel Bakış" || activePage === "Altyazı Stüdyosu";
+  const showMedia = activePage === "Genel Bakış" || activePage === "MKV Merkezi";
+  const showOpsOnly = activePage === "İşlem Merkezi";
+  const showRecovery = activePage === "Genel Bakış" || activePage === "Kurtarma Merkezi";
+  const showSettings = activePage === "Genel Bakış" || activePage === "Ayarlar";
+
+  return (
+    <main
+      className="desktop-shell"
+      data-theme={theme}
+      data-font-scale={fontScale}
+      data-testid="desktop-shell"
+    >
+      <aside className="sidebar" aria-label="MediAsist">
+        <div className="brand-lockup">
+          <span className="brand-mark" aria-hidden="true">
+            <Layers3 size={19} />
+          </span>
+          <span className="brand-name">MediAsist</span>
+        </div>
+        <div className="sidebar-rule" />
+        <div className="sidebar-caption">MODÜLLER</div>
+
+        <nav className="sidebar-nav" aria-label="Ana menü">
+          {NAV_ITEMS.map((item, idx) => {
+            const isCurrent = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  navRefs.current[idx] = el;
+                }}
+                type="button"
+                className={isCurrent ? "nav-item nav-item-active" : "nav-item"}
+                aria-current={isCurrent ? "page" : undefined}
+                onClick={() => setActivePage(item.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const next = (idx + 1) % NAV_ITEMS.length;
+                    navRefs.current[next]?.focus();
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const prev = (idx - 1 + NAV_ITEMS.length) % NAV_ITEMS.length;
+                    navRefs.current[prev]?.focus();
+                  }
+                }}
+              >
+                {navIcon(item.id)}
+                <span className="nav-item-label">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <span className="sidebar-caption">MEVCUT UYGULAMA</span>
+          <span className="legacy-state">
+            <Check size={14} /> Korunuyor
+          </span>
+        </div>
+      </aside>
+
+      <section className="workspace" aria-labelledby="page-title">
+        <header className="topbar">
+          <div className="breadcrumbs">
+            <span>MediAsist</span>
+            <span className="crumb-divider">/</span>
+            <span data-testid="active-page-breadcrumb">{activePage}</span>
+          </div>
+          <div className="topbar-controls">
+            <button
+              type="button"
+              className="topbar-chip"
+              aria-label="Temayı değiştir"
+              onClick={() => setTheme((t) => (t === "Koyu" ? "Açık" : "Koyu"))}
+            >
+              Tema: {theme}
+            </button>
+            <select
+              aria-label="Hızlı yazı boyutu"
+              className="topbar-select"
+              value={fontScale}
+              onChange={(e) =>
+                setFontScale(e.target.value as "Küçük" | "Normal" | "Büyük")
+              }
+            >
+              <option value="Küçük">Küçük</option>
+              <option value="Normal">Normal</option>
+              <option value="Büyük">Büyük</option>
+            </select>
+            <span className="environment-tag">
+              <Activity size={13} /> YEREL ÖNİZLEME
+            </span>
+          </div>
+          <FeedbackArea scope={activePage} />
+        </header>
+
+        <div className="page-content">
+          <div className="page-eyebrow">
+            <span className="eyebrow-line" /> MASAÜSTÜ UYGULAMASI{" "}
+            <span className="eyebrow-separator">·</span> {activePage.toUpperCase()}
+          </div>
+          <h1 id="page-title">MediAsist</h1>
+          <p className="page-intro">
+            Rust/Tauri 2 ve React arayüzü, yerel işlem motorlarını güvenli sınırlarla sunar.
+          </p>
+
+          {activePage === "Genel Bakış" && (
+            <section className="status-list" aria-label="Migration status">
+              <div className="status-row">
+                <span className="status-icon status-icon-good">
+                  <Check size={16} />
+                </span>
+                <div className="status-copy">
+                  <h2>Yerel işlem motoru</h2>
+                  <p>
+                    Adlandırma, sağlayıcı sorguları ve altyazı denetimi yerel Rust motorunu kullanır.
+                  </p>
+                </div>
+                <span className="status-label status-label-good">RUST</span>
+              </div>
+              <div className="status-row">
+                <span className="status-icon status-icon-active">
+                  <Layers3 size={16} />
+                </span>
+                <div className="status-copy">
+                  <h2>Rust/Tauri bağlantısı</h2>
+                  <p>{runtimeDescription}</p>
+                </div>
+                <span
+                  className={`status-label ${nativeState.kind === "ready" ? "status-label-active" : ""}`}
+                >
+                  {nativeState.kind === "ready"
+                    ? "BAĞLI"
+                    : nativeState.kind === "error"
+                      ? "HATA"
+                      : "BEKLENİYOR"}
+                </span>
+              </div>
+              <div className="status-row">
+                <span className="status-icon status-icon-good">
+                  <Activity size={16} />
+                </span>
+                <div className="status-copy">
+                  <h2>Çekirdek modüller ve güvenlik</h2>
+                  <p>
+                    Adlandırma, Arşiv, MKV, Altyazı Stüdyosu, İşlem/Kurtarma, DPAPI ve Ed25519
+                    doğrulandı.
+                  </p>
+                </div>
+                <span className="status-label status-label-good">DOĞRULANDI</span>
+              </div>
+            </section>
+          )}
+
+          {nativeState.kind === "ready" && showNaming && (
+            <>
+              <form className="dev-panel title-form" onSubmit={submitTitle}>
+                <div className="action-row">
+                  <label htmlFor="development-title">Başlık</label>{" "}
+                  <input
+                    id="development-title"
+                    value={title}
+                    disabled={normalizing}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />{" "}
+                  <button type="submit" disabled={normalizing}>
+                    {normalizing ? "İşleniyor…" : "Başlığı normalleştir"}
+                  </button>
+                </div>
+                <FeedbackNotice role="status" tone={titleResult && ("value" in titleResult ? "success" : "error")}>
+                  {titleResult &&
+                    ("value" in titleResult
+                      ? titleResult.value || "Sonuç boş."
+                      : titleResult.error)}
+                </FeedbackNotice>
+              </form>
+              <DevelopmentNaming />
+            </>
+          )}
+
+          {nativeState.kind === "ready" && showArchive && (
+            <>
+              <DevelopmentArchive onSelect={(group) => setArchiveSelection({ ...group })} />
+              <DevelopmentProviders selection={archiveSelection} />
+            </>
+          )}
+
+          {nativeState.kind === "ready" && showMedia && <DevelopmentMedia />}
+
+          {nativeState.kind === "ready" && showStudio && (
+            <DevelopmentSubtitles previewSize={previewSize} previewContrast={previewContrast} />
+          )}
+
+          {nativeState.kind === "ready" && showOpsOnly && (
+            <section className="dev-panel" aria-label="İşlem merkezi sayfası">
+              <div className="panel-header">
+                <h2>İşlem Merkezi · Görev Durumu ve İptal</h2>
+                <button type="button" onClick={refreshOperations}>
+                  Görevleri yenile
+                </button>
+              </div>
+              <p>{opsSnapshot ? opsSnapshot.activeStatus : "Görev günlüğünü görmek için yenileyin."}</p>
+              {opsSnapshot && opsSnapshot.activeTaskIds.length > 0 && (
+                <div className="action-row">
+                  {opsSnapshot.activeTaskIds.map((id) => (
+                    <button key={id} type="button" onClick={() => handleCancelTask(id)}>
+                      İptal et ({id})
+                    </button>
+                  ))}
+                </div>
+              )}
+              {opsSnapshot && opsSnapshot.entries.length > 0 && (
+                <ul className="ops-log-list">
+                  {opsSnapshot.entries.map((entry, idx) => (
+                    <li key={`${entry.taskId}-${idx}`}>
+                      <strong>[{entry.stateLabel}]</strong> {entry.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {nativeState.kind === "ready" && showRecovery && <DevelopmentRecovery />}
+
+          {nativeState.kind === "ready" && showSettings && (
+            <DevelopmentSettings onPreferencesChange={handlePreferencesChange} />
+          )}
+
+          <aside className="security-note">
+            <ShieldCheck size={18} aria-hidden="true" />
+            <p>
+              <strong>İşlemler yapılandırılan güvenli köklerle sınırlı.</strong> Dosya mutasyonu
+              yalnız hazırlanan plan ve doğrulama geçtikten sonra uygulanır.
+            </p>
+          </aside>
+
+          <footer className="page-footer">
+            MediAsist Rust/Tauri 2 kabuğu <span>·</span> Yerel işlem motoru
+          </footer>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+export default App;

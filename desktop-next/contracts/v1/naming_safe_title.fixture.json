@@ -1,0 +1,6 @@
+[
+  {"title":"  Bir Film  Adı  ","expected":"Bir.Film.Adı"},
+  {"title":"A:B / C?","expected":"AB.C"},
+  {"title":"...İstanbul\u00a0Gecesi...","expected":"İstanbul.Gecesi"},
+  {"title":"<>:?*","expected":""}
+]

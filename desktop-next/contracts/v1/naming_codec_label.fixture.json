@@ -1,0 +1,12 @@
+[
+  ["x265", "x265 HEVC"],
+  [" X265--HEVC ", "x265 HEVC"],
+  ["x264._ avc", "x264 AVC"],
+  ["\u001cx264\u001f", "x264 AVC"],
+  ["x265HEVC", "x265HEVC"],
+  ["x264\tAVC", "x264\tAVC"],
+  ["x264 HEVC", "x264 HEVC"],
+  [" AV1 ", "AV1"],
+  ["\u00a0Türkçe\u00a0", "Türkçe"],
+  ["", ""]
+]

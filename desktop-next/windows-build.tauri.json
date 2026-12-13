@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "application": "MediAsist",
+  "runtime": "tauri-windows-x64",
+  "executable": "MediAsist.exe",
+  "default_mode": "lightweight",
+  "setup_generated": false
+}

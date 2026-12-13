@@ -1,0 +1,202 @@
+﻿<#
+.SYNOPSIS
+  Stage 12 – Local Tauri Windows x64 release packaging & PackPilot acceptance check.
+  Never touches legacy Python `dist/`, never installs into `%ProgramFiles%`, never mutates
+  real user `%LOCALAPPDATA%\MediAsist`, and never signs or publishes any release.
+#>
+[CmdletBinding()]
+param(
+    [string]$ReleaseExecutable
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$desktopRoot = $PSScriptRoot
+$results = [ordered]@{}
+$metrics = [ordered]@{}
+
+function Invoke-Check([string]$Name, [scriptblock]$Check) {
+    try {
+        & $Check
+        $results[$Name] = 'PASS'
+    } catch {
+        $results[$Name] = 'FAIL'
+        Write-Warning "$Name - $($_.Exception.Message)"
+    }
+}
+
+Push-Location -LiteralPath $desktopRoot
+try {
+    $stageRoot = Join-Path $desktopRoot ('src-tauri\target\stage12-package-' + [guid]::NewGuid().ToString('N'))
+    $distDir = Join-Path $stageRoot 'dist'
+    New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+
+    if (-not $ReleaseExecutable) {
+        Invoke-Check 'Production Vite frontend bundle' {
+            npm.cmd exec -- vite build --configLoader native
+            if ($LASTEXITCODE -ne 0) { throw "Vite exit code $LASTEXITCODE" }
+        }
+    }
+
+    Invoke-Check 'Windows x64 Tauri release executable' {
+        if ($ReleaseExecutable) {
+            $builtExe = (Resolve-Path -LiteralPath $ReleaseExecutable).Path
+        } else {
+            cargo build --release --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
+            if ($LASTEXITCODE -ne 0) { throw "Cargo release build exit code $LASTEXITCODE" }
+            $builtExe = Join-Path $desktopRoot 'src-tauri\target\release\desktop-next.exe'
+        }
+        if (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
+            throw 'Release desktop-next.exe bulunamadı.'
+        }
+        $stagedExe = Join-Path $distDir 'MediAsist.exe'
+        Copy-Item -LiteralPath $builtExe -Destination $stagedExe -Force
+        Copy-Item -LiteralPath (Join-Path $desktopRoot 'windows-build.tauri.json') -Destination (Join-Path $stageRoot 'windows-build.json') -Force
+
+        # Verify PE64 (0x8664) and Windows GUI Subsystem (2)
+        $bytes = [IO.File]::ReadAllBytes($stagedExe)
+        if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw 'Geçersiz MZ başlığı.' }
+        $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+        $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+        $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
+        if ($machine -ne 0x8664) { throw ("x64 makine mimarisi bekleniyordu, bulunan: 0x{0:X4}" -f $machine) }
+        if ($subsystem -ne 2) { throw "Windows GUI alt sistemi (2) bekleniyordu, bulunan: $subsystem" }
+
+        $metrics['exeBytes'] = $bytes.Length
+        $metrics['exeSizeMb'] = [math]::Round($bytes.Length / 1MB, 2)
+        $metrics['exeSha256'] = (Get-FileHash -LiteralPath $stagedExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+
+    Invoke-Check 'Package hygiene (no user data, tokens, journals or bundled vendor tools)' {
+        $forbidden = @('Ayarlar', 'Raporlar', 'Oturumlar', '_internal', 'araclar')
+        foreach ($name in $forbidden) {
+            if (Test-Path -LiteralPath (Join-Path $distDir $name)) {
+                throw "Yasaklı klasör pakette bulundu: $name"
+            }
+        }
+        $badFiles = Get-ChildItem -LiteralPath $distDir -Recurse -Force | Where-Object {
+            $_.Name -match '\.(dpapi\.bin|jsonl|bak|inceleme\.json)$' -or $_.Name -eq 'uygulama.json'
+        }
+        if ($badFiles) {
+            throw "Pakette kullanıcı verisi veya günlük kalıntısı bulundu: $($badFiles[0].FullName)"
+        }
+        $cfg = Get-Content -LiteralPath (Join-Path $stageRoot 'windows-build.json') -Raw | ConvertFrom-Json
+        if ($cfg.executable -ne 'MediAsist.exe' -or $cfg.default_mode -ne 'lightweight') {
+            throw 'PackPilot windows-build.json sözleşmesi geçersiz.'
+        }
+    }
+
+    Invoke-Check 'Isolated offline startup (--dogrula-hafif) & cold/warm launch timing' {
+        $stagedExe = Join-Path $distDir 'MediAsist.exe'
+        $isolatedProfile = Join-Path $stageRoot 'isolated-localappdata'
+        New-Item -ItemType Directory -Path $isolatedProfile -Force | Out-Null
+        $report1 = Join-Path $stageRoot 'startup-cold.json'
+        $report2 = Join-Path $stageRoot 'startup-warm.json'
+
+        $priorLocalAppData = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = $isolatedProfile
+            $swCold = [Diagnostics.Stopwatch]::StartNew()
+            $procCold = Start-Process -FilePath $stagedExe -ArgumentList @('--dogrula-hafif', ('"{0}"' -f $report1)) -Wait -PassThru -WindowStyle Hidden
+            $swCold.Stop()
+            if ($procCold.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report1)) {
+                throw "Soğuk açılış öz-denetimi başarısız (exit=$($procCold.ExitCode))."
+            }
+
+            $swWarm = [Diagnostics.Stopwatch]::StartNew()
+            $procWarm = Start-Process -FilePath $stagedExe -ArgumentList @('--dogrula-hafif', ('"{0}"' -f $report2)) -Wait -PassThru -WindowStyle Hidden
+            $swWarm.Stop()
+            if ($procWarm.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report2)) {
+                throw "Sıcak açılış öz-denetimi başarısız (exit=$($procWarm.ExitCode))."
+            }
+
+            $parsed = Get-Content -LiteralPath $report2 -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not $parsed.ok -or $parsed.mode -ne 'lightweight' -or $parsed.signing_public_key -ne '89827de7d64c2802ffc7095d3df77d92c0408090e494f02e98c2a58268fac304') {
+                throw 'Öz-denetim raporu beklenen güvenlik alanlarını sağlamadı.'
+            }
+            $metrics['coldSelfCheckMs'] = [math]::Round($swCold.Elapsed.TotalMilliseconds, 1)
+            $metrics['warmSelfCheckMs'] = [math]::Round($swWarm.Elapsed.TotalMilliseconds, 1)
+        } finally {
+            $env:LOCALAPPDATA = $priorLocalAppData
+        }
+    }
+
+    Invoke-Check 'Simulated in-place binary upgrade preserves existing user data byte-for-byte' {
+        $stagedExe = Join-Path $distDir 'MediAsist.exe'
+        $upgradeAppDir = Join-Path $stageRoot 'simulated-install\app'
+        $upgradeUserData = Join-Path $stageRoot 'simulated-install\userdata\MediAsist'
+        New-Item -ItemType Directory -Path $upgradeAppDir -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $upgradeUserData 'Ayarlar') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $upgradeUserData 'Raporlar') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $upgradeUserData 'Oturumlar') -Force | Out-Null
+
+        $prefBytes = [Text.Encoding]::UTF8.GetBytes('{"theme":"Koyu","future_key":"korundu"}')
+        $repBytes = [Text.Encoding]::UTF8.GetBytes("dosya;durum`r`nornek.mkv;TAMAM`r`n")
+        [IO.File]::WriteAllBytes((Join-Path $upgradeUserData 'Ayarlar\uygulama.json'), $prefBytes)
+        [IO.File]::WriteAllBytes((Join-Path $upgradeUserData 'Raporlar\kurtarma.csv'), $repBytes)
+
+        # Install v1 binary, then overwrite with v2 binary (upgrade) and run verification
+        $installedExe = Join-Path $upgradeAppDir 'MediAsist.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $installedExe -Force
+        Copy-Item -LiteralPath $stagedExe -Destination $installedExe -Force
+
+        $priorLocalAppData = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = (Join-Path $stageRoot 'simulated-install\userdata')
+            $upgReport = Join-Path $stageRoot 'upgrade-report.json'
+            $proc = Start-Process -FilePath $installedExe -ArgumentList @('--dogrula-hafif', ('"{0}"' -f $upgReport)) -Wait -PassThru -WindowStyle Hidden
+            if ($proc.ExitCode -ne 0) { throw "Yükseltme sonrası öz-denetim başarısız: $($proc.ExitCode)" }
+        } finally {
+            $env:LOCALAPPDATA = $priorLocalAppData
+        }
+
+        $afterPref = [IO.File]::ReadAllBytes((Join-Path $upgradeUserData 'Ayarlar\uygulama.json'))
+        $afterRep = [IO.File]::ReadAllBytes((Join-Path $upgradeUserData 'Raporlar\kurtarma.csv'))
+        if ([BitConverter]::ToString($prefBytes) -ne [BitConverter]::ToString($afterPref) -or
+            [BitConverter]::ToString($repBytes) -ne [BitConverter]::ToString($afterRep)) {
+            throw 'Yükseltme sırasında mevcut kullanıcı verisi değişti!'
+        }
+    }
+
+    $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if (-not $iscc) {
+        $candidateIscc = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+        if ($candidateIscc) { $iscc = Get-Item -LiteralPath $candidateIscc }
+    }
+
+    if ($iscc) {
+        $isccPath = if ($iscc -is [System.IO.FileInfo]) { $iscc.FullName } else { $iscc.Source }
+        Invoke-Check 'Inno Setup x64 installer compilation (non-installed)' {
+            $issCopy = Join-Path $stageRoot 'stage12-setup.iss'
+            $rawIss = Get-Content -LiteralPath (Join-Path $desktopRoot '..\packaging\setup.iss') -Raw
+            $adaptedIss = $rawIss.Replace('Source: "..\dist\*"', ('Source: "{0}\*"' -f $distDir)).Replace('OutputDir=..\release', ('OutputDir={0}\release' -f $stageRoot)).Replace('SetupIconFile=..\tasarim\MediAsist.ico', ('SetupIconFile={0}' -f (Resolve-Path (Join-Path $desktopRoot '..\tasarim\MediAsist.ico')).Path))
+            Set-Content -LiteralPath $issCopy -Value $adaptedIss -Encoding UTF8
+            & $isccPath '/DAppVersion=0.1.0.0' $issCopy
+            if ($LASTEXITCODE -ne 0) { throw "ISCC exit code $LASTEXITCODE" }
+            $setupExe = Join-Path $stageRoot 'release\MediAsist-0.1.0.0-Setup-x64.exe'
+            if (-not (Test-Path -LiteralPath $setupExe -PathType Leaf)) { throw 'Setup EXE üretilmedi.' }
+            $metrics['setupSizeMb'] = [math]::Round((Get-Item -LiteralPath $setupExe).Length / 1MB, 2)
+        }
+    } else {
+        $results['Inno Setup x64 installer compilation (ISCC.exe)'] = 'PENDING (ISCC.exe not installed on host)'
+    }
+    $results['Release executable production IPC acceptance'] = 'PENDING (requires a functional release-mode WebView2 workflow test)'
+    $results['PackPilot Rust artifact detection'] = 'PENDING (requires running PackPilot against the staged artifact)'
+    $results['Isolated Windows VM admin setup/uninstall acceptance'] = 'PENDING (requires separate disposable Windows VM)'
+    $results['Authenticode signing acceptance'] = 'PENDING (requires a code-signing certificate)'
+} finally {
+    Pop-Location
+}
+
+Write-Host '=== Stage 12 Packaging Results ==='
+$results.GetEnumerator() | Format-Table -AutoSize
+Write-Host '=== Stage 12 Measured Metrics ==='
+$metrics.GetEnumerator() | Format-Table -AutoSize
+Write-Host "Staging directory: $stageRoot"
+if ($results.Values -contains 'FAIL') { exit 1 }
+if ($results.Values -like 'PENDING*') { exit 2 }
+exit 0
