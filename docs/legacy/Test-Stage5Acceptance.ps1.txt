@@ -1,0 +1,103 @@
+﻿param(
+    [string]$SecondVolumeRoot = $env:MEDIASIST_TEST_SECOND_VOLUME,
+    [switch]$LocalChecksOnly
+)
+
+$ErrorActionPreference = 'Stop'
+$python = (Get-Command python.exe).Source
+$desktopRoot = $PSScriptRoot
+$results = [ordered]@{}
+
+function Invoke-Check([string]$Name, [scriptblock]$Check) {
+    try {
+        & $Check
+        if ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
+        $results[$Name] = 'PASS'
+    } catch {
+        $results[$Name] = 'FAIL'
+        Write-Warning "$Name - $($_.Exception.Message)"
+    }
+}
+
+function Invoke-Provider([string]$Operation, [hashtable]$Payload) {
+    $request = @{
+        schemaVersion = 1
+        requestId = 'stage-5-acceptance'
+        operation = $Operation
+        payload = $Payload
+    } | ConvertTo-Json -Compress -Depth 5
+    $response = $request | & $python -I -B contracts/python_sidecar.py
+    if ($LASTEXITCODE -ne 0) { throw 'The provider worker did not return a response.' }
+    $result = $response | ConvertFrom-Json
+    if (-not $result.ok) { throw 'The provider worker returned an error.' }
+    return $result.result
+}
+
+Push-Location $desktopRoot
+try {
+    $env:MEDIASIST_TEST_PYTHON = $python
+    $env:MEDIASIST_TEST_SIDECAR = (Resolve-Path contracts/python_sidecar.py).Path
+    $env:MEDIASIST_TEST_LEGACY_FILES = (Resolve-Path ../uygulama).Path
+    $env:MEDIASIST_TEST_EXISTING_JUNCTION = Join-Path $env:USERPROFILE 'Application Data'
+
+    Invoke-Check 'Windows Rust library and mock IPC' {
+        cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- --include-ignored --skip rejects_junction_in_relative_path_or_root --skip transfer_between_distinct_windows_volumes --skip live_webview_loads_frontend_and_invokes_naming --skip live_webview_verifies_stage11_geometry_themes_and_10k_virtual_table --skip real_ffprobe_inspects_a_local_fixture_without_writing --skip real_mkvmerge_inspects_a_local_fixture_without_writing --skip real_tools_remux_embed_title_sync_export_merge_clip_and_preserve_source_on_failure --skip real_mkvmerge_backup_preview_and_hardlink_restore_preserves_backup_and_refuses_overwrite
+    }
+    Invoke-Check 'Python contract fixtures' {
+        & $python -B -m unittest discover -s ../tests -p test_migration_contract_fixtures.py
+    }
+    Invoke-Check 'TypeScript' { npm.cmd run typecheck }
+    Invoke-Check 'React' { npm.cmd test -- --configLoader native }
+    Invoke-Check 'Vite' { npm.cmd exec -- vite build --configLoader native }
+
+    if (-not $LocalChecksOnly) {
+        if ($SecondVolumeRoot) {
+            Invoke-Check 'Transfer and undo on a distinct NTFS volume' {
+                $env:MEDIASIST_TEST_SECOND_VOLUME = (Resolve-Path -LiteralPath $SecondVolumeRoot).Path
+                cargo test --locked --manifest-path src-tauri/Cargo.toml --lib transfer_between_distinct_windows_volumes -- --ignored
+            }
+        } else {
+            $results['Transfer and undo on a distinct NTFS volume'] = 'PENDING'
+        }
+        Invoke-Check 'Live TVmaze worker' {
+            $record = Invoke-Provider 'archive.tvmaze_record' @{
+                title = 'Game of Thrones'; year = '2011'; showId = 82
+            }
+            if ($record.show_id -ne 82 -or @($record.episodes).Count -lt 1) {
+                throw 'The live lookup did not return the expected show and episodes.'
+            }
+        }
+        if ($env:MEDIASIST_DEV_OMDB_KEY) {
+            Invoke-Check 'Live OMDb worker' {
+                $record = Invoke-Provider 'archive.omdb_record' @{
+                    title = 'Game of Thrones'; year = '2011'; kind = 'Dizi'
+                    imdbId = 'tt0944947'; apiKey = $env:MEDIASIST_DEV_OMDB_KEY
+                }
+                if ($record.imdb_status -ne 'Hazır') {
+                    throw 'The live lookup did not return a rating.'
+                }
+            }
+        } else {
+            $results['Live OMDb worker'] = 'PENDING'
+        }
+        Invoke-Check 'Tauri desktop build' { cargo build --locked --manifest-path src-tauri/Cargo.toml }
+        Invoke-Check 'Live WebView2 archive and transfer workflow' {
+            $priorNodeEnv = $env:NODE_ENV
+            try {
+                $env:NODE_ENV = 'development'
+                npm.cmd exec -- vite build --configLoader native --mode development --outDir src-tauri/target/live-webview-dist --emptyOutDir
+                if ($LASTEXITCODE -ne 0) { throw 'Development frontend build failed.' }
+                cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_webview_loads_frontend_and_invokes_naming -- --ignored
+            } finally {
+                $env:NODE_ENV = $priorNodeEnv
+            }
+        }
+    }
+} finally {
+    Pop-Location
+}
+
+$results.GetEnumerator() | Format-Table -AutoSize
+if ($results.Values -contains 'FAIL') { exit 1 }
+if ($LocalChecksOnly) { exit 0 }
+if ($results.Values -contains 'PENDING') { exit 2 }

@@ -1,0 +1,23 @@
+{
+  "selection": [
+    {"year":"","shows":[],"expected":{"candidates":[]}},
+    {"year":"","shows":[{"id":1,"name":"Dizi"}],"expected":{"matched":1}},
+    {"year":"","shows":[{"id":1,"name":"Dizi"},{"id":2,"name":"Dizi"}],"expected":{"candidates":[1,2]}},
+    {"year":"2024","shows":[{"id":1,"name":"Dizi","premiered":"2020-01-01"},{"id":2,"name":"Dizi","premiered":"2024-02-01"}],"expected":{"matched":2}},
+    {"year":"2025","shows":[{"id":1,"name":"Dizi","premiered":"2024-01-01"}],"expected":{"candidates":[1]}}
+  ],
+  "tvmaze": [
+    {
+      "title":"Legacy Title",
+      "show":{"id":9,"name":"Matched Title","premiered":"2024-01-01","genres":["Drama"],"externals":{"imdb":"tt1234567"},"rating":{"average":7.2},"network":null,"webChannel":{"country":{"name":"Türkiye"}}},
+      "episodes":[{"season":0,"number":1,"airdate":null},{"season":"1","number":"2","airdate":"2024-01-01"},{"season":1,"number":null}],
+      "expected":{"match_status":"Eşleşti","show_id":9,"imdb_id":"tt1234567","matched_title":"Matched Title","premiered":"2024-01-01","country":"Türkiye","genres":["Drama"],"tvmaze_rating":7.2,"episodes":[{"season":0,"number":1,"airdate":""},{"season":1,"number":2,"airdate":"2024-01-01"}]}
+    }
+  ],
+  "omdb": [
+    {"body":{"Response":"True","imdbRating":"7.2","imdbVotes":"100"},"expected":{"imdb_status":"Hazır","imdb_rating":"7.2","imdb_votes":"100"}},
+    {"body":{"Response":"True","imdbRating":"N/A","imdbVotes":"N/A"},"expected":{"imdb_status":"Puan yok","imdb_rating":"","imdb_votes":""}},
+    {"body":{"Response":"False","Error":"Movie not found!"},"expected":{"imdb_status":"Movie not found!"}},
+    {"body":{"Response":"False"},"expected":{"imdb_status":"IMDb kaydı bulunamadı"}}
+  ]
+}

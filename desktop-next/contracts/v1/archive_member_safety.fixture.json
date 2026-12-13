@@ -1,0 +1,14 @@
+[
+  {"name":"Dizi/Sezon 1/Bölüm.mkv","directory":false,"link":false,"encrypted":false,"expected":"Dizi/Sezon 1/Bölüm.mkv"},
+  {"name":"Dizi\\Bölüm.srt","directory":false,"link":false,"encrypted":false,"expected":"Dizi/Bölüm.srt"},
+  {"name":"Dizi/","directory":true,"link":false,"encrypted":false,"expected":"Dizi"},
+  {"name":"../escape.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"a\\..\\escape.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"/escape.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"C:/escape.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"Dizi/CON.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"Dizi/episode.mkv:stream","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"Dizi//episode.mkv","directory":false,"link":false,"encrypted":false,"expected":null},
+  {"name":"Dizi/link.mkv","directory":false,"link":true,"encrypted":false,"expected":null},
+  {"name":"Dizi/locked.mkv","directory":false,"link":false,"encrypted":true,"expected":null}
+]

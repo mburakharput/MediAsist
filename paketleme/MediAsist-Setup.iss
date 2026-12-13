@@ -1,1 +1,0 @@
-#include "..\packaging\setup.iss"
