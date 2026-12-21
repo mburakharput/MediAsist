@@ -9,11 +9,15 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     ffi::OsStr,
     fs,
     os::windows::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
@@ -50,14 +54,28 @@ unsafe extern "system" {
 #[derive(Default)]
 pub struct PosterIconState {
     selected_folder: Mutex<Option<PathBuf>>,
+    folders: Mutex<HashMap<u64, PathBuf>>,
+    next_folder_id: AtomicU64,
+    enrichment_cache: Mutex<HashMap<String, EnrichedPosterMetadataDto>>,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnrichedPosterMetadataDto {
+    pub imdb_id: Option<String>,
+    pub imdb_rating: Option<String>,
+    pub imdb_votes: Option<String>,
+    pub translated_overview: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PosterTargetFolderDto {
+    pub id: u64,
     pub name: String,
     pub inferred_query: String,
     pub inferred_year: String,
+    pub inferred_kind: String,
     pub has_icon: bool,
 }
 
@@ -406,7 +424,7 @@ fn restore_folder_icon_inner(folder: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
-fn install_folder_icon_inner(
+pub(crate) fn install_folder_icon_inner(
     folder: &Path,
     png_bytes: &[u8],
     identity: serde_json::Value,
@@ -504,18 +522,182 @@ fn store_target_folder(
         .and_then(|n| n.to_str())
         .unwrap_or("Klasör")
         .to_owned();
+fn is_video_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "mkv" | "mp4" | "avi" | "mov" | "wmv" | "m4v" | "ts" | "webm"
+            )
+        })
+}
+
+fn has_season_marker(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("season ") || lower.contains("sezon ") || lower.contains("mini dizi") {
+        return true;
+    }
+    let bytes = lower.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i] == b's' && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let digits = j - (i + 1);
+            if (1..=2).contains(&digits) && (j == bytes.len() || !bytes[j].is_ascii_alphanumeric()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn has_episode_marker(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    for i in 0..bytes.len() {
+        // S01E01 / S1E2
+        if bytes[i] == b's' && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if (1..=2).contains(&(j - (i + 1))) && j < bytes.len() && bytes[j] == b'e' {
+                let mut k = j + 1;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if (1..=3).contains(&(k - (j + 1))) {
+                    return true;
+                }
+            }
+        }
+        // 1x01
+        if bytes[i] == b'x' && i > 0 && bytes[i - 1].is_ascii_digit() && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+            let before_ok = i < 2 || !bytes[i - 2].is_ascii_alphabetic();
+            if before_ok {
+                return true;
+            }
+        }
+    }
+    lower.contains("episode ") || lower.contains("bölüm ") || lower.contains("bolum ")
+}
+
+fn has_year_range_marker(text: &str) -> bool {
+    // Matches "(2024 –)", "(2024-)", "(2020-2024)", "(2020 – 2024)"
+    let chars: Vec<char> = text.chars().collect();
+    for i in 0..chars.len() {
+        if i + 4 <= chars.len()
+            && (chars[i] == '1' || chars[i] == '2')
+            && chars[i..i + 4].iter().all(|c| c.is_ascii_digit())
+        {
+            let mut j = i + 4;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && matches!(chars[j], '-' | '–' | '—') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn infer_kind_from_folder(folder: &Path, folder_name: &str) -> String {
+    if has_year_range_marker(folder_name) || has_season_marker(folder_name) {
+        return "Dizi".to_owned();
+    }
+    let mut video_count = 0usize;
+    let mut visited = 0usize;
+    let mut dirs_to_scan: Vec<(PathBuf, u8)> = vec![(folder.to_path_buf(), 0)];
+    while let Some((dir, depth)) = dirs_to_scan.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > 80 {
+                break;
+            }
+            let path = entry.path();
+            let entry_name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if has_season_marker(&entry_name) {
+                    return "Dizi".to_owned();
+                }
+                if depth < 1 {
+                    dirs_to_scan.push((path, depth + 1));
+                }
+            } else if path.is_file() && is_video_extension(&path) {
+                if has_episode_marker(&entry_name) {
+                    return "Dizi".to_owned();
+                }
+                video_count += 1;
+                if video_count >= 2 {
+                    return "Dizi".to_owned();
+                }
+            }
+        }
+    }
+    if video_count == 1 {
+        "Film".to_owned()
+    } else {
+        "Dizi".to_owned()
+    }
+}
+
     let (inferred_query, inferred_year) = infer_query_and_year(&name);
+    let inferred_kind = infer_kind_from_folder(&folder, &name);
     let has_icon = folder.join(MARKER_FILE).is_file();
+    let id = {
+        let mut map = state
+            .folders
+            .lock()
+            .map_err(|_| err(ErrorCode::Internal, "Klasör listesi saklanamadı."))?;
+        if let Some((&existing_id, _)) = map.iter().find(|(_, p)| *p == &folder) {
+            existing_id
+        } else {
+            let new_id = state.next_folder_id.fetch_add(1, Ordering::Relaxed) + 1;
+            map.insert(new_id, folder.clone());
+            new_id
+        }
+    };
     *state
         .selected_folder
         .lock()
         .map_err(|_| err(ErrorCode::Internal, "Klasör seçimi saklanamadı."))? = Some(folder);
     Ok(PosterTargetFolderDto {
+        id,
         name,
         inferred_query,
         inferred_year,
+        inferred_kind,
         has_icon,
     })
+}
+
+fn resolve_target_folder(
+    state: &PosterIconState,
+    folder_id: Option<u64>,
+    missing_msg: &str,
+) -> Result<PathBuf, AppError> {
+    if let Some(id) = folder_id {
+        let map = state
+            .folders
+            .lock()
+            .map_err(|_| err(ErrorCode::Internal, "Klasör listesi okunamadı."))?;
+        if let Some(found) = map.get(&id) {
+            return Ok(found.clone());
+        }
+    }
+    state
+        .selected_folder
+        .lock()
+        .map_err(|_| err(ErrorCode::Internal, "Klasör seçimi okunamadı."))?
+        .clone()
+        .ok_or_else(|| err(ErrorCode::InvalidInput, missing_msg))
 }
 
 #[tauri::command]
@@ -650,6 +832,97 @@ pub async fn search_tmdb_posters<R: Runtime>(
     .map_err(|_| err(ErrorCode::Internal, "TMDB araması tamamlanamadı."))?
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TmdbPosterGalleryItemDto {
+    pub poster_path: String,
+    pub lang: Option<String>,
+    pub thumb_data_url: String,
+}
+
+#[tauri::command]
+pub async fn fetch_tmdb_poster_gallery<R: Runtime>(
+    app: AppHandle<R>,
+    tmdb_id: u64,
+    kind: String,
+) -> Result<Vec<TmdbPosterGalleryItemDto>, AppError> {
+    if tmdb_id == 0 {
+        return Ok(Vec::new());
+    }
+    let Ok(token) = load_tmdb_token(&app) else {
+        return Ok(Vec::new());
+    };
+    let is_series = kind != "Film";
+    tauri::async_runtime::spawn_blocking(move || {
+        let route = if is_series { "tv" } else { "movie" };
+        let mut url = format!(
+            "https://api.themoviedb.org/3/{route}/{tmdb_id}/images?include_image_language=tr,en,null"
+        );
+        let is_v3_key = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
+        let auth_header;
+        let headers: Vec<(&str, &str)> = if is_v3_key {
+            url.push_str(&format!("&api_key={token}"));
+            vec![("Accept", "application/json")]
+        } else {
+            auth_header = format!("Bearer {token}");
+            vec![("Accept", "application/json"), ("Authorization", &auth_header)]
+        };
+        let resp = match https_get(&url, &["api.themoviedb.org"], &headers, 12_000, 2 * 1024 * 1024) {
+            Ok(r) if r.status == 200 => r,
+            _ => return Ok(Vec::new()),
+        };
+        let parsed: serde_json::Value = match serde_json::from_slice(&resp.body) {
+            Ok(v) => v,
+            Err(_) => return Ok(Vec::new()),
+        };
+        let Some(posters) = parsed["posters"].as_array() else {
+            return Ok(Vec::new());
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut candidates: Vec<(String, Option<String>)> = Vec::new();
+        for p in posters {
+            let Some(fp) = p["file_path"].as_str().filter(|s| {
+                s.starts_with('/')
+                    && s.len() > 1
+                    && s.len() <= 128
+                    && s[1..].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+            }) else {
+                continue;
+            };
+            if !seen.insert(fp.to_owned()) {
+                continue;
+            }
+            let lang = p["iso_639_1"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+            candidates.push((fp.to_owned(), lang));
+            if candidates.len() >= 8 {
+                break;
+            }
+        }
+        let mut out = Vec::with_capacity(candidates.len());
+        for (poster_path, lang) in candidates {
+            let thumb_url = format!("https://image.tmdb.org/t/p/w185{poster_path}");
+            if let Ok(img) = https_get(&thumb_url, &["image.tmdb.org"], &[], 10_000, 2 * 1024 * 1024)
+                && img.status == 200
+                && !img.body.is_empty()
+            {
+                let mime = if img.body.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    "image/png"
+                } else {
+                    "image/jpeg"
+                };
+                out.push(TmdbPosterGalleryItemDto {
+                    poster_path,
+                    lang,
+                    thumb_data_url: format!("data:{mime};base64,{}", base64_encode(&img.body)),
+                });
+            }
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|_| err(ErrorCode::Internal, "Poster galerisi yüklenemedi."))?
+}
+
 #[tauri::command]
 pub async fn fetch_tmdb_poster_preview(poster_path: String) -> Result<String, AppError> {
     let valid = poster_path.starts_with('/')
@@ -686,16 +959,13 @@ pub async fn apply_poster_folder_icon(
     tmdb_id: u64,
     title: String,
     poster_provider: Option<String>,
+    folder_id: Option<u64>,
 ) -> Result<(), AppError> {
-    let folder = state
-        .selected_folder
-        .lock()
-        .map_err(|_| err(ErrorCode::Internal, "Klasör seçimi okunamadı."))?
-        .clone()
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "Önce simge uygulanacak klasörü seçin."))?;
+    let folder = resolve_target_folder(&state, folder_id, "Önce simge uygulanacak klasörü seçin.")?;
     let identity = match poster_provider.as_deref() {
         Some("tvmaze") => serde_json::json!({ "tvmaze_id": tmdb_id, "title": title }),
         Some("tmdb") | None => serde_json::json!({ "tmdb_id": tmdb_id, "title": title }),
+        Some("custom") => serde_json::json!({ "custom": true, "title": title }),
         _ => return Err(err(ErrorCode::InvalidInput, "Poster kaynağı geçersiz.")),
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -705,19 +975,283 @@ pub async fn apply_poster_folder_icon(
     .map_err(|_| err(ErrorCode::Internal, "Klasör simgesi uygulanamadı."))?
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamingFolderPosterItem {
+    pub folder: String,
+    pub png_bytes: Vec<u8>,
+    pub title: String,
+}
+
+#[tauri::command]
+pub async fn apply_naming_folder_posters(
+    rename_state: State<'_, crate::commands::naming::rename::DevelopmentRenameState>,
+    items: Vec<NamingFolderPosterItem>,
+) -> Result<usize, AppError> {
+    let Some(base_root) = rename_state.last_working_dir() else {
+        return Ok(0);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut applied = 0usize;
+        for item in items {
+            let Ok(rel) = crate::file_safety::windows_relative_path(&item.folder) else {
+                continue;
+            };
+            let folder = base_root.join(rel);
+            if !folder.is_dir() {
+                continue;
+            }
+            let identity = serde_json::json!({ "auto_archive": true, "title": item.title });
+            if install_folder_icon_inner(&folder, &item.png_bytes, identity).is_ok() {
+                applied += 1;
+            }
+        }
+        Ok(applied)
+    })
+    .await
+    .map_err(|_| err(ErrorCode::Internal, "Klasör posterleri uygulanamadı."))?
+}
+
 #[tauri::command]
 pub async fn restore_poster_folder_icon(
     state: State<'_, PosterIconState>,
+    folder_id: Option<u64>,
 ) -> Result<(), AppError> {
-    let folder = state
-        .selected_folder
-        .lock()
-        .map_err(|_| err(ErrorCode::Internal, "Klasör seçimi okunamadı."))?
-        .clone()
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "Önce klasör seçin."))?;
+    let folder = resolve_target_folder(&state, folder_id, "Önce klasör seçin.")?;
     tauri::async_runtime::spawn_blocking(move || restore_folder_icon_inner(&folder))
         .await
         .map_err(|_| err(ErrorCode::Internal, "Klasör simgesi geri alınamadı."))?
+}
+
+fn load_omdb_token_optional<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    if let Ok((path, _dirs)) = super::release_preferences::settings_path(app, "omdb.dpapi") {
+        let tok = dpapi_load_token(&path).trim().to_owned();
+        if !tok.is_empty() {
+            return Some(tok);
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local);
+        for cand in [
+            base.join("MediAsist").join("Ayarlar").join("omdb.dpapi"),
+            base.join("Programs").join("MediAsist").join("Ayarlar").join("omdb.dpapi"),
+        ] {
+            let tok = dpapi_load_token(&cand).trim().to_owned();
+            if !tok.is_empty() {
+                return Some(tok);
+            }
+        }
+    }
+    None
+}
+
+fn looks_turkish(text: &str) -> bool {
+    let turkish_chars = text
+        .chars()
+        .filter(|c| matches!(c, 'ğ' | 'Ğ' | 'ş' | 'Ş' | 'ı' | 'İ' | 'ç' | 'Ç' | 'ö' | 'Ö' | 'ü' | 'Ü'))
+        .count();
+    if turkish_chars >= 2 {
+        return true;
+    }
+    let lower = text.to_lowercase();
+    let tr_words = [" bir ", " ve ", " için ", " olan ", " olarak ", " ile ", " bu ", " ancak "];
+    tr_words.iter().filter(|w| lower.contains(*w)).count() >= 2
+}
+
+fn translate_overview_to_tr(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || looks_turkish(trimmed) {
+        return None;
+    }
+    let clipped: String = trimmed.chars().take(1200).collect();
+    let url = format!(
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q={}",
+        url_encode(&clipped)
+    );
+    let resp = https_get(
+        &url,
+        &["translate.googleapis.com"],
+        &[("Accept", "application/json")],
+        4_500,
+        256 * 1024,
+    )
+    .ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_slice(&resp.body).ok()?;
+    let segments = json.get(0)?.as_array()?;
+    let mut out = String::new();
+    for seg in segments {
+        if let Some(part) = seg.get(0).and_then(|v| v.as_str()) {
+            out.push_str(part);
+        }
+    }
+    let cleaned = out.trim().to_owned();
+    (!cleaned.is_empty() && cleaned != trimmed).then_some(cleaned)
+}
+
+fn fetch_tmdb_imdb_id(token: &str, provider_id: u64, is_series: bool) -> Option<String> {
+    let route = if is_series { "tv" } else { "movie" };
+    let mut url = format!("https://api.themoviedb.org/3/{route}/{provider_id}/external_ids");
+    let is_v3_key = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
+    let auth_header;
+    let headers: Vec<(&str, &str)> = if is_v3_key {
+        url.push_str(&format!("?api_key={token}"));
+        vec![("Accept", "application/json")]
+    } else {
+        auth_header = format!("Bearer {token}");
+        vec![("Accept", "application/json"), ("Authorization", &auth_header)]
+    };
+    let resp = https_get(&url, &["api.themoviedb.org"], &headers, 4_000, 128 * 1024).ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_slice(&resp.body).ok()?;
+    json["imdb_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| id.starts_with("tt") && id.len() >= 6)
+        .map(str::to_owned)
+}
+
+fn fetch_imdb_rating_by_id(imdb_id: &str, omdb_key: Option<&str>) -> (Option<String>, Option<String>) {
+    if !imdb_id.starts_with("tt") || !imdb_id[2..].bytes().all(|b| b.is_ascii_digit()) {
+        return (None, None);
+    }
+    if let Some(key) = omdb_key {
+        let url = format!("https://www.omdbapi.com/?i={imdb_id}&apikey={}", url_encode(key));
+        if let Ok(resp) = https_get(&url, &["www.omdbapi.com"], &[("Accept", "application/json")], 4_000, 128 * 1024) {
+            if resp.status == 200 {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&resp.body) {
+                    if json["Response"] == "True" {
+                        let rating = json["imdbRating"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty() && *s != "N/A")
+                            .map(str::to_owned);
+                        let votes = json["imdbVotes"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty() && *s != "N/A")
+                            .map(str::to_owned);
+                        if rating.is_some() {
+                            return (rating, votes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let url = format!("https://www.imdb.com/title/{imdb_id}/");
+    let headers = [
+        ("Accept", "text/html,application/xhtml+xml"),
+        ("Accept-Language", "en-US,en;q=0.9"),
+        ("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+    ];
+    let Ok(resp) = https_get(&url, &["www.imdb.com", "m.imdb.com"], &headers, 5_000, 1024 * 1024) else {
+        return (None, None);
+    };
+    if resp.status != 200 {
+        return (None, None);
+    }
+    let html = String::from_utf8_lossy(&resp.body);
+    let marker = r#"type="application/ld+json">"#;
+    let Some(start) = html.find(marker).map(|i| i + marker.len()) else {
+        return (None, None);
+    };
+    let rest = &html[start..];
+    let Some(end) = rest.find("</script>") else {
+        return (None, None);
+    };
+    let Ok(ld) = serde_json::from_str::<serde_json::Value>(rest[..end].trim()) else {
+        return (None, None);
+    };
+    let agg = &ld["aggregateRating"];
+    let rating = agg["ratingValue"]
+        .as_f64()
+        .map(|v| format!("{v:.1}"))
+        .or_else(|| agg["ratingValue"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
+    let votes = agg["ratingCount"]
+        .as_u64()
+        .map(|n| n.to_string())
+        .or_else(|| agg["ratingCount"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
+    (rating, votes)
+}
+
+#[tauri::command]
+pub async fn enrich_poster_metadata<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, PosterIconState>,
+    overview: Option<String>,
+    imdb_id: Option<String>,
+    provider: Option<String>,
+    provider_id: Option<u64>,
+    kind: Option<String>,
+) -> Result<EnrichedPosterMetadataDto, AppError> {
+    let clean_overview = overview.unwrap_or_default().trim().to_owned();
+    let clean_imdb = imdb_id
+        .map(|s| s.trim().to_owned())
+        .filter(|s| s.starts_with("tt") && s.len() >= 6);
+    let cache_key = format!(
+        "{}:{}:{}:{}",
+        provider.as_deref().unwrap_or(""),
+        provider_id.unwrap_or(0),
+        clean_imdb.as_deref().unwrap_or(""),
+        clean_overview.chars().take(64).collect::<String>()
+    );
+    if let Ok(cache) = state.enrichment_cache.lock() {
+        if let Some(hit) = cache.get(&cache_key) {
+            return Ok(hit.clone());
+        }
+    }
+
+    let tmdb_token = load_tmdb_token(&app).ok();
+    let omdb_key = load_omdb_token_optional(&app);
+    let is_series = kind.as_deref() != Some("Film");
+
+    let enriched = tauri::async_runtime::spawn_blocking(move || {
+        let resolved_imdb = clean_imdb.or_else(|| {
+            if provider.as_deref() == Some("tmdb") {
+                if let (Some(tok), Some(pid)) = (tmdb_token.as_deref(), provider_id) {
+                    return fetch_tmdb_imdb_id(tok, pid, is_series);
+                }
+            }
+            None
+        });
+
+        let (rating_res, translated) = std::thread::scope(|scope| {
+            let imdb_ref = resolved_imdb.as_deref();
+            let omdb_ref = omdb_key.as_deref();
+            let rating_handle = scope.spawn(move || {
+                imdb_ref.map(|id| fetch_imdb_rating_by_id(id, omdb_ref)).unwrap_or((None, None))
+            });
+            let overview_ref = clean_overview.as_str();
+            let translate_handle = scope.spawn(move || translate_overview_to_tr(overview_ref));
+            (
+                rating_handle.join().unwrap_or((None, None)),
+                translate_handle.join().unwrap_or(None),
+            )
+        });
+
+        EnrichedPosterMetadataDto {
+            imdb_id: resolved_imdb,
+            imdb_rating: rating_res.0,
+            imdb_votes: rating_res.1,
+            translated_overview: translated,
+        }
+    })
+    .await
+    .map_err(|_| err(ErrorCode::Internal, "Yapım bilgileri zenginleştirilemedi."))?;
+
+    if let Ok(mut cache) = state.enrichment_cache.lock() {
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        cache.insert(cache_key, enriched.clone());
+    }
+    Ok(enriched)
 }
 
 #[cfg(test)]

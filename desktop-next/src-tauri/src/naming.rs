@@ -2,10 +2,11 @@ use regex::Regex;
 use std::{path::Path, sync::LazyLock};
 
 mod preview;
+pub(crate) use preview::title_case_production_title;
 pub use preview::{NamingKind, PreviewError, PreviewProfile, preview_target};
 pub(crate) use preview::episode_number;
-mod metadata;
-pub use metadata::{MetadataError, filename_metadata};
+pub(crate) mod metadata;
+pub use metadata::{MetadataError, filename_metadata, split_aka_title};
 #[cfg(windows)]
 mod plan;
 #[cfg(windows)]

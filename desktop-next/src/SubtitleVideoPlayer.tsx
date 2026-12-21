@@ -1,7 +1,7 @@
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Film, Pause, Play, LocateFixed, Volume2, VolumeX, Rewind, FastForward, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, StepBack, StepForward, X } from "lucide-react";
+import { Film, Pause, Play, LocateFixed, Repeat, Volume2, VolumeX, Rewind, FastForward, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, StepBack, StepForward, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { formatTimestampMs } from "./VirtualizedSubtitleTable";
 import {
@@ -175,6 +175,10 @@ export default function SubtitleVideoPlayer({
 
   function showTooltip(target: EventTarget | null) {
     if (!(target instanceof Element)) return;
+    if (target.closest(".studio-video-volume")) {
+      setTooltip(undefined);
+      return;
+    }
     const control = target.closest("button, select, input[aria-label], summary");
     if (!control) return;
     const text = control.getAttribute("data-video-tip") || control.getAttribute("aria-label") || control.textContent?.trim();
@@ -216,9 +220,8 @@ export default function SubtitleVideoPlayer({
   const frameRate = Number(fpsNumerator) / Number(fpsDenominator);
   const frameStep = Number.isFinite(frameRate) && frameRate >= 1 && frameRate <= 240 ? 1000 / frameRate : undefined;
   const loopRef = useRef<{ start: number; end: number } | null>(null);
-  loopRef.current = syncMode && loopCue && selectedCue ? selectedCue : null;
+  loopRef.current = loopCue && selectedCue ? selectedCue : null;
   useEffect(() => { onPositionChange?.(currentMs); }, [currentMs, onPositionChange]);
-  useEffect(() => { if (!syncMode) setLoopCue(false); }, [syncMode]);
 
   useEffect(() => {
     setPlaying(false);
@@ -305,14 +308,18 @@ export default function SubtitleVideoPlayer({
       if (statusBar) {
         bottomLimit = Math.min(bottomLimit, statusBar.getBoundingClientRect().top);
       }
-      const clipped =
+      const visLeft = Math.max(rect.left, leftLimit);
+      const visTop = Math.max(rect.top, topLimit);
+      const visRight = Math.min(rect.right, rightLimit);
+      const visBottom = Math.min(rect.bottom, bottomLimit);
+      const visWidth = visRight - visLeft;
+      const visHeight = visBottom - visTop;
+      const hidden =
         rect.width < 20 ||
         rect.height < 20 ||
-        rect.top < topLimit - 2 ||
-        rect.bottom > bottomLimit + 2 ||
-        rect.left < leftLimit - 2 ||
-        rect.right > rightLimit + 2;
-      if (clipped) {
+        visWidth < 40 ||
+        visHeight < 40;
+      if (hidden) {
         if (lastKey !== "hidden") {
           lastKey = "hidden";
           await nativeVideoSetBounds(0, 0, 0, 0, false).catch(() => {});
@@ -320,37 +327,92 @@ export default function SubtitleVideoPlayer({
         return;
       }
       const dpr = window.devicePixelRatio || 1;
-      const x = Math.round(rect.left * dpr);
-      const y = Math.round(rect.top * dpr);
-      const w = Math.round(rect.width * dpr);
-      const h = Math.round(rect.height * dpr);
+      const x = Math.round(visLeft * dpr);
+      const y = Math.round(visTop * dpr);
+      const w = Math.round(visWidth * dpr);
+      const h = Math.round(visHeight * dpr);
       const key = `${x},${y},${w},${h},${window.screenX},${window.screenY}`;
       if (key === lastKey) return;
       lastKey = key;
       await nativeVideoSetBounds(x, y, w, h, true).catch(() => {});
     };
 
+    let syncing = false;
+    let resyncNeeded = false;
     const scheduleSync = () => {
-      void syncBounds();
+      if (syncing) {
+        resyncNeeded = true;
+        return;
+      }
+      syncing = true;
+      void syncBounds().finally(() => {
+        syncing = false;
+        if (resyncNeeded && !disposed) {
+          resyncNeeded = false;
+          scheduleSync();
+        }
+      });
+    };
+    const handleViewportResize = () => {
+      lastKey = "";
+      scheduleSync();
+      window.requestAnimationFrame(() => {
+        if (disposed) return;
+        lastKey = "";
+        scheduleSync();
+      });
+      window.setTimeout(() => {
+        if (disposed) return;
+        lastKey = "";
+        scheduleSync();
+      }, 160);
+      window.setTimeout(() => {
+        if (disposed) return;
+        lastKey = "";
+        scheduleSync();
+      }, 380);
     };
     scheduleSync();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleSync) : null;
     if (ro && stageRef.current) ro.observe(stageRef.current);
-    window.addEventListener("resize", scheduleSync, { passive: true });
+    window.addEventListener("resize", handleViewportResize, { passive: true });
     window.addEventListener("scroll", scheduleSync, { capture: true, passive: true });
     document.addEventListener("visibilitychange", scheduleSync);
     const guardTimer = window.setInterval(scheduleSync, 120);
 
     let unlistenMove: (() => void) | undefined;
     let unlistenResize: (() => void) | undefined;
+    let unlistenWheel: (() => void) | undefined;
     try {
       const win = getCurrentWindow();
       void win.onMoved(scheduleSync).then((u) => {
         unlistenMove = u;
       }).catch(() => {});
-      void win.onResized(scheduleSync).then((u) => {
+      void win.onResized(handleViewportResize).then((u) => {
         unlistenResize = u;
       }).catch(() => {});
+      void import("@tauri-apps/api/event").then(({ listen }) =>
+        listen<number>("mediasist-native-video-wheel", (event) => {
+          if (disposed || !active) return;
+          const delta = Number(event.payload);
+          if (!Number.isFinite(delta) || delta === 0) return;
+          const px = Math.round((delta / 120) * 64);
+          const col = stageRef.current?.closest<HTMLElement>(".studio-video-column");
+          if (col && col.scrollHeight > col.clientHeight + 2) {
+            col.scrollTop += px;
+            scheduleSync();
+            return;
+          }
+          const work = stageRef.current?.closest<HTMLElement>(".studio-work-scroll");
+          if (work && work.scrollHeight > work.clientHeight + 2) {
+            work.scrollTop += px;
+            scheduleSync();
+          }
+        }).then((u) => {
+          if (disposed) u();
+          else unlistenWheel = u;
+        }),
+      ).catch(() => {});
     } catch {
       // Non-Tauri test environment
     }
@@ -359,11 +421,12 @@ export default function SubtitleVideoPlayer({
       disposed = true;
       window.clearInterval(guardTimer);
       ro?.disconnect();
-      window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("resize", handleViewportResize);
       window.removeEventListener("scroll", scheduleSync, { capture: true });
       document.removeEventListener("visibilitychange", scheduleSync);
       unlistenMove?.();
       unlistenResize?.();
+      unlistenWheel?.();
       void nativeVideoSetBounds(0, 0, 0, 0, false).catch(() => {});
     };
   }, [useNative, overlayVisible, video?.token]);
@@ -552,19 +615,6 @@ export default function SubtitleVideoPlayer({
         </div>
       </div>
 
-      {useNative && audioTracks.length > 1 && <label className="studio-preview-audio-track">
-        Ses izi <select aria-label="Önizleme ses izi" value={audioTrackId ?? ""} disabled={busy}
-          onChange={(event) => {
-            const id = Number(event.target.value);
-            void nativeVideoSetAudioTrack(id).then(() => {
-              setAudioTrackId(id);
-              onAudioTrackChange?.(audioTracks.findIndex((track) => track.id === id));
-            }).catch(() => onAudioTrackError?.("Ses izi değiştirilemedi."));
-          }}>
-          {audioTrackId === undefined && <option value="">Ses izi seç</option>}
-          {audioTracks.map((track, index) => <option key={track.id} value={track.id}>{track.name || `Ses izi ${index + 1}`}</option>)}
-        </select>
-      </label>}
       {video ? (
         <div
           ref={stageRef}
@@ -675,6 +725,7 @@ export default function SubtitleVideoPlayer({
               type="range"
               aria-label="Video konumu"
               className="studio-video-seek"
+              style={{ "--studio-seek-position": `${durationMs > 0 ? Math.min(100, Math.max(0, (currentMs / durationMs) * 100)) : 0}%` } as CSSProperties}
               min={0}
               max={Math.max(durationMs, 1)}
               value={Math.min(currentMs, Math.max(durationMs, 1))}
@@ -690,23 +741,47 @@ export default function SubtitleVideoPlayer({
               aria-label={playing ? "Duraklat" : "Oynat"}>
               {playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
             </button>
-            <button type="button" disabled={busy || !cues[selectedIndex]} onClick={jumpToSelectedCue} data-video-tip="Videoyu seçili altyazının başlangıcına götür">
-              <LocateFixed size={14} /> Seçili satıra git
-            </button>
-            <div className="studio-video-volume">
-              <button type="button" disabled={busy} aria-label={effectiveVolume === 0 ? "Sesi aç" : "Sesi kapat"}
+            <div
+              className="studio-video-volume"
+              onWheel={(event) => {
+                if (busy) return;
+                event.preventDefault();
+                const delta = event.deltaY < 0 ? 5 : -5;
+                const next = Math.max(0, Math.min(100, effectiveVolume + delta));
+                setMuted(next === 0);
+                setVolume(next);
+              }}
+            >
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={effectiveVolume === 0 ? "Sesi aç" : "Sesi kapat"}
                 onClick={() => {
                   if (volume === 0) setVolume(100);
                   setMuted(effectiveVolume > 0);
-                }}>
+                }}
+              >
                 {effectiveVolume === 0 ? <VolumeX size={15} aria-hidden="true" /> : <Volume2 size={15} aria-hidden="true" />}
               </button>
-              <input type="range" min={0} max={100} step={1} value={effectiveVolume}
-                style={{ "--studio-volume-position": `${effectiveVolume}%` } as CSSProperties}
-                aria-label="Video ses seviyesi" disabled={busy} onChange={(event) => {
-                  setMuted(false);
-                  setVolume(Number(event.target.value));
-                }} />
+              <div className="studio-video-volume-popover">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={effectiveVolume}
+                  style={{ "--studio-volume-position": `${effectiveVolume}%` } as CSSProperties}
+                  aria-label="Video ses seviyesi"
+                  title={`Ses seviyesi: %${effectiveVolume}`}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const nextVol = Number(event.target.value);
+                    setMuted(false);
+                    setVolume(nextVol);
+                  }}
+                />
+                <span className="studio-video-volume-pct" aria-live="polite">%{effectiveVolume}</span>
+              </div>
             </div>
             <select
                 className="studio-video-speed"
@@ -722,6 +797,20 @@ export default function SubtitleVideoPlayer({
                   </option>
                 ))}
               </select>
+            <button type="button" className="studio-video-icon-btn" disabled={busy || !cues[selectedIndex]} onClick={jumpToSelectedCue}
+              aria-label="Seçili satıra git" data-video-tip="Seçili satıra git">
+              <LocateFixed size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className={`studio-video-icon-btn${loopCue ? " is-active" : ""}`} disabled={busy || !selectedCue}
+              aria-label="Satırı döngüde oynat" aria-pressed={loopCue}
+              data-video-tip={loopCue ? "Satır döngüsünü kapat" : "Seçili satırı döngüde oynat"}
+              onClick={() => {
+                const next = !loopCue;
+                setLoopCue(next);
+                if (next && selectedCue) seekToMs(selectedCue.start, true);
+              }}>
+              <Repeat size={15} aria-hidden="true" />
+            </button>
             <div className="studio-video-step-group" role="group" aria-label="Video sarma">
               <button type="button" disabled={busy} aria-label="3 saniye geri sar" data-video-tip="3 saniye geri sar (Alt+←)" onClick={() => seekToMs(currentMs - 3000)}>
                 <Rewind size={15} aria-hidden="true" />
@@ -730,13 +819,44 @@ export default function SubtitleVideoPlayer({
                 <FastForward size={15} aria-hidden="true" />
               </button>
             </div>
+            {useNative && audioTracks.length > 1 && (
+              <label className="studio-preview-audio-track" title="Önizleme ses izi">
+                <span>Ses</span>
+                <select
+                  aria-label="Önizleme ses izi"
+                  value={audioTrackId ?? ""}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const id = Number(event.target.value);
+                    void nativeVideoSetAudioTrack(id).then(() => {
+                      setAudioTrackId(id);
+                      onAudioTrackChange?.(audioTracks.findIndex((track) => track.id === id));
+                    }).catch(() => onAudioTrackError?.("Ses izi değiştirilemedi."));
+                  }}
+                >
+                  {audioTrackId === undefined && <option value="">Ses izi seç</option>}
+                  {audioTracks.map((track, index) => {
+                    const cleaned = (track.name || "")
+                      .replace(/^(?:Kayıt|Track|Ses\s*izi)\s*\d+\s*[-–:]\s*/i, "")
+                      .replace(/^\[(.+)\]$/, "$1")
+                      .trim();
+                    const label = cleaned ? `${index + 1}-${cleaned}` : `${index + 1}-Ses`;
+                    return (
+                      <option key={track.id} value={track.id}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
             {showFineSeek && (
             <div className="studio-video-step-group" role="group" aria-label="Hassas sarma">
               {([
                 [-500, "0,5 saniye geri al", ChevronsLeft],
+                [500, "0,5 saniye ileri al", ChevronsRight],
                 [-100, "0,1 saniye geri al", ChevronLeft],
                 [100, "0,1 saniye ileri al", ChevronRight],
-                [500, "0,5 saniye ileri al", ChevronsRight],
               ] as const).map(([delta, label, Icon]) => (
                 <button key={delta} type="button" disabled={busy} aria-label={label} data-video-tip={label}
                   onClick={() => seekToMs(currentMs + delta, false, true)}>
@@ -767,10 +887,6 @@ export default function SubtitleVideoPlayer({
                 <input aria-label="Video hedef zamanı" placeholder="00:00:00,000" value={jumpTime} onChange={(e) => setJumpTime(e.target.value)} disabled={busy} required />
                 <button type="submit" disabled={busy}>Zamana git</button>
               </form>
-              <label><input type="checkbox" checked={loopCue} disabled={busy || !selectedCue} onChange={(e) => {
-                setLoopCue(e.target.checked);
-                if (e.target.checked && selectedCue) seekToMs(selectedCue.start, true);
-              }} /> Satırı döngüde oynat</label>
             </div>
             {jumpError && <FeedbackNotice as="small" role="alert">{jumpError}</FeedbackNotice>}
            

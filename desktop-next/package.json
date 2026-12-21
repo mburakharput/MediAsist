@@ -2,6 +2,8 @@
   "name": "desktop-next",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
+  "author": "Mehmet Burak Harput",
   "type": "module",
   "scripts": {
     "dev": "vite",

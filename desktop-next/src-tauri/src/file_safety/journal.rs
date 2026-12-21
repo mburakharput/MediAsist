@@ -144,7 +144,7 @@ pub(crate) fn update_after_metadata(
     let (mut intent, committed) = read_journal(root, journal, cancel)?;
     if !committed
         || observe(root, &intent.source, &intent.expected, cancel)?.is_some()
-        || observe(root, backup, &intent.expected, cancel)? != Some(true)
+        || (!backup.is_empty() && observe(root, backup, &intent.expected, cancel)? != Some(true))
     {
         return Err(JournalError::UndoConflict);
     }

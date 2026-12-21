@@ -25,6 +25,7 @@ pub(crate) use windows_handle::open_containing_directories;
 #[cfg(windows)]
 pub(crate) use windows_handle::open_parent;
 #[cfg(windows)]
+#[allow(unused_imports)]
 pub(crate) use windows_handle::{lock_owned_file, remove_verified, replace_owned_bytes};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -116,8 +117,27 @@ pub enum ExistingPathError {
     Io { path: PathBuf, source: io::Error },
 }
 
+#[cfg(windows)]
+pub(crate) fn win_long_path(path: &Path) -> PathBuf {
+    let raw = path.as_os_str().to_string_lossy();
+    if raw.starts_with(r"\\?\") || raw.chars().count() < 240 {
+        return path.to_owned();
+    }
+    if let Some(unc) = raw.strip_prefix(r"\\") {
+        PathBuf::from(format!(r"\\?\UNC\{}", unc.replace('/', r"\")))
+    } else if path.is_absolute() {
+        PathBuf::from(format!(r"\\?\{}", raw.replace('/', r"\")))
+    } else {
+        path.to_owned()
+    }
+}
+
 fn checked_metadata(path: &Path) -> Result<Metadata, ExistingPathError> {
-    let metadata = fs::symlink_metadata(path).map_err(|source| ExistingPathError::Io {
+    #[cfg(windows)]
+    let meta_path = win_long_path(path);
+    #[cfg(not(windows))]
+    let meta_path = path;
+    let metadata = fs::symlink_metadata(&meta_path).map_err(|source| ExistingPathError::Io {
         path: path.to_owned(),
         source,
     })?;

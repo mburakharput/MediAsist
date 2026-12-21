@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceForDecision, manualProduction, productionEvidence, readRememberedProduction, rememberProduction, resolveProduction } from "./productionDetection";
+import { choiceForDecision, manualProduction, productionEvidence, productionPage, readRememberedProduction, rememberProduction, resolveProduction } from "./productionDetection";
 import type { ArchiveSeriesYearsDto } from "./services/native";
 
 const tv = (title: string, kind: ArchiveSeriesYearsDto["productionKind"], year: string): ArchiveSeriesYearsDto => ({
@@ -32,10 +32,11 @@ describe("production identity and type", () => {
     expect(resolveProduction("Show.2020.S01E01.mkv", tv("Show", "Dizi", "2019")).status).toBe("unknown");
     expect(resolveProduction("Show.2020.S01E01.mkv", tv("Show II", "Dizi", "2020")).status).toBe("unknown");
   });
-  it("requires review without a year and keeps remakes separate", () => {
-    expect(resolveProduction("Show.S01E01.mkv", tv("Show", "Dizi", "2020")).status).toBe("suggested");
+  it("accepts unambiguous episode matches without a filename year and keeps remakes separate", () => {
+    expect(resolveProduction("Show.S01E01.mkv", tv("Show", "Dizi", "2020")).status).toBe("matched");
     expect(productionEvidence("Show.2020.S01E01.mkv")?.group).not.toBe(productionEvidence("Show.2021.S01E01.mkv")?.group);
     expect(productionEvidence("Show.2020.S01E01.mkv")?.group).toBe(productionEvidence("Show.2020.S02E02.mkv")?.group);
+    expect(productionEvidence("Show.S04E02.mkv")?.group).toBe(productionEvidence("Show.S04E03/Show.S04E03.mkv")?.group);
   });
   it("requires review when a film result conflicts with an episode marker", () => {
     expect(resolveProduction("Example.2020.S01E01.mkv", undefined, film("Example", "Film", "2020")).status).toBe("ambiguous");
@@ -50,4 +51,24 @@ describe("production identity and type", () => {
     expect(readRememberedProduction("Unknown.mkv")).toBeUndefined();
     localStorage.removeItem("mediasist.production.confirmed.v1");
   });
+  it("extracts primary title before A.K.A. and matches either primary or secondary provider title", () => {
+    const source = "Maxton.Hall.The.World.Between.Us.A.K.A.Die.Welt.zwischen.uns.S01E01.720p.10bit.WEBRip.2CH.x265.HEVC-PSA.mkv";
+    const ev = productionEvidence(source);
+    expect(ev?.title).toBe("Maxton Hall The World Between Us");
+    expect(ev?.altTitle).toBe("Die Welt zwischen uns");
+    expect(ev?.episode).toBe(true);
+    const res = resolveProduction(source, tv("Maxton Hall - The World Between Us", "Dizi", "2024"), undefined);
+    expect(res).toMatchObject({ kind: "Dizi", format: "series", status: "matched" });
+    const altRes = resolveProduction(source, tv("Die Welt zwischen uns", "Dizi", "2024"), undefined);
+    expect(altRes).toMatchObject({ kind: "Dizi", format: "series", status: "matched" });
+  });
+});
+
+it("uses real provider page IDs, including IMDb leading zeros", () => {
+  expect(productionPage({ ...tv("Example", "Dizi", "2020"), provider: "tvmaze", imdbId: "tt0123456" })).toEqual({ site: "imdb", id: "tt0123456" });
+  expect(productionPage(film("Example", "Film", "2020"))).toEqual({ site: "tmdbMovie", id: "2" });
+  expect(productionPage(tv("Example", "Dizi", "2020"))).toEqual({ site: "tmdbTv", id: "1" });
+  expect(productionPage({ ...film("Example", "Film", "2020"), provider: "omdbMovie", imdbId: "tt1234567/evil" })).toBeUndefined();
+  expect(productionPage({ ...noMatch, matchedTitle: "Unverified" })).toBeUndefined();
+  expect(productionPage({ ...film("Example", "Film", "2020"), candidates: [{ source: "tmdbMovie", id: 1, title: "Example", year: "2020", detail: "" }] })).toBeUndefined();
 });

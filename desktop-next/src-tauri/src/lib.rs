@@ -56,7 +56,7 @@ pub fn run() {
             use tauri::Manager;
             if let Some(player) = window.app_handle().try_state::<native_player::NativeVideoPlayerState>() {
                 match event {
-                    tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                    tauri::WindowEvent::Moved(_) => {
                         if let Ok(hwnd) = window.hwnd() {
                             player.reapply_bounds(hwnd.0 as usize);
                         }
@@ -88,6 +88,7 @@ pub fn run() {
             commands::naming::rename::apply_development_rename,
             commands::naming::rename::apply_development_batch,
             commands::naming::rename::open_naming_result_folder,
+            commands::naming::rename::open_production_page,
             commands::naming::rename::undo_development_rename,
             commands::naming::rename::list_development_rename_history,
             commands::naming::transfer::prepare_development_transfer,
@@ -123,6 +124,7 @@ pub fn run() {
             commands::subtitle::clear_translation_session_key,
             commands::subtitle::translate_subtitle_cues_session,
             commands::subtitle::select_studio_preview_video,
+            commands::subtitle::preview_pairing_video,
             commands::subtitle::transcode_studio_preview_video,
             commands::subtitle::seek_studio_preview_video,
             commands::subtitle::detect_native_video_engine,
@@ -139,9 +141,12 @@ pub fn run() {
             commands::poster_icon::select_poster_target_folder,
             commands::poster_icon::suggest_last_poster_folder,
             commands::poster_icon::search_tmdb_posters,
+            commands::poster_icon::fetch_tmdb_poster_gallery,
             commands::poster_icon::fetch_tmdb_poster_preview,
             commands::poster_icon::apply_poster_folder_icon,
+            commands::poster_icon::apply_naming_folder_posters,
             commands::poster_icon::restore_poster_folder_icon,
+            commands::poster_icon::enrich_poster_metadata,
             commands::release_mkv::open_naming_item_in_mkv,
             commands::release_mkv::open_release_mkv_folder,
             commands::subtitle::analyze_selected_auto_sync,
@@ -221,9 +226,24 @@ pub fn run() {
                             let _ = window.app_handle().emit("mediasist-archive-drop", notice);
                         }
                     }
+                    tauri::WindowEvent::Resized(_) => {
+                        commands::release_preferences::sync_window_maximize_state(window);
+                    }
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        commands::release_preferences::persist_current_window_size(window);
+                    }
                     _ => {}
                 }
             }
+        })
+        .setup(|app| {
+            use tauri::Emitter;
+            commands::release_preferences::apply_saved_window_layout(app.handle());
+            let wheel_app = app.handle().clone();
+            native_player::set_wheel_callback(move |delta| {
+                let _ = wheel_app.emit("mediasist-native-video-wheel", delta);
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
@@ -240,6 +260,7 @@ pub fn run() {
             commands::release_integrity::create_archive_integrity,
             commands::release_integrity::compare_archive_integrity,
             commands::release_integrity::find_archive_duplicates,
+            commands::release_integrity::scan_missing_episodes,
             commands::release_integrity::cancel_archive_integrity,
             commands::release_jobs::get_release_operations_snapshot,
             commands::release_jobs::cancel_release_operation,
@@ -249,9 +270,13 @@ pub fn run() {
             commands::release_mkv::analyze_release_mkv,
             commands::release_mkv::analyze_dropped_mkv,
             commands::release_mkv::select_release_mkv_embed_srt,
+            commands::release_mkv::match_folder_subtitles_for_mkv,
+            commands::release_mkv::extract_mkv_subtitle_for_studio,
+            commands::release_mkv::stage_mkv_embed_srt_path,
             commands::release_mkv::apply_release_mkv_remux,
             commands::release_mkv::sync_release_mkv_title,
             commands::release_mkv::extract_release_mkv_track,
+            commands::release_mkv::extract_release_mkv_tracks,
             commands::release_mkv::clip_release_mkv_video,
             commands::release_mkv::merge_release_mkv_tracks,
             commands::release_recovery::scan_release_recovery_folder,
@@ -280,6 +305,7 @@ pub fn run() {
             commands::naming::rename::apply_development_rename,
             commands::naming::rename::apply_development_batch,
             commands::naming::rename::open_naming_result_folder,
+            commands::naming::rename::open_production_page,
             commands::naming::rename::undo_development_rename,
             commands::naming::rename::list_development_rename_history,
             commands::naming::transfer::prepare_selected_transfer,
@@ -297,7 +323,9 @@ pub fn run() {
             commands::subtitle::open_subtitle_reference,
             commands::subtitle::audit_selected_subtitle_season,
             commands::subtitle::write_selected_subtitle,
+            commands::subtitle::batch_process_season_subtitles,
             commands::subtitle::save_selected_subtitle_in_place,
+            commands::subtitle::embed_studio_subtitle_to_mkv,
             commands::subtitle::save_selected_subtitle_pair,
             commands::subtitle::transform_development_cues,
             commands::subtitle::suggest_development_overlaps,
@@ -312,6 +340,7 @@ pub fn run() {
             commands::subtitle::clear_translation_session_key,
             commands::subtitle::translate_subtitle_cues_session,
             commands::subtitle::select_studio_preview_video,
+            commands::subtitle::preview_pairing_video,
             commands::subtitle::transcode_studio_preview_video,
             commands::subtitle::seek_studio_preview_video,
             commands::subtitle::detect_native_video_engine,
@@ -328,9 +357,12 @@ pub fn run() {
             commands::poster_icon::select_poster_target_folder,
             commands::poster_icon::suggest_last_poster_folder,
             commands::poster_icon::search_tmdb_posters,
+            commands::poster_icon::fetch_tmdb_poster_gallery,
             commands::poster_icon::fetch_tmdb_poster_preview,
             commands::poster_icon::apply_poster_folder_icon,
+            commands::poster_icon::apply_naming_folder_posters,
             commands::poster_icon::restore_poster_folder_icon,
+            commands::poster_icon::enrich_poster_metadata,
             commands::release_mkv::open_naming_item_in_mkv,
             commands::release_mkv::open_release_mkv_folder,
             commands::subtitle::analyze_selected_auto_sync,
@@ -347,6 +379,8 @@ pub fn run() {
             commands::subtitle::place_waveform_boundary,
             commands::release_preferences::load_release_preferences,
             commands::release_preferences::save_release_preferences,
+            commands::release_preferences::get_windows_context_menu_status,
+            commands::release_preferences::set_windows_context_menu,
             commands::release_preferences::import_release_user_data,
             commands::release_preferences::load_release_service_keys,
             commands::release_preferences::save_release_service_key,

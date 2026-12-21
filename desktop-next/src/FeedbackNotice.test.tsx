@@ -42,32 +42,31 @@ it("reopens a dismissed progress notice when the same operation finishes", () =>
   expect(screen.getByRole("status").getAttribute("data-feedback-tone")).toBe("success");
 });
 
-it("dismisses success after five visible seconds and pauses on hover", () => {
+it("dismisses success after three visible seconds and pauses on hover", () => {
   vi.useFakeTimers();
   render(<FeedbackNotice tone="success">İşlem tamamlandı.</FeedbackNotice>);
   const notice = screen.getByRole("status");
-  act(() => vi.advanceTimersByTime(2000));
+  act(() => vi.advanceTimersByTime(1000));
   fireEvent.mouseEnter(notice);
   act(() => vi.advanceTimersByTime(10000));
   expect(screen.getByRole("status")).toBe(notice);
   fireEvent.mouseLeave(notice);
-  act(() => vi.advanceTimersByTime(2999));
+  act(() => vi.advanceTimersByTime(1999));
   expect(screen.getByRole("status")).toBe(notice);
   act(() => vi.advanceTimersByTime(1));
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-it("keeps warnings and errors until explicitly dismissed", () => {
+it("auto-dismisses warnings and errors after five seconds and allows manual dismiss", () => {
   vi.useFakeTimers();
   render(<>
     <FeedbackNotice tone="warning" dismissLabel="Uyarıyı kapat">Arşiv eksik.</FeedbackNotice>
     <FeedbackNotice tone="error" dismissLabel="Hatayı kapat">Taşıma başarısız.</FeedbackNotice>
   </>);
-  act(() => vi.advanceTimersByTime(20000));
+  act(() => vi.advanceTimersByTime(4999));
   expect(screen.getByRole("status")).toBeTruthy();
   expect(screen.getByRole("alert")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Uyarıyı kapat" }));
-  fireEvent.click(screen.getByRole("button", { name: "Hatayı kapat" }));
+  act(() => vi.advanceTimersByTime(1));
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -113,7 +112,7 @@ function TestHeader({ children, scope = "archive" }: { children: ReactNode; scop
   </main>;
 }
 
-it("uses a single header slot, prioritizes errors and exposes other notices with a counter", async () => {
+it("uses a single header slot without stacking counter and prioritizes errors", async () => {
   const apply = vi.fn();
   render(<TestHeader>
     <FeedbackNotice tone="success" as="div"><button onClick={apply}>Sonucu uygula</button></FeedbackNotice>
@@ -122,14 +121,11 @@ it("uses a single header slot, prioritizes errors and exposes other notices with
   </TestHeader>);
   const error = await screen.findByRole("alert");
   expect(error.closest(".topbar .feedback-viewport")).toBeTruthy();
-  const expand = await screen.findByRole("button", { name: "Diğer bildirimleri göster (2)" });
+  expect(screen.queryByRole("button", { name: /Diğer bildirimleri/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Sonucu uygula" })).toBeNull();
-  fireEvent.click(expand);
+  fireEvent.click(screen.getByRole("button", { name: "Hatayı kapat" }));
   fireEvent.click(await screen.findByRole("button", { name: "Sonucu uygula" }));
   expect(apply).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Diğer bildirimleri daralt" }));
-  fireEvent.click(screen.getByRole("button", { name: "Hatayı kapat" }));
-  expect(await screen.findByRole("button", { name: "Sonucu uygula" })).toBeTruthy();
 });
 
 it("removes inactive page and tab messages without losing the active page's notices", async () => {

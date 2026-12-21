@@ -22,6 +22,7 @@ static TAIL_TECH: LazyLock<Regex> = LazyLock::new(|| {
 });
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").unwrap());
 static SEPARATOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[._]+").unwrap());
+static AKA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[\s._-])a\.?\s*k\.?\s*a\.?(?:[\s._-]|$)").unwrap());
 static SOURCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(WEB[ ._-]?DL|WEB[ ._-]?Rip|Blu[ ._-]?Ray|BDRip|BRRip|HDTV|DVDRip|REMUX|WEB)(?:[^a-z0-9]|$)").unwrap()
 });
@@ -45,6 +46,19 @@ pub enum MetadataError {
 fn decimal(ch: char) -> bool {
     let mut buffer = [0; 4];
     NUMBER.is_match(ch.encode_utf8(&mut buffer))
+}
+
+pub fn split_aka_title(raw: &str) -> (String, Option<String>) {
+    if let Some(m) = AKA_SPLIT.find(raw) {
+        let primary = raw[..m.start()].trim_matches([' ', '(', ')', '-']);
+        let alt = raw[m.end()..].trim_matches([' ', '(', ')', '-']);
+        if !primary.is_empty() {
+            let alt_opt = (!alt.is_empty() && !alt.eq_ignore_ascii_case(primary))
+                .then(|| alt.to_owned());
+            return (primary.to_owned(), alt_opt);
+        }
+    }
+    (raw.trim_matches([' ', '(', ')', '-']).to_owned(), None)
 }
 
 /// Reads metadata from a filename only, using the same rules as the legacy
@@ -82,7 +96,12 @@ pub fn filename_metadata(
         year,
         tech_start,
     ].into_iter().flatten().map(|span| span.start()).min().unwrap_or(stem.len());
-    data.insert("title".into(), SEPARATOR.replace_all(&stem[..cut], " ").trim_matches([' ', '(', ')', '-']).to_owned());
+    let raw_title = SEPARATOR.replace_all(&stem[..cut], " ");
+    let (primary_title, alt_title) = split_aka_title(raw_title.as_ref());
+    data.insert("title".into(), primary_title);
+    if let Some(alt) = alt_title {
+        data.insert("alt_title".into(), alt);
+    }
     if let Some(year) = year {
         data.insert("year".into(), year.as_str().into());
     }

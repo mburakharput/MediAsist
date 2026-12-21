@@ -45,6 +45,8 @@ pub struct CustomNamingProfile {
     pub country_folders: Option<HashMap<String, String>>,
     #[serde(default)]
     pub episode_titles: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub title_override: Option<String>,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -110,7 +112,7 @@ pub(crate) fn preview_development_name_with_probed(
             ),
             DevelopmentProfile::Custom(custom) => {
                 let k = match custom.kind.as_str() {
-                    "Dizi" | "Mini Dizi" | "Belgesel" | "series" | "mini" => NamingKind::Dizi,
+                    "Dizi" | "Mini Dizi" | "Belgesel" | "Animasyon" | "series" | "mini" => NamingKind::Dizi,
                     "Film" | "movie" => NamingKind::Film,
                     _ => return Err(invalid("Geçersiz yapım türü.")),
                 };
@@ -199,6 +201,11 @@ pub(crate) fn preview_development_name_with_probed(
     let source = Path::new(&filename);
     let mut metadata = filename_metadata(source, kind)
         .map_err(|_| invalid("Dosya adı ayrıştırılamadı."))?;
+    if let DevelopmentProfile::Custom(custom) = &profile
+        && let Some(override_title) = custom.title_override.as_deref().map(str::trim).filter(|t| !t.is_empty())
+    {
+        metadata.insert("title".to_owned(), override_title.to_owned());
+    }
     if let Some(extra) = probed {
         if matches!(kind, NamingKind::Dizi)
             && let Some(title) = extra.get("episode_title").filter(|title| !title.trim().is_empty())
@@ -337,7 +344,7 @@ mod tests {
 
     #[test]
     fn title_based_season_styles_use_the_imported_title_and_season_year() {
-        for kind in ["Dizi", "Mini Dizi", "Belgesel"] {
+        for kind in ["Dizi", "Mini Dizi", "Belgesel", "Animasyon"] {
             for (style, expected) in [
                 ("S01 - Yapım Adı", "S02 - Panchayat (2022)"),
                 ("Yapım Adı - 1. Sezon", "Panchayat - 2. Sezon (2022)"),

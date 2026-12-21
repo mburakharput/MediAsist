@@ -1,13 +1,16 @@
+import { choiceForDecision, productionChoices, type ProductionChoice, type ProductionDecision } from "./productionDetection";
 import { countryDisplayName, type ArchiveCountryCategory } from "./archiveCountryFolders";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FolderKanban, ListOrdered, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, FolderKanban, ListOrdered, Search, X } from "lucide-react";
 import {
-  fetchCandidatePosterPreview,
+  fetchCandidatePosterPreview, openProductionPage,
+  type ProductionPage,
   type CustomNamingProfile,
   type StoredNamingPreset,
   type YearLookupCandidateDto,
 } from "./services/native";
+import { filenameTitleSlug, formatProductionTitle, titleCaseProductionTitle, type ProductionTitleStyle } from "./productionTitleStyle";
 
 export const NAMING_FIELDS = [
   { id: "title", label: "Yapım adı", example: "Örnek Dizi" },
@@ -115,7 +118,7 @@ function deriveModularFolderState(draft: CustomNamingProfile) {
       : (draft.includeSeasonFolder ??
         (draft.folder !== "Mini dizi / tek sezon / belgesel" && draft.folder !== "Mini dizi (Yılsız)"));
   const seasonYear = draft.includeSeasonYear ?? true;
-  let seasonStyle: SeasonFolderStyle = "Kompakt Düzen";
+  let seasonStyle: SeasonFolderStyle = "Dizi Adı S01";
   if (
     draft.folder === "Kompakt Düzen" ||
     draft.folder === "Türkçe Klasörleme" ||
@@ -139,12 +142,18 @@ function buildFolderPreview(
   seasonYear: string,
 ): string {
   const m = deriveModularFolderState(draft);
+  const effectiveTitle = titleCaseProductionTitle(title.trim() || (draft.kind === "Film" ? "Örnek Film" : "Örnek"));
+  const fileSlug = filenameTitleSlug(effectiveTitle, draft.separator || ".");
   if (draft.kind === "Film") {
     if (!m.rootEnabled && !m.isCustom) return "Klasör açılmaz (dosyalar yerinde adlandırılır)";
-    if (m.isCustom) return `📁 ${draft.rootTemplate?.trim() || "{title} ({year})"} › 📄 Örnek.Film.mkv`;
-    const yr = m.rootYear ? " (2024)" : "";
+    const filmYear = draft.seriesFirstYear?.trim() || "";
+    const fileYearPart = filmYear ? `.${filmYear}` : "";
+    if (m.isCustom) {
+      return `📁 ${draft.rootTemplate?.trim() || "{title} ({year})"} › 📄 ${fileSlug}${fileYearPart}.mkv`;
+    }
+    const yr = m.rootYear && filmYear ? ` (${filmYear})` : "";
     const res = m.rootRes ? " [1080p]" : "";
-    return `📁 Örnek Film${yr}${res} › 📄 Örnek.Film.2024.mkv`;
+    return `📁 ${effectiveTitle}${yr}${res} › 📄 ${fileSlug}${fileYearPart}.mkv`;
   }
   if (!m.isCustom && !m.rootEnabled && !m.seasonEnabled) {
     return "Klasör açılmaz (dosyalar yerinde adlandırılır)";
@@ -158,13 +167,13 @@ function buildFolderPreview(
     if (m.rootEnabled) {
       const yrText = m.rootYear ? (sYr ? ` (${sYr})` : "") : "";
       const resText = m.rootRes ? " [1080p]" : "";
-      parts.push(`📁 ${title}${yrText}${resText}`);
+      parts.push(`📁 ${effectiveTitle}${yrText}${resText}`);
     }
     if (m.seasonEnabled) {
-      parts.push(`📁 ${seasonFolderExample(m.seasonStyle, title, season, seasonYear)}`);
+      parts.push(`📁 ${seasonFolderExample(m.seasonStyle, effectiveTitle, season, seasonYear)}`);
     }
   }
-  parts.push(`📄 Örnek.S${String(season).padStart(2, "0")}E01.mkv`);
+  parts.push(`📄 ${fileSlug}.S${String(season).padStart(2, "0")}E01.mkv`);
   return parts.join(" › ");
 }
 
@@ -184,6 +193,13 @@ interface NamingProfileSidebarProps {
   onChangeDraft: (draft: CustomNamingProfile) => void;
   onReorderOrToggleFields: (updated: CustomNamingProfile, explicitKind?: boolean) => void;
   autoProduction?: boolean;
+  detectedKind?: CustomNamingProfile["kind"];
+  productionReview?: {
+    source: string;
+    decision: ProductionDecision;
+    onChoose: (choice: ProductionChoice) => void;
+    onShowCandidates: () => void;
+  };
   onAutoProduction?: () => void;
   onApplyProfile: () => void;
   onChangePresetName: (name: string) => void;
@@ -195,14 +211,18 @@ interface NamingProfileSidebarProps {
   onChangeImdbId?: (value: string) => void;
   yearCandidates?: YearLookupCandidateDto[];
   previewProductionTitle?: string;
+  originalProductionTitle?: string;
   previewSeason?: number;
   matchedShow?: {
     title: string;
+    originalTitle?: string;
+    turkishTitle?: string;
     years: string;
     countries?: string[];
     posterUrl?: string;
     detail: string;
     overview: string;
+    page?: ProductionPage;
   };
   countryFoldersEnabled?: boolean;
   countryCategory?: ArchiveCountryCategory;
@@ -222,7 +242,8 @@ function MatchedShowCard({
   const dialog = useRef<HTMLDialogElement>(null);
   const hideTimer = useRef<number>(undefined);
   const tooltipId = useId();
-  const [tooltip, setTooltip] = useState<{ left: number; edge: number; above: boolean; maxHeight: number }>();
+  const [tooltip, setTooltip] = useState<{ left: number; width: number; edge: number; above: boolean; maxHeight: number }>();
+  const [openError, setOpenError] = useState(false);
   const available = poster && poster !== "loading" && poster !== "none";
 
   function cancelHide() {
@@ -233,20 +254,20 @@ function MatchedShowCard({
 
   function showInfo(element: HTMLElement) {
     cancelHide();
-    const bounds = element.getBoundingClientRect();
-    const below = window.innerHeight - bounds.bottom - 12;
-    const above = below < 180 && bounds.top > below;
+    const anchor = (element.closest(".matched-show-card") as HTMLElement | null) ?? element;
+    const bounds = anchor.getBoundingClientRect();
+    const width = Math.min(Math.max(Math.round(bounds.width), 296), 340, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(bounds.right - width, window.innerWidth - width - 12));
+    const spaceAbove = bounds.top - 16;
+    const spaceBelow = window.innerHeight - bounds.bottom - 16;
+    const above = spaceAbove >= 140 || spaceAbove >= spaceBelow;
     setTooltip({
-      left: Math.max(12, Math.min(bounds.left, window.innerWidth - 432)),
-      edge: above ? window.innerHeight - bounds.top + 5 : bounds.bottom + 5,
+      left,
+      width,
+      edge: above ? window.innerHeight - bounds.top + 6 : bounds.bottom + 6,
       above,
-      maxHeight: Math.max(40, above ? bounds.top - 17 : below),
+      maxHeight: Math.min(220, Math.max(96, above ? spaceAbove : spaceBelow)),
     });
-  }
-
-  function scheduleHide() {
-    cancelHide();
-    hideTimer.current = window.setTimeout(() => setTooltip(undefined), 160);
   }
 
   return (
@@ -274,11 +295,20 @@ function MatchedShowCard({
       <div className="matched-show-info" tabIndex={0}
         aria-describedby={tooltip ? tooltipId : undefined}
         onMouseEnter={(event) => showInfo(event.currentTarget)}
-        onMouseLeave={scheduleHide}
+        onMouseLeave={() => { cancelHide(); setTooltip(undefined); }}
         onFocus={(event) => showInfo(event.currentTarget)}
-        onBlur={scheduleHide}
+        onBlur={() => { cancelHide(); setTooltip(undefined); }}
         onKeyDown={(event) => { if (event.key === "Escape") setTooltip(undefined); }}>
-        <strong>{show.title}</strong>
+        {show.page ? <button type="button" className="matched-show-title-link"
+          title={`${show.page.site === "imdb" ? "IMDb" : "TMDB"} sayfasını tarayıcıda aç`}
+          aria-label={`${show.title} · ${show.page.site === "imdb" ? "IMDb" : "TMDB"} sayfasını aç`}
+          onClick={() => {
+            if (!show.page) return;
+            setOpenError(false);
+            void openProductionPage(show.page).catch(() => setOpenError(true));
+          }}><strong>{show.title}</strong><ExternalLink size={12} aria-hidden="true" /></button> : <strong>{show.title}</strong>}
+        {openError && <span role="alert" className="matched-show-open-error">Yapım sayfası tarayıcıda açılamadı.</span>}
+        {show.originalTitle && <span className="matched-show-original">{show.originalTitle}</span>}
         <span className="matched-show-years">{show.years || "?"}</span>
         {show.countries !== undefined && <span className="matched-show-country">
           Yapım ülkesi · {show.countries.length ? show.countries.map(countryDisplayName).join(", ") : "Bilgi bulunamadı"}
@@ -287,14 +317,19 @@ function MatchedShowCard({
         {show.overview && <p className="matched-show-overview">{show.overview}</p>}
       </div>
       {tooltip && createPortal(
-        <div id={tooltipId} role="tooltip" className="matched-show-tooltip"
+        <div
+          id={tooltipId}
+          role="tooltip"
+          className="matched-show-tooltip"
+          data-theme={document.querySelector(".release-workspace")?.getAttribute("data-theme") ?? "Açık"}
           style={{
             left: tooltip.left,
+            width: tooltip.width,
             top: tooltip.above ? undefined : tooltip.edge,
             bottom: tooltip.above ? tooltip.edge : undefined,
             maxHeight: tooltip.maxHeight,
-          }}
-          onMouseEnter={cancelHide} onMouseLeave={scheduleHide}>
+            pointerEvents: "none",
+          }}>
           <strong>{show.title}{show.years ? ` · ${show.years}` : ""}</strong>
           {show.detail && <p>{show.detail}</p>}
           {show.overview && <p>{show.overview}</p>}
@@ -313,15 +348,13 @@ export default function NamingProfileSidebar({
   customDraft,
   presets,
   selectedPresetName,
-  presetNameInput,
   onSelectProfileValue,
   onChangeDraft,
   onReorderOrToggleFields,
   autoProduction,
+  detectedKind,
+  productionReview,
   onAutoProduction,
-  onApplyProfile,
-  onChangePresetName,
-  onSavePreset,
   onDeletePreset,
   countryFoldersEnabled,
   countryCategory,
@@ -334,11 +367,32 @@ export default function NamingProfileSidebar({
   yearCandidates = [],
   matchedShow,
   previewProductionTitle,
+  originalProductionTitle,
   previewSeason = 1,
   onSelectYearCandidate,
   missingFields = [],
 }: NamingProfileSidebarProps) {
   const [sidebarTab, setSidebarTab] = useState<"folder" | "fields">("folder");
+  const productionTitleStyle: ProductionTitleStyle = customDraft.titleStyle ?? "matched";
+  const reviewPanelId = useId();
+  const reviewKey = productionReview ? JSON.stringify([productionReview.source, productionReview.decision.status, choiceForDecision(productionReview.decision)]) : "";
+  const [reviewDraft, setReviewDraft] = useState<{ key: string; choice: ProductionChoice | "" }>();
+  const [inlineCandidatesOpen, setInlineCandidatesOpen] = useState(false);
+  useEffect(() => {
+    setReviewDraft(undefined);
+    setInlineCandidatesOpen(false);
+  }, [reviewKey]);
+  const reviewOpen = Boolean(productionReview && reviewDraft?.key === reviewKey);
+  const reviewChoice = reviewOpen ? reviewDraft?.choice ?? "" : "";
+  const proposedKind = productionReview?.decision.kind;
+  function openProductionReview(kind?: CustomNamingProfile["kind"]) {
+    if (!productionReview || pending) return;
+    if (!kind && reviewOpen) { setReviewDraft(undefined); return; }
+    const suggested = choiceForDecision(productionReview.decision);
+    const choice = !kind || kind === proposedKind ? suggested : kind === "Belgesel" || kind === "Animasyon" ? "" : kind;
+    setReviewDraft({ key: reviewKey, choice });
+  }
+
   const [countryDraft, setCountryDraft] = useState<string>();
   const [activeTemplateField, setActiveTemplateField] = useState<"root" | "season">("root");
   const folderState = deriveModularFolderState(customDraft);
@@ -346,8 +400,13 @@ export default function NamingProfileSidebar({
   const previewSeasonYear = folderState.seasonYear
     ? formatYearRangePreview(seasonYears?.[0] ?? customDraft.seasonFirstYear, seasonYears?.[1] ?? customDraft.seasonLastYear)
     : "";
-  const seasonPreviewTitle = previewProductionTitle ?? matchedShow?.title ?? (customDraft.kind === "Belgesel" ? "Örnek Belgesel"
+  const matchedProductionTitle = matchedShow?.title ?? previewProductionTitle ?? (customDraft.kind === "Belgesel" ? "Örnek Belgesel" : customDraft.kind === "Animasyon" ? "Örnek Animasyon"
     : customDraft.kind === "Mini Dizi" ? "Örnek Mini Dizi" : "Örnek Dizi");
+  const originalTitle = matchedShow?.originalTitle ?? originalProductionTitle;
+  const turkishTitle = matchedShow?.turkishTitle;
+  const seasonPreviewTitle = titleCaseProductionTitle(
+    formatProductionTitle(matchedProductionTitle, originalTitle, productionTitleStyle, turkishTitle),
+  );
 
   const countryCheckbox = onCountryFoldersEnabled && (
     <label className="folder-opt-chip folder-country-toggle" title="Hedefe ülke klasörü ekler. Ülkeyi öğrenmek için Yapım Bilgisi Bul düğmesini kullanın.">
@@ -500,21 +559,32 @@ export default function NamingProfileSidebar({
         <div className="sidebar-kind-head">
         <div className="kind-seg-group" role="group" aria-label="Yapım türü">
           <div className={`kind-seg-pills${onAutoProduction ? " has-auto-production" : ""}`}>
-            {onAutoProduction && <button type="button" className={`auto-production-tab${autoProduction ? " is-active" : ""}`} aria-pressed={Boolean(autoProduction)} disabled={pending} onClick={onAutoProduction}>Otomatik</button>}
-            {(["Dizi", "Mini Dizi", "Belgesel", "Film"] as const).map((kindOption) => {
-              const isActive = !autoProduction && customDraft.kind === kindOption;
+            {onAutoProduction && <button type="button" className={`auto-production-tab${autoProduction ? " is-active" : ""}${productionReview ? " needs-production-review" : ""}`}
+              aria-pressed={Boolean(autoProduction)} aria-expanded={productionReview ? reviewOpen : undefined}
+              aria-controls={reviewOpen ? reviewPanelId : undefined} disabled={pending}
+              onClick={() => productionReview ? openProductionReview() : onAutoProduction()}>
+              <span>Otomatik</span>{productionReview && <span className="production-review-badge"><AlertTriangle size={13} aria-hidden="true" /> Türü doğrula</span>}
+            </button>}
+            {(["Dizi", "Mini Dizi", "Belgesel", "Animasyon", "Film"] as const).map((kindOption) => {
+              const isDetected = Boolean(autoProduction && detectedKind === kindOption);
+              const isActive = isDetected || (!autoProduction && customDraft.kind === kindOption);
+              const isProposed = Boolean(productionReview && proposedKind === kindOption);
               return (
                 <button
                   key={kindOption}
                   type="button"
                   disabled={pending}
                   aria-pressed={isActive}
-                  className={isActive ? "is-active" : undefined}
+                  className={isProposed ? "is-proposed-production" : isDetected ? "is-active is-detected" : isActive ? "is-active" : undefined}
+                  title={isProposed ? "Önerilen tür – doğrulamak veya değiştirmek için tıklayın" : isDetected ? "Otomatik algılanan yapım türü" : undefined}
+                  aria-expanded={productionReview ? reviewOpen : undefined}
+                  aria-controls={reviewOpen ? reviewPanelId : undefined}
                   onClick={() => {
+                    if (productionReview) { openProductionReview(kindOption); return; }
                     if (isActive) return;
                     const nextFields =
                       kindOption === "Film" ? DEFAULT_MOVIE_FIELDS : DEFAULT_SERIES_FIELDS;
-                    const rootOn = folderState.rootEnabled || kindOption === "Mini Dizi" || kindOption === "Belgesel";
+                    const rootOn = folderState.rootEnabled || kindOption === "Mini Dizi" || kindOption === "Belgesel" || kindOption === "Animasyon";
                     const seasonOn = kindOption === "Dizi" ? true : false;
                     const nextFolder: CustomNamingProfile["folder"] = folderState.isCustom
                       ? "Özel şablon"
@@ -534,12 +604,108 @@ export default function NamingProfileSidebar({
                     }, true);
                   }}
                 >
-                  {kindOption}
+                  {isProposed && <AlertTriangle size={12} aria-hidden="true" />}{kindOption}
                 </button>
               );
             })}
           </div>
         </div>
+        {productionReview && reviewOpen && (
+          <div id={reviewPanelId} className="sidebar-production-review" role="group" aria-label="Yapım türü doğrulama">
+            <span className="production-review-title" title={productionReview.source}>
+              {productionReview.decision.status === "suggested" ? "Tür doğrulama bekliyor" : productionReview.decision.status === "ambiguous" ? "Çelişkili yapım türü" : "Yapım türü belirsiz"}
+            </span>
+            <span className="production-review-source" title={productionReview.source}>{productionReview.source.split(/[\\/]/).pop()}</span>
+            <span className="production-review-source">{productionReview.decision.detail}</span>
+            <select aria-label="Seçili yapımın türü" value={reviewChoice} disabled={pending}
+              onChange={event => setReviewDraft({ key: reviewKey, choice: event.target.value as ProductionChoice | "" })}>
+              <option value="">Türü seç…</option>
+              {productionChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+            </select>
+            {Boolean(productionReview.decision.candidates?.length) && (
+              <button
+                type="button"
+                disabled={pending}
+                aria-expanded={inlineCandidatesOpen}
+                onClick={() => setInlineCandidatesOpen((open) => !open)}
+              >
+                {inlineCandidatesOpen
+                  ? `Adayları gizle (${productionReview.decision.candidates?.length})`
+                  : `Adayları göster (${productionReview.decision.candidates?.length})`}
+              </button>
+            )}
+            {inlineCandidatesOpen && Boolean(productionReview.decision.candidates?.length) && onSelectYearCandidate && (
+              <div
+                className="year-candidates-box production-review-candidates"
+                role="region"
+                aria-label="Yapım adayları"
+                onMouseLeave={() => setHoveredCandidate(null)}
+              >
+                <span className="year-candidates-title">Doğru yapımı seçin:</span>
+                <ul className="year-candidates-list">
+                  {productionReview.decision.candidates!.map((c) => (
+                    <li key={`inline-${c.source}-${c.id}`}>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onMouseEnter={(e) => handleHoverCandidate(c, e.currentTarget)}
+                        onFocus={(e) => handleHoverCandidate(c, e.currentTarget)}
+                        onBlur={() => setHoveredCandidate(null)}
+                        onClick={() => {
+                          setHoveredCandidate(null);
+                          setInlineCandidatesOpen(false);
+                          setReviewDraft(undefined);
+                          onSelectYearCandidate(c);
+                        }}
+                      >
+                        <strong>{c.title}</strong> ({c.year || "?"}{c.detail ? ` · ${c.detail}` : ""})
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {hoveredCandidate && (
+                  <div
+                    className="year-candidate-poster-popover"
+                    style={{ top: hoveredCandidate.top, left: hoveredCandidate.left }}
+                    role="tooltip"
+                  >
+                    {(() => {
+                      const url = hoveredCandidate.candidate.posterUrl;
+                      const state = url ? posterCache[url] : "none";
+                      if (state && state !== "loading" && state !== "none") {
+                        return (
+                          <img
+                            className="year-candidate-poster-img"
+                            src={state}
+                            alt={`${hoveredCandidate.candidate.title} posteri`}
+                          />
+                        );
+                      }
+                      return (
+                        <div className="year-candidate-poster-placeholder">
+                          {state === "loading" ? "Poster yükleniyor…" : "Poster bulunamadı"}
+                        </div>
+                      );
+                    })()}
+                    <div className="year-candidate-poster-meta">
+                      <strong>{hoveredCandidate.candidate.title}</strong>
+                      <span>
+                        {hoveredCandidate.candidate.year || "?"}
+                        {hoveredCandidate.candidate.detail ? ` · ${hoveredCandidate.candidate.detail}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="production-review-actions">
+              <button type="button" disabled={pending} onClick={() => setReviewDraft(undefined)}>Vazgeç</button>
+              <button type="button" className="release-primary" disabled={pending || !reviewChoice} onClick={() => {
+                if (reviewChoice) productionReview.onChoose(reviewChoice);
+              }}>Türü onayla</button>
+            </div>
+          </div>
+        )}
         </div>
       )}
       {filePicker && (
@@ -678,7 +844,7 @@ export default function NamingProfileSidebar({
                     </div>
                     {showSeasonStyle && (
                       <div className="folder-style-controls">
-                        <label className="folder-style-select-label">
+                        <div className="folder-style-select-label">
                           <span>Sezon stili</span>
                           <select
                             aria-label="Sezon klasörü stili"
@@ -694,7 +860,7 @@ export default function NamingProfileSidebar({
                               </option>
                             ))}
                           </select>
-                        </label>
+                        </div>
                         {countryCategoryInput}
                       </div>
                     )}
@@ -703,6 +869,34 @@ export default function NamingProfileSidebar({
                 {customDraft.kind === "Film" && countryCheckbox && (
                   <div className="folder-layer-card">
                     <div className="folder-layer-row">{countryCheckbox}{countryCategoryInput}</div>
+                  </div>
+                )}
+                {(originalTitle || turkishTitle) && (
+                  <div className="folder-layer-card production-title-style-card">
+                    <div className="folder-style-controls production-title-style-controls">
+                      <div className="folder-style-select-label">
+                        <span>Yapım adı</span>
+                        <select aria-label="Yapım adı biçimi" value={productionTitleStyle}
+                          disabled={pending} onChange={(e) => {
+                            const nextStyle = e.target.value as ProductionTitleStyle;
+                            const nextTitle = formatProductionTitle(matchedProductionTitle, originalTitle, nextStyle, turkishTitle);
+                            const updated = { ...customDraft, titleStyle: nextStyle, titleOverride: nextTitle };
+                            (onReorderOrToggleFields ?? onChangeDraft)(updated);
+                          }}>
+                          <option value="matched">Eşleşen ad</option>
+                          {originalTitle && <option value="original">Orijinal ad</option>}
+                          {originalTitle && <option value="matched-dash-original">Eşleşen ad - Orijinal ad</option>}
+                          {originalTitle && <option value="matched-paren-original">Eşleşen ad (Orijinal ad)</option>}
+                          {originalTitle && <option value="original-dash-matched">Orijinal ad - Eşleşen ad</option>}
+                          {originalTitle && <option value="original-paren-matched">Orijinal ad (Eşleşen ad)</option>}
+                          {turkishTitle && <option value="turkish">Türkçe ad</option>}
+                          {turkishTitle && originalTitle && <option value="turkish-dash-original">Türkçe ad - Orijinal ad</option>}
+                          {turkishTitle && originalTitle && <option value="turkish-paren-original">Türkçe ad (Orijinal ad)</option>}
+                          {turkishTitle && !originalTitle && <option value="turkish-dash-matched">Türkçe ad - Eşleşen ad</option>}
+                          {turkishTitle && !originalTitle && <option value="turkish-paren-matched">Türkçe ad (Eşleşen ad)</option>}
+                        </select>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -719,7 +913,7 @@ export default function NamingProfileSidebar({
 
               {folderState.isCustom && (
                 <div className="folder-custom-box">
-                  <div className="wire-two-col">
+                  <div className="wire-two-col folder-custom-grid">
                     <label>Ana klasör şablonu
                       <input
                         value={customDraft.rootTemplate ?? ""}
@@ -727,6 +921,7 @@ export default function NamingProfileSidebar({
                         disabled={pending}
                         onFocus={() => setActiveTemplateField("root")}
                         onChange={(e) => onChangeDraft({ ...customDraft, rootTemplate: e.target.value })}
+                        onBlur={() => onReorderOrToggleFields(customDraft)}
                       />
                     </label>
                     {customDraft.kind !== "Film" && (
@@ -737,6 +932,7 @@ export default function NamingProfileSidebar({
                           disabled={pending}
                           onFocus={() => setActiveTemplateField("season")}
                           onChange={(e) => onChangeDraft({ ...customDraft, seasonTemplate: e.target.value })}
+                          onBlur={() => onReorderOrToggleFields(customDraft)}
                         />
                       </label>
                     )}
@@ -761,46 +957,70 @@ export default function NamingProfileSidebar({
               )}
             </div>
 
-            <div className="archive-folder-preview" aria-label="Canlı klasör önizlemesi">
-              {countryFoldersEnabled && countryCategory ? `📁 ${countryCategory} › ` : ""}
-              {buildFolderPreview(customDraft, seasonPreviewTitle, previewSeason, previewSeasonYear)}
-            </div>
+            {(folderState.isCustom || folderState.rootEnabled || folderState.seasonEnabled || Boolean(countryFoldersEnabled && countryCategory)) && (() => {
+              const fullFolderPreview = `${countryFoldersEnabled && countryCategory ? `📁 ${countryCategory} › ` : ""}${buildFolderPreview(customDraft, seasonPreviewTitle, previewSeason, previewSeasonYear)}`;
+              return (
+                <div className="archive-folder-preview" aria-label="Canlı klasör önizlemesi" title={fullFolderPreview}>
+                  <span className="archive-folder-preview-text">{fullFolderPreview}</span>
+                </div>
+              );
+            })()}
             {(onAutoFillYears || folderState.isCustom || (folderState.rootEnabled && folderState.rootYear) || (folderState.seasonEnabled && folderState.seasonYear)) && (
               <>
                 {onAutoFillYears && (
                   <div className="year-lookup-row">
-                    <button
-                      type="button"
-                      className="year-lookup-btn"
-                      title="Yapım yılını, posterini, açıklamasını ve ülkesini getir"
-                      disabled={pending || !canAutoFillYears}
-                      onClick={onAutoFillYears}
-                    >
-                      <Search size={13} aria-hidden="true" /> Yapım Bilgisi Bul
-                    </button>
-                    {onChangeImdbId && (
-                      <input
-                        className="year-imdb-input"
-                        type="text"
-                        aria-label="IMDb ID (isteğe bağlı)"
-                        title="Aynı adda birden fazla yapım varsa kesin eşleşme için IMDb kimliği (örn. tt2531336) girebilirsiniz."
-                        placeholder="IMDb ID (örn. tt2531336)"
-                        value={imdbIdInput}
-                        maxLength={16}
+                    {onChangeImdbId ? (
+                      <>
+                        <span className="imdb-brand-badge" title="IMDb ID" aria-hidden="true">IMDb</span>
+                        <div className="year-imdb-field">
+                          <input
+                            className="year-imdb-input"
+                            type="text"
+                            aria-label="IMDb ID (isteğe bağlı)"
+                            title="IMDb ID girip Enter ile arayın veya boş bırakıp büyüteçle yenileyin"
+                            placeholder="IMDb ID (örn. tt2531336)"
+                            value={imdbIdInput}
+                            disabled={pending || !canAutoFillYears}
+                            onChange={(e) => onChangeImdbId(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!e.repeat) onAutoFillYears();
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label={imdbIdInput.trim() ? "IMDb ID ile ara" : "Yapım Bilgisi Bul"}
+                            title={imdbIdInput.trim() ? "IMDb ID ile ara (Enter)" : "Yapım bilgisini ara veya yenile"}
+                            disabled={pending || !canAutoFillYears}
+                            onClick={onAutoFillYears}
+                          >
+                            <Search size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="year-lookup-btn"
+                        title="Yapım yılını, posterini, açıklamasını ve ülkesini getir"
                         disabled={pending || !canAutoFillYears}
-                        onChange={(e) => onChangeImdbId(e.target.value)}
-                      />
+                        onClick={onAutoFillYears}
+                      >
+                        <Search size={13} aria-hidden="true" /> Yapım Bilgisi Bul
+                      </button>
                     )}
                   </div>
                 )}
                 {matchedShow && (
                   <MatchedShowCard
-                    key={matchedShow.posterUrl ?? matchedShow.title}
+                    key={`${matchedShow.posterUrl ?? matchedShow.title}:${matchedShow.page?.site ?? ""}:${matchedShow.page?.id ?? ""}`}
                     show={matchedShow}
                     poster={matchedShow.posterUrl ? posterCache[matchedShow.posterUrl] : undefined}
                   />
                 )}
-                {yearCandidates.length > 0 && onSelectYearCandidate && (
+                {yearCandidates.length > 0 && onSelectYearCandidate && !(reviewOpen && inlineCandidatesOpen) && (
                   <div
                     className="year-candidates-box"
                     role="region"
@@ -862,7 +1082,7 @@ export default function NamingProfileSidebar({
                     )}
                   </div>
                 )}
-                <div className="wire-two-col">
+                <div className="wire-two-col archive-year-grid">
                   {([
                     ["seriesFirstYear", customDraft.kind === "Film" ? "Yapım yılı" : "Başlangıç yılı", customDraft.includeSeriesFolder !== false],
                     ["seriesLastYear", "Bitiş yılı", customDraft.kind !== "Film" && customDraft.includeSeriesFolder !== false],
@@ -871,7 +1091,7 @@ export default function NamingProfileSidebar({
                   ] as const).filter(([, , enabled]) => enabled).map(([field, label]) => (
                     <label key={field}>{label}
                       <input value={customDraft[field] ?? ""} inputMode={field === "seriesLastYear" ? "text" : "numeric"} maxLength={4} disabled={pending}
-                        placeholder={field === "seriesLastYear" ? "2024 veya –" : undefined}
+                        title={field === "seriesLastYear" ? "Bitiş yılı (örn. 2024 veya devam ediyorsa –)" : undefined}
                         onChange={(event) => {
                           const raw = event.target.value.trim();
                           const cleaned = field === "seriesLastYear" && (raw === "-" || raw === "–" || raw === "—")
@@ -896,22 +1116,28 @@ export default function NamingProfileSidebar({
             </div>
             <div hidden={sidebarTab !== "fields"} className="sidebar-tab-panel">
               <div className="wire-two-col">
-                <select aria-label="Ayırıcı" title="Dosya adı bileşenlerinin ayırıcısı" value={customDraft.separator} disabled={pending}
-                  onChange={(e) => onReorderOrToggleFields({ ...customDraft, separator: e.target.value as CustomNamingProfile["separator"] })}>
-                  <option value=".">Nokta (.)</option>
-                  <option value=" - ">Tire ve boşluk ( - )</option>
-                  <option value=" ">Boşluk</option>
-                  <option value="_">Alt çizgi (_)</option>
-                  <option value="-">Tire (-)</option>
-                  <option value="∕">Yan çizgi (∕)</option>
-                  <option value="∖">Ters yan çizgi (∖)</option>
-                </select>
-                <select aria-label="Yayıncı öncesi ayırıcı" title="Yayıncı adından önce gelen ayırıcı" value={customDraft.groupSeparator ?? "-"} disabled={pending}
-                  onChange={(e) => onReorderOrToggleFields({ ...customDraft, groupSeparator: e.target.value as CustomNamingProfile["groupSeparator"] })}>
-                  <option value="-">Tire (-)</option>
-                  <option value=".">Nokta (.)</option>
-                  <option value="Bileşen ayırıcısı">Bileşen ayırıcısı</option>
-                </select>
+                <label>
+                  <span>Bileşen ayırıcı</span>
+                  <select aria-label="Ayırıcı" title="Dosya adı bileşenlerinin ayırıcısı" value={customDraft.separator} disabled={pending}
+                    onChange={(e) => onReorderOrToggleFields({ ...customDraft, separator: e.target.value as CustomNamingProfile["separator"] })}>
+                    <option value=".">Nokta (.)</option>
+                    <option value=" - ">Tire ve boşluk ( - )</option>
+                    <option value=" ">Boşluk</option>
+                    <option value="_">Alt çizgi (_)</option>
+                    <option value="-">Tire (-)</option>
+                    <option value="∕">Yan çizgi (∕)</option>
+                    <option value="∖">Ters yan çizgi (∖)</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Yayıncı ayırıcı</span>
+                  <select aria-label="Yayıncı öncesi ayırıcı" title="Yayıncı adından önce gelen ayırıcı" value={customDraft.groupSeparator ?? "-"} disabled={pending}
+                    onChange={(e) => onReorderOrToggleFields({ ...customDraft, groupSeparator: e.target.value as CustomNamingProfile["groupSeparator"] })}>
+                    <option value="-">Tire (-)</option>
+                    <option value=".">Nokta (.)</option>
+                    <option value="Bileşen ayırıcısı">Bileşen ayırıcısı</option>
+                  </select>
+                </label>
               </div>
             {(() => {
               const active = customDraft.fields?.length
@@ -992,6 +1218,7 @@ export default function NamingProfileSidebar({
                                       },
                                     })
                                   }
+                                  onBlur={() => onReorderOrToggleFields(customDraft)}
                                 />
                               </span>
                             ) : (
@@ -1010,6 +1237,7 @@ export default function NamingProfileSidebar({
                                     },
                                   })
                                 }
+                                onBlur={() => onReorderOrToggleFields(customDraft)}
                               />
                             )
                           ) : (
@@ -1039,29 +1267,6 @@ export default function NamingProfileSidebar({
                 </div>
               );
             })()}
-            </div>
-            <div className="profile-save-row">
-              <button type="button" className="profile-apply-btn" disabled={pending} onClick={onApplyProfile}>Seçili profili güncelle</button>
-            </div>
-            <div className="profile-preset-row">
-              <input
-                type="text"
-                placeholder="Profil kaydet…"
-                value={presetNameInput}
-                maxLength={40}
-                disabled={pending}
-                onChange={(e) => onChangePresetName(e.target.value)}
-              />
-              <button
-                type="button"
-                className="preset-add-btn"
-                aria-label="Profil kaydet"
-                title="Yeni profil olarak kaydet"
-                disabled={pending || !presetNameInput.trim()}
-                onClick={onSavePreset}
-              >
-                <Plus size={14} aria-hidden="true" />
-              </button>
             </div>
           </div>
         </aside>

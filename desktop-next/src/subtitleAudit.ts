@@ -17,7 +17,7 @@ export interface AuditThresholds {
 
 export const DEFAULT_AUDIT_THRESHOLDS: AuditThresholds = {
   maxCps: 20,
-  maxLineChars: 42,
+  maxLineChars: 50,
   minDurationMs: 500,
   maxDurationMs: 7000,
   minGapMs: 80,
@@ -61,8 +61,9 @@ function stripTags(text: string): string {
 }
 
 /** Show otherwise invisible whitespace in the audit, never in the saved subtitle. */
-export function auditTextPreview(text: string): string {
-  return text.replace(/ /g, "·").replace(/\t/g, "⇥").replace(/\r\n|\r|\n/g, "↵\n");
+export function auditTextPreview(text: string, showLineBreak = true): string {
+  const spaced = text.replace(/ /g, "·").replace(/\t/g, "⇥");
+  return showLineBreak ? spaced.replace(/\r\n|\r|\n/g, "↵\n") : spaced.replace(/\r\n|\r/g, "\n");
 }
 
 export function isWhitespaceFinding(item: AuditItem): boolean {
@@ -160,9 +161,19 @@ function isStandaloneReleaseCredit(text: string): boolean {
 
 const SUSPECT_SIGNATURE_RE = /(?:iyi\s+seyirler|keyifli\s+seyirler|düzenleme\s*[:=])/iu;
 
+function hasPositionTag(text: string): boolean {
+  return /\{[^}]*\\(?:an[1-9](?![0-9])|a(?:1[01]|[1-9])(?![0-9])|pos\s*\(|move\s*\()/i.test(text);
+}
+
 function cleanHiText(raw: string) {
+  if (hasPositionTag(raw)) {
+    return { text: raw, reasons: [] as (string | false)[] };
+  }
   let removedEffects = false;
   let removedSpeaker = false;
+  const plainAll = stripTags(raw);
+  const isAllCapsCaption = /[A-ZÇĞİÖŞÜ]/.test(plainAll) && !/[a-zçğıöşü]/.test(plainAll);
+  const isPositionedSign = cuePositionKey(raw) !== "an2";
   const cleanedLines = raw
     .split("\n")
     .map((line) => {
@@ -173,7 +184,18 @@ function cleanHiText(raw: string) {
       }
       const withoutEffects = l.replace(HI_INLINE_BRACKET_RE, " ").trim();
       if (withoutEffects !== l) removedEffects = true;
-      const withoutSpeaker = withoutEffects.replace(HI_SPEAKER_PREFIX_RE, "$1").trim();
+      let withoutSpeaker = withoutEffects;
+      if (!isAllCapsCaption && !isPositionedSign) {
+        const speakerMatch = HI_SPEAKER_PREFIX_RE.exec(withoutEffects);
+        if (speakerMatch) {
+          const matchedPrefix = speakerMatch[0];
+          const remainder = withoutEffects.slice(matchedPrefix.length).trim();
+          const isClockTime = /\d:\s+$/.test(matchedPrefix) && /^\d/.test(remainder);
+          if (!isClockTime && remainder.length > 0) {
+            withoutSpeaker = `${speakerMatch[1] ?? ""}${remainder}`.trim();
+          }
+        }
+      }
       if (withoutSpeaker !== withoutEffects) removedSpeaker = true;
       return withoutSpeaker === "-" ? "" : withoutSpeaker;
     })
@@ -198,11 +220,24 @@ function fixUnclosedHtmlTags(text: string): string | null {
   return stack.length ? text + stack.reverse().map((tag) => `</${tag}>`).join("") : null;
 }
 
+function cuePositionKey(text: string): string {
+  const posMatch = /\{[^}]*\\pos\s*\(([^)]+)\)/i.exec(text);
+  if (posMatch) return `pos:${posMatch[1].replace(/\s+/g, "")}`;
+  const moveMatch = /\{[^}]*\\move\s*\(([^)]+)\)/i.exec(text);
+  if (moveMatch) return `move:${moveMatch[1].replace(/\s+/g, "")}`;
+  const anMatch = /\{[^}]*\\an([1-9])(?![0-9])/i.exec(text);
+  if (anMatch) return `an${anMatch[1]}`;
+  const aMatch = /\{[^}]*\\a([0-9]+)/i.exec(text);
+  if (aMatch) return aMatch[1] === "2" ? "an2" : `a${aMatch[1]}`;
+  return "an2";
+}
+
 function cleanFormatting(text: string) {
   const protectedToken = /(<[^<>]+>|\{\\[^}]+\})|(?:https?:\/\/|www\.)[^\s<>]+/gi;
   const reasons = new Set<string>();
   const evidence: string[] = [];
-  const formatted = text.split("\n").map((line, lineIndex) => {
+  const rawLines = text.split("\n");
+  const formatted = rawLines.map((line, lineIndex) => {
     // Map visible characters back to the source without editing the markup or URLs.
     const offsets: number[] = [];
     let visible = "";
@@ -235,7 +270,20 @@ function cleanFormatting(text: string) {
         }
       }
     }
-    removeSpaces(/^[ \t]+|[ \t]+$/g, "Satır başı veya sonundaki boşluğu kaldır");
+    const isFirstLine = lineIndex === 0;
+    const isLastLine = lineIndex === rawLines.length - 1;
+    // Blok başı/sonundaki boşlukları temizle; çok satırlı altyazıda satır geçişindeki
+    // tek normal boşluğu (\n öncesi veya sonrası) hata sayma (sekme veya 2+ boşluk yine yakalanır).
+    if (isFirstLine) {
+      removeSpaces(/^[ \t]+/g, "Satır başı veya sonundaki boşluğu kaldır");
+    } else {
+      removeSpaces(/^(?:[ \t]*\t[ \t]*| {2,})/g, "Satır başı veya sonundaki boşluğu kaldır");
+    }
+    if (isLastLine) {
+      removeSpaces(/[ \t]+$/g, "Satır başı veya sonundaki boşluğu kaldır");
+    } else {
+      removeSpaces(/(?:[ \t]*\t[ \t]*| {2,})$/g, "Satır başı veya sonundaki boşluğu kaldır");
+    }
     removeSpaces(/[ \t]+(?=[,!?;:])/g, "Noktalama işaretinden önceki boşluğu kaldır");
     removeSpaces(/[ \t]{2,}/g, "Fazla boşluğu teke indir", true);
 
@@ -295,7 +343,8 @@ export function runUnifiedSubtitleAudit(
         fix: { kind: "setTimes", newStart: cue.start, newEnd: fixedEnd },
       });
     } else {
-      if (next && next.end > next.start && cue.start < next.end && cue.end > next.start) {
+      const sameScreenPosition = !next || cuePositionKey(cue.text) === cuePositionKey(next.text);
+      if (next && sameScreenPosition && next.end > next.start && cue.start < next.end && cue.end > next.start) {
         const overlapMs = Math.min(cue.end, next.end) - Math.max(cue.start, next.start);
         const proposedEnd = Math.max(cue.start + 1, next.start - 10);
         const canShorten = proposedEnd <= next.start && proposedEnd < cue.end;
@@ -311,7 +360,7 @@ export function runUnifiedSubtitleAudit(
           auto: canShorten,
           fix: canShorten ? { kind: "setTimes", newStart: cue.start, newEnd: proposedEnd } : undefined,
         });
-      } else if (next && next.start >= cue.end && next.start - cue.end < thresholds.minGapMs) {
+      } else if (next && sameScreenPosition && next.start >= cue.end && next.start - cue.end < thresholds.minGapMs) {
         const gap = next.start - cue.end;
         const proposedEnd = next.start - thresholds.minGapMs;
         items.push({
@@ -604,9 +653,15 @@ export function runUnifiedSubtitleAudit(
       });
     }
 
-    // 5. SPELLING / CASE (ALL CAPS)
+    // 5. SPELLING / CASE (ALL CAPS) — konum etiketli tabela/başlık satırlarını hariç tut
     const letters = plain.replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, "");
-    if (letters.length >= 6 && letters === letters.toLocaleUpperCase("tr-TR") && letters !== letters.toLocaleLowerCase("tr-TR")) {
+    if (
+      !hasPositionTag(cue.text) &&
+      cuePositionKey(cue.text) === "an2" &&
+      letters.length >= 6 &&
+      letters === letters.toLocaleUpperCase("tr-TR") &&
+      letters !== letters.toLocaleLowerCase("tr-TR")
+    ) {
       items.push({
         id: nextId("s-caps", i),
         cat: "spell",

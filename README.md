@@ -1,40 +1,70 @@
-# MediAsist — Bağımsız Rust/Tauri Windows kaynağı (geçiş adayı)
+<p align="center">
+  <img src="desktop-next/src-tauri/icons/128x128@2x.png" alt="MediAsist Logo" width="96" height="96" />
+</p>
 
-Windows için medya arşivleme, adlandırma, altyazı, MKV, işlem ve kurtarma araçları. Üretim uygulaması Rust, Tauri 2 ve React/TypeScript ile derlenir; kullanıcı bilgisayarına Python veya PySide6 kurulması gerekmez. WebView2 gereklidir; FFmpeg/FFprobe, MKVToolNix ve 7-Zip ilgili işlemler için sistemde veya uygulamanın yönetilen bileşen klasöründe bulunmalıdır. Bu kaynak henüz Python sürümünün bütün özelliklerine eşdeğerliği ve temiz/yükseltme kurulumu doğrulanmış bir yayın değildir.
+<h1 align="center">MediAsist</h1>
 
-## Windows derleme ve test
+<p align="center">
+  <strong>Windows için Rust, Tauri 2 ve React/TypeScript ile geliştirilmiş dizi/film adlandırma, medya arşiv düzenleme, altyazı ve MKV işlem asistanı.</strong>
+</p>
 
-Gerekenler: Windows x64, MSVC C++ Build Tools ve Windows SDK, Rust stable `x86_64-pc-windows-msvc`, Node.js 24.15.0 veya kilitli bağımlılıkların desteklediği daha yeni sürüm, Microsoft Edge WebView2 Runtime. Setup için Inno Setup 6. Normal geliştirme, test ve derleme için Python veya eski MediAsist kaynakları gerekmez. Sadece isteğe bağlı tarihsel karşılaştırmalar arşiv kaynaklarını kullanır.
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-Stable-000000?logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Tauri-2-FFC131?logo=tauri&logoColor=black" alt="Tauri 2" />
+  <img src="https://img.shields.io/badge/React%20%2B%20TypeScript-UI-3178C6?logo=typescript&logoColor=white" alt="React TypeScript" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/License-MIT-indigo" alt="MIT License" />
+</p>
 
-Kök dizinde x64 Developer PowerShell:
+---
+
+## Öne Çıkan Özellikler
+
+- **Akıllı Dizi & Film Adlandırma:** Medya arşivlerindeki film ve dizi dosyalarını standart adlandırma kurallarına göre toplu düzenleme.
+- **Altyazı & MKV İşlemleri:** FFmpeg/FFprobe, MKVToolNix ve 7-Zip entegrasyonu ile akış inceleme, altyazı eşleştirme ve MKV düzenleme.
+- **Güvenli İşlem & Kurtarma:** Yapılan adlandırma ve arşiv işlemlerinde güvenli geri alma ve kurtarma desteği.
+- **Sıfır Python Bağımlılığı:** Üretim sürümü tamamen bağımsız **Rust + Tauri 2** yerel ikili dosyası (`MediAsist.exe`) olarak derlenir; kullanıcı bilgisayarında Python kurulu olması gerekmez.
+
+---
+
+## Geliştirme & Windows Derleme
+
+> **Gereksinimler:** Windows x64, MSVC C++ Build Tools & Windows SDK, Rust (`x86_64-pc-windows-msvc`), Node.js 24+, Microsoft Edge WebView2 Runtime. *(Kurulum paketi için Inno Setup 6; medya işlemleri için FFmpeg/FFprobe, MKVToolNix ve 7-Zip.)*
 
 ```powershell
+git clone https://github.com/mburakharput/MediAsist.git
+cd MediAsist
+
+# Regresyon testlerini çalıştırın
 powershell -ExecutionPolicy Bypass -File .\Test-Windows-Regresyon.ps1
+
+# Taşınabilir Release EXE derleyin
 powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -Version "10.30.0" -SkipInstaller
 ```
+*(`-SkipInstaller` parametresini kaldırırsanız Inno Setup kurulum dosyası da üretilir.)*
 
-`-SkipInstaller` kaldırılırsa Setup da üretilir. Derleme tarifi geçici çalışma kopyasında sürümü bütün manifestlere aktarır, kilitli bağımlılıklar kullanır, Release EXE sürümünü ve yalıtılmış çevrimdışı öz-denetimi doğrular. Çıktı `desktop-next/release/dist/MediAsist.exe`; telif bildirimi aynı klasörde bulunur. Setup çıktısı `desktop-next/release/MediAsist-<sürüm>-Setup-x64.exe`. Ortak deponun 13 Aralık 2026 tarihinde görülen MediAsist yayını 10.29.1 idi. Örnek sürüm yayın kararı değildir: yayımlanan en yüksek MediAsist sürümünden daha büyük, üç bileşenli sayısal sürüm seçilmelidir. Dört bileşenli eski etiketler güncelleme karşılaştırmasında desteklenir; yeni Rust derlemesinin sürümü üç bileşenlidir.
+---
 
-## PackPilot
+## Proje Yapısı
 
-Kökteki `build-windows.ps1` giriş noktası `-Version`, `-SkipInstaller`, `-UpdateRepository` kabul eder. PackPilot seçilen yayın deposunun ID'sini kendi güvenilir GitHub bağlantısından çözmeli ve güncel `owner/name` değerini `-UpdateRepository` olarak göndermelidir. Bu parametre URL veya ID almaz. Verilmezse `desktop-next/src-tauri/update-repository.txt` içindeki kaynak varsayılanı (`mburakharput/Software-Releases`, eski depo adı `uygulama-guncellemeleri`, aynı ID 1432141709) kullanılır. Depo ve sürüm geçici derleme kopyasında değiştirilir; özgün kaynaklar korunur. PackPilot'un gerçek adaptör algılama ve çıktı toplama davranışı ayrı doğrulama ister. Yerel portable çıktıyı Setup manifesti olarak yayımlamayın.
+```text
+MediAsist/
+├── desktop-next/                # Rust/Tauri 2 çekirdeği ve React/TypeScript arayüzü
+├── uygulama/                    # Uygulama modülleri ve destek kaynakları
+├── tasarim/                     # Arayüz ve simge tasarım varlıkları
+├── docs/                        # Teknik belgeler ve mimari notlar
+├── build-windows.ps1            # Windows sürüm ve derleme betiği
+└── Test-Windows-Regresyon.ps1   # Windows regresyon test betiği
+```
 
-## Güncellemeler ve geçiş
+---
 
-Uygulama ortak GitHub deposunda MediAsist etiketlerini tarar. Sadece eşleşen imzalı tam Setup manifesti kabul edilir. Manifestteki EXE adı, sürüm, uygulama kimliği, boyut ve SHA-256 doğrulanır. Yeni indirme yolu doğrulanan paketi kullanıcının seçtiği klasöre kaydeder; otomatik kurulum başlatmaz. Eski Python modül yamaları Rust EXE'ye uygulanmamalıdır. Yayın deposu değişse de Ed25519 açık anahtarı sabit kalır. Özel imza anahtarlarını depoya koymayın.
+## İndirme
 
-Eski kurulumun Inno Setup AppId değeri korunmuştur. Bunun tek başına veri uyumluluğu garantisi olmadığına dikkat edin. Eski `%LOCALAPPDATA%\MediAsist` ve yeni Tauri uygulama veri konumu ayrıdır; Ayarlar > Eski MediAsist verileri üzerinden kullanıcı onaylı, mevcut dosyaları ezmeyen aktarım vardır. Gerçek kişisel veriler yerine yapay veriyle yükseltme kabulü yapılmalıdır.
+Yayınlanmış Windows kurulum paketleri için [Software Releases](https://github.com/mburakharput/Software-Releases) deposunu ziyaret edin.
 
-## Kaynak düzeni
+---
 
-- `desktop-next/src`: React/TypeScript arayüzü ve testleri
-- `desktop-next/src-tauri`: Rust motorları, Tauri IPC, güvenlik, Windows entegrasyonu
-- `desktop-next/contracts`: ortak test verileri ve sözleşmeleri
-- `desktop-next/packaging`: derleme, sürüm/depo hazırlama, Inno Setup
-- `uygulama/Sozluk`: gömülü doğrulanmış Türkçe sözlük verisi; Python uygulaması değildir
-- `tasarim`: marka kaynakları ve üçüncü taraf lisansları
-- `docs/legacy`: önceki mimariye ait kabul betiklerinin tarihsel kopyaları
+## Lisans
 
-`desktop-next` yolu mevcut kaynak, Tauri ve PackPilot sözleşmelerini bozmamak için korunmuştur. Python sidecar ve geliştirme adaptörü kaldırılmıştır. Bazı tarihsel karşılaştırma testleri yalnızca test derlemesinde bulunur ve varsayılan çalıştırmada atlanır. GitHub Windows CI yalnızca manuel `workflow_dispatch` ile çalışır, kaynak ve testleri derler, imzasız aday yapıtı yükler; otomatik PR tetiklemesi veya yayınlama yoktur.
-
-Güncel geçiş durumu ve yayın öncesi engeller: [docs/RUST-GECIS-TAMAMLAMA.md](docs/RUST-GECIS-TAMAMLAMA.md).
+Bu proje [MIT Lisansı](LICENSE) altında lisanslanmıştır.

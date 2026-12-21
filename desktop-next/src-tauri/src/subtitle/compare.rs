@@ -748,7 +748,10 @@ pub fn quality_findings(cues: &[Cue]) -> Result<Vec<QualityFinding>, String> {
                 onem: "Orta".to_owned(),
             });
         }
-        if i > 0 {
+        if i > 0
+            && crate::subtitle::model::cue_position_key(&cue.text)
+                == crate::subtitle::model::cue_position_key(&cues[i - 1].text)
+        {
             let gap = cue.start - cues[i - 1].end;
             if (0..80).contains(&gap) {
                 result.push(QualityFinding {

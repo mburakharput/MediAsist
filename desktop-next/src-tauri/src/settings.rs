@@ -168,7 +168,7 @@ pub fn clean_preferences(raw: &Value) -> AppPreferences {
         pref.theme = t.to_owned();
     }
     if let Some(w) = obj.get("window").and_then(|v| v.as_str())
-        && matches!(w, "Kompakt" | "Geniş" | "Son boyutu hatırla")
+        && matches!(w, "Dar" | "Kompakt" | "Geniş" | "Ekranı kapla" | "Son boyutu hatırla")
     {
         pref.window = w.to_owned();
     }
@@ -235,6 +235,7 @@ pub fn clean_preferences(raw: &Value) -> AppPreferences {
 /// Compute initial window dimensions matching `UygulamaAyarlari.py::startup_size()`.
 pub fn startup_window_size(pref: &AppPreferences, area_width: i64, area_height: i64) -> (i64, i64) {
     let (w, h) = match pref.window.as_str() {
+        "Dar" => (1024, 720),
         "Geniş" => (1360, 860),
         "Son boyutu hatırla" => (pref.last_width, pref.last_height),
         _ => (1180, 760),

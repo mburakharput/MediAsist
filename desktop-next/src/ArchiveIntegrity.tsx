@@ -1,8 +1,8 @@
 import ArchiveSectionBody from "./ArchiveSectionBody";
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useState } from "react";
-import { Copy, GitCompareArrows, ShieldCheck, Square } from "lucide-react";
-import { cancelArchiveIntegrity, compareArchiveIntegrity, createArchiveIntegrity, findArchiveDuplicates, type IntegrityReport } from "./services/native";
+import { Copy, GitCompareArrows, Radar, ShieldCheck, Square } from "lucide-react";
+import { cancelArchiveIntegrity, compareArchiveIntegrity, createArchiveIntegrity, findArchiveDuplicates, scanMissingEpisodes, type IntegrityReport, type MissingEpisodesReport } from "./services/native";
 
 import type { ReleaseOperation } from "./ReleaseOperations";
 
@@ -16,31 +16,44 @@ export default function ArchiveIntegrity({ onOperation, unified }: {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [report, setReport] = useState<IntegrityReport>();
+  const [missingReport, setMissingReport] = useState<MissingEpisodesReport>();
   const [page, setPage] = useState(0);
 
-  async function run(mode: "create" | "compare" | "duplicates") {
+  async function run(mode: "create" | "compare" | "duplicates" | "missing") {
     const id = Date.now();
     const title = {
       create: "Bütünlük kaydı oluştur",
       compare: "Eski kayıtla karşılaştır",
       duplicates: "Aynı içerikli kopyaları bul",
+      missing: "Eksik bölüm radarı",
     }[mode];
     const publish = (state: ReleaseOperation["state"], detail: string) => onOperation?.({ id, title, state, detail });
     publish("active", "Arşiv bütünlüğü");
     setBusy(true);
     setError("");
     setReport(undefined);
+    setMissingReport(undefined);
     setMessage(
       mode === "create"
         ? "Bütünlük kaydı oluşturuluyor…"
         : mode === "compare"
           ? "Eski bütünlük kaydıyla karşılaştırılıyor…"
-          : "Aynı içerikli kopyalar taranıyor…",
+          : mode === "missing"
+            ? "Klasördeki bölümler TMDB/TVmaze ile karşılaştırılıyor…"
+            : "Aynı içerikli kopyalar taranıyor…",
     );
     try {
       if (mode === "create") {
         const saved = await createArchiveIntegrity();
         setMessage(`${saved.name} kaydedildi · ${saved.files} dosya`);
+      } else if (mode === "missing") {
+        const radar = await scanMissingEpisodes();
+        setMissingReport(radar);
+        setMessage(
+          radar.totalMissing === 0
+            ? `${radar.showTitle} (${radar.provider}) · Tüm bölümler tam (${radar.totalPresent} bölüm).`
+            : `${radar.showTitle} (${radar.provider}) · ${radar.totalPresent} mevcut, ${radar.totalMissing} eksik bölüm bulundu.`,
+        );
       } else {
         const compared = await (mode === "compare" ? compareArchiveIntegrity() : findArchiveDuplicates());
         setReport(compared);
@@ -88,6 +101,9 @@ export default function ArchiveIntegrity({ onOperation, unified }: {
             <button type="button" disabled={busy} onClick={() => void run("duplicates")}>
               <Copy size={13} aria-hidden="true" /> Aynı içerikli kopyaları bul
             </button>
+            <button type="button" disabled={busy} onClick={() => void run("missing")}>
+              <Radar size={13} aria-hidden="true" /> Eksik bölüm radarı
+            </button>
             {busy && (
               <button type="button" onClick={() => void stop()}>
                 <Square size={12} aria-hidden="true" /> Taramayı durdur
@@ -107,9 +123,29 @@ export default function ArchiveIntegrity({ onOperation, unified }: {
         </>
       )}
       <ArchiveSectionBody unified={unified}>
-          {unified && !report && <p className="operation-hint">Bütünlük kaydı oluşturun, kayıtları karşılaştırın veya kopyaları arayın.</p>}
-        {message && <FeedbackNotice role="status" tone={busy ? "progress" : message === "Tarama durduruldu." ? "warning" : report && report.issues > 0 ? "warning" : "success"}>{message}</FeedbackNotice>}
+          {unified && !report && !missingReport && <p className="operation-hint">Bütünlük kaydı oluşturun, kayıtları karşılaştırın, kopyaları arayın veya eksik bölümleri tarayın.</p>}
+        {message && <FeedbackNotice role="status" tone={busy ? "progress" : message === "Tarama durduruldu." ? "warning" : (report && report.issues > 0) || (missingReport && missingReport.totalMissing > 0) ? "warning" : "success"}>{message}</FeedbackNotice>}
         {error && <FeedbackNotice role="alert">{error}</FeedbackNotice>}
+        {missingReport && (
+          <div className="integrity-results">
+            <table className="subtitle-grid" aria-label="Eksik bölüm radarı sonucu">
+              <thead><tr><th>Sezon</th><th>Mevcut / Toplam</th><th>Durum / Eksik Bölümler</th></tr></thead>
+              <tbody>
+                {missingReport.seasons.map((s) => (
+                  <tr key={s.season}>
+                    <td>Sezon {String(s.season).padStart(2, "0")}</td>
+                    <td>{s.presentCount} / {s.totalEpisodes}</td>
+                    <td>
+                      {s.missingEpisodes.length === 0
+                        ? <span className="naming-ep-lang-badge">Tam</span>
+                        : s.missingEpisodes.join(", ")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {report && <>
           <p>{Object.entries(report.counts).map(([status, count]) => `${status}: ${count}`).join(" · ")}</p>
           {report.issues > 0 && <p>{report.issues} okuma hatası bulundu.</p>}

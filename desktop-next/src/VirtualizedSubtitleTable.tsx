@@ -16,7 +16,12 @@ export function formatTimestampMs(ms: number): string {
 
 interface Props {
   showTimingColumns?: boolean;
+  onToggleTimingColumns?: () => void;
+  showCpsColumn?: boolean;
+  onToggleCpsColumn?: () => void;
   markedCues?: Set<SubtitleCue>;
+  onToggleMark?: (cue: SubtitleCue) => void;
+  onJumpToMarked?: (index: number) => void;
   cues: SubtitleCue[];
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
@@ -34,7 +39,12 @@ interface Props {
 
 export default function VirtualizedSubtitleTable({
   showTimingColumns = false,
+  onToggleTimingColumns,
+  showCpsColumn = true,
+  onToggleCpsColumn,
   markedCues,
+  onToggleMark,
+  onJumpToMarked,
   cues,
   selectedIndex,
   onSelectIndex,
@@ -266,18 +276,97 @@ export default function VirtualizedSubtitleTable({
       <table className="subtitle-grid" aria-rowcount={cues.length}>
         <thead>
           <tr>
-            <th scope="col">#</th>
+            <th scope="col" className={onToggleMark ? "col-idx-head has-mark" : "col-idx-head"}>#</th>
             <th scope="col">Başlangıç</th>
             <th scope="col">Bitiş</th>
-            {!compact && <th scope="col" className="col-cps">K/s</th>}
-            {showTimingColumns && <><th scope="col" className="col-extra-time">Süre</th><th scope="col" className="col-extra-time">Ara (ms)</th></>}
-            <th scope="col">Metin</th>
+            {!compact && showCpsColumn && (
+              <th scope="col" className="col-cps">
+                {onToggleCpsColumn ? (
+                  <button
+                    type="button"
+                    className="col-timing-toggle is-open"
+                    title="Karakter / saniye (okuma hızı) — gizlemek için tıklayın"
+                    onClick={onToggleCpsColumn}
+                  >
+                    K/s ×
+                  </button>
+                ) : (
+                  <span title="Karakter / saniye (okuma hızı)">K/s</span>
+                )}
+              </th>
+            )}
+            {showTimingColumns && (
+              <>
+                <th scope="col" className="col-extra-time">
+                  {onToggleTimingColumns ? (
+                    <button
+                      type="button"
+                      className="col-timing-toggle is-open"
+                      title="Altyazının ekranda kalma süresi (saniye) — gizlemek için tıklayın"
+                      onClick={onToggleTimingColumns}
+                    >
+                      Süre ×
+                    </button>
+                  ) : <span title="Altyazının ekranda kalma süresi (saniye)">Süre</span>}
+                </th>
+                <th scope="col" className="col-extra-time">
+                  {onToggleTimingColumns ? (
+                    <button
+                      type="button"
+                      className="col-timing-toggle is-open"
+                      title="Sonraki altyazı ile arasındaki boşluk (milisaniye) — gizlemek için tıklayın"
+                      onClick={onToggleTimingColumns}
+                    >
+                      Ara ×
+                    </button>
+                  ) : <span title="Sonraki altyazı ile arasındaki boşluk (milisaniye)">Ara</span>}
+                </th>
+              </>
+            )}
+            <th scope="col" className="col-text-head">
+              <div className="col-text-head-inner">
+                <span>Metin</span>
+                <span className="col-head-tools">
+                  {markedCues && markedCues.size > 0 && onJumpToMarked && (
+                    <select
+                      className="col-marked-select"
+                      aria-label="İncelenecek altyazıya git"
+                      value=""
+                      onChange={(event) => {
+                        if (!event.target.value) return;
+                        onJumpToMarked(Number(event.target.value));
+                      }}
+                    >
+                      <option value="">★ İşaretli ({markedCues.size})</option>
+                      {cues.map((cue, index) => markedCues.has(cue) && (
+                        <option key={index} value={index}>{index + 1} · {cue.text.slice(0, 36)}</option>
+                      ))}
+                    </select>
+                  )}
+                  {!compact && onToggleCpsColumn && !showCpsColumn && (
+                    <button
+                      type="button"
+                      className="col-timing-toggle"
+                      title="Karakter / saniye (okuma hızı) sütununu göster"
+                      onClick={onToggleCpsColumn}
+                    >
+                      + K/s
+                    </button>
+                  )}
+                  {!compact && onToggleTimingColumns && !showTimingColumns && (
+                    <button type="button" className="col-timing-toggle" title="Süre ve Ara (ms) sütunlarını göster" onClick={onToggleTimingColumns}>
+                      + Süre / Ara
+                    </button>
+                  )}
+                </span>
+              </div>
+            </th>
           </tr>
         </thead>
         <tbody>
           {topSpacerPx > 0 && (
             <tr className="virtual-spacer-row" aria-hidden="true">
-              <td colSpan={(compact ? 4 : 5) + (showTimingColumns ? 2 : 0)}>
+              <td colSpan={4 + (!compact && showCpsColumn ? 1 : 0) + (showTimingColumns ? 2 : 0)}>
                 <svg className="virtual-spacer" width="1" height={topSpacerPx} />
               </td>
             </tr>
@@ -321,10 +410,28 @@ export default function VirtualizedSubtitleTable({
                 }}
                 onDoubleClick={() => startEditing(idx)}
               >
-                <td className="col-idx">{markedCues?.has(cue) && <span title="İncelenecek" aria-label="İncelenecek">★ </span>}{idx + 1}</td>
+                <td className="col-idx">
+                  {onToggleMark ? (
+                    <button
+                      type="button"
+                      className={`row-mark-btn${markedCues?.has(cue) ? " is-marked" : ""}`}
+                      aria-label={markedCues?.has(cue) ? `Satır ${idx + 1} işaretini kaldır` : `Satır ${idx + 1} incelenecek olarak işaretle`}
+                      title={markedCues?.has(cue) ? "İncelenecek işaretini kaldır" : "İncelenecek olarak işaretle"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleMark(cue);
+                      }}
+                    >
+                      {markedCues?.has(cue) ? "★" : "☆"}
+                    </button>
+                  ) : (
+                    markedCues?.has(cue) && <span title="İncelenecek" aria-label="İncelenecek">★ </span>
+                  )}
+                  {idx + 1}
+                </td>
                 <td className="col-time">{formatTimestampMs(cue.start)}</td>
                 <td className="col-time">{formatTimestampMs(cue.end)}</td>
-                {!compact && <td className="col-cps">{cps}</td>}
+                {!compact && showCpsColumn && <td className="col-cps">{cps}</td>}
                 {showTimingColumns && <>
                   <td className="col-extra-time">{((cue.end - cue.start) / 1000).toFixed(2)} sn</td>
                   <td className="col-extra-time">{cues[idx + 1] ? cues[idx + 1].start - cue.end : "—"}</td>
@@ -332,13 +439,14 @@ export default function VirtualizedSubtitleTable({
                 <td className="col-text" title={isEditing ? undefined : cue.text}>
                   {isEditing ? (
                     <span className="inline-cue-editor">
-                      <input
+                      <textarea
+                        rows={draftText.includes("\n") ? 2 : 1}
                         aria-label={`Satır ${idx + 1} metni`}
                         value={draftText}
                         autoFocus
                         onChange={(e) => setDraftText(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
+                          if (e.key === "Enter" && !e.shiftKey) {
                             e.preventDefault();
                             commitEditing();
                           } else if (e.key === "Escape") {
@@ -350,6 +458,15 @@ export default function VirtualizedSubtitleTable({
                       <button type="button" onClick={commitEditing}>
                         Uygula
                       </button>
+                      <button
+                        type="button"
+                        className="inline-cue-cancel"
+                        aria-label="İptal"
+                        title="Vazgeç (Esc)"
+                        onClick={() => setEditingIndex(null)}
+                      >
+                        ×
+                      </button>
                     </span>
                   ) : (
                     <span>{cue.text}</span>
@@ -360,7 +477,7 @@ export default function VirtualizedSubtitleTable({
           })}
           {bottomSpacerPx > 0 && (
             <tr className="virtual-spacer-row" aria-hidden="true">
-              <td colSpan={(compact ? 4 : 5) + (showTimingColumns ? 2 : 0)}>
+              <td colSpan={4 + (!compact && showCpsColumn ? 1 : 0) + (showTimingColumns ? 2 : 0)}>
                 <svg className="virtual-spacer" width="1" height={bottomSpacerPx} />
               </td>
             </tr>

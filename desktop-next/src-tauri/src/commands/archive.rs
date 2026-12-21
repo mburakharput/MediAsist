@@ -218,7 +218,7 @@ pub struct ArchiveDropState {
 #[cfg(not(debug_assertions))]
 #[derive(Clone, serde::Serialize)]
 pub struct ArchiveDropNotice {
-    id: u32,
+    pub(crate) id: u32,
     name: String,
     count: usize,
 }
@@ -459,7 +459,68 @@ pub async fn open_dropped_archive<R: Runtime>(
 ) -> Result<DroppedArchive, AppError> {
     let paths = state.take(id).ok_or_else(|| AppError { code: ErrorCode::InvalidInput,
         message: "Dosya seçiminin süresi doldu. Yeniden bırakın.".into(), retryable: true })?;
-    // Allow either 1 item (folder / ZIP / single RAR volume) OR multiple volumes of the same RAR family
+    // Allow: (1) single folder/archive, (2) multi-volume single RAR family, or (3) multiple ZIP/RAR/7Z archives.
+    let all_archives = paths.len() > 1 && paths.iter().all(|p| p.is_file() && archive_file_kind(p).is_some());
+    if all_archives && crate::archive::media_rar::resolve_dropped_rar_paths(&paths).is_none() {
+        let needs_tools = paths.iter().any(|p| archive_file_kind(p) == Some(ArchiveFileKind::SevenZip));
+        let rar_tools = if needs_tools {
+            Some(resolve_import_rar_tools(window, &tools).await?)
+        } else {
+            None
+        };
+        let res = tauri::async_runtime::spawn_blocking(move || {
+            let (unused_path, _folders) = super::release_preferences::data_path(&app, "IceriAktarilanlar/.unused")?;
+            let base_target = unused_path.parent().ok_or_else(scan_error)?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let batch_dir = base_target.join(format!("Toplu-{stamp}"));
+            std::fs::create_dir_all(&batch_dir).map_err(|_| scan_error())?;
+            let cancel = AtomicBool::new(false);
+            let mut total_files = 0usize;
+            for path in &paths {
+                let root = path.parent().filter(|p| p.is_absolute()).ok_or_else(|| AppError {
+                    code: ErrorCode::InvalidInput,
+                    message: "Geçersiz arşiv dosya yolu.".into(),
+                    retryable: true,
+                })?;
+                let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| AppError {
+                    code: ErrorCode::InvalidInput,
+                    message: "Geçersiz arşiv dosya adı.".into(),
+                    retryable: true,
+                })?;
+                if archive_file_kind(path) == Some(ArchiveFileKind::SevenZip) {
+                    let t = rar_tools.as_ref().ok_or_else(|| AppError {
+                        code: ErrorCode::ExternalTool,
+                        message: "RAR/7Z açmak için 7-Zip aracı gerekli.".into(),
+                        retryable: true,
+                    })?;
+                    let _verified = approved_rar_tools(t)?;
+                    let imported = crate::archive::media_rar::import_rar(t, root, name, &batch_dir, &cancel)
+                        .map_err(|message| AppError { code: ErrorCode::Io, message, retryable: true })?;
+                    total_files = total_files.saturating_add(imported.files);
+                } else {
+                    let imported = crate::archive::media_zip::import_zip_cancellable(root, name, &batch_dir, &cancel)
+                        .map_err(|message| AppError { code: ErrorCode::Io, message, retryable: true })?;
+                    total_files = total_files.saturating_add(imported.files);
+                }
+            }
+            let summary = summarize_release(&app, batch_dir.clone()).ok();
+            let imported = ImportedArchive {
+                folder: batch_dir.clone(),
+                files: total_files,
+                summary,
+            };
+            Ok::<_, AppError>((Some(batch_dir), DroppedArchive::Zip { imported }))
+        })
+        .await
+        .map_err(|_| AppError { code: ErrorCode::Io, message: "Arşivler açılamadı.".into(), retryable: true })??;
+        if let (Some(folder), Ok(mut guard)) = (res.0, last.0.lock()) {
+            *guard = Some(folder);
+        }
+        return Ok(res.1);
+    }
     let source = if let Some(rar_first) = crate::archive::media_rar::resolve_dropped_rar_paths(&paths) {
         rar_first
     } else {

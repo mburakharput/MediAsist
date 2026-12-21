@@ -222,6 +222,7 @@ export default function SubtitleCueEditor({
               ref={textareaRef}
               name="text"
               rows={2}
+              className={!bodyText.includes("\n") ? "is-single-line" : undefined}
               value={bodyText}
               onChange={(e) => setBodyText(e.target.value)}
               onKeyDown={(e) => {
@@ -260,53 +261,72 @@ export default function SubtitleCueEditor({
                     </button>
                   ))}
                 </div>
-                <div className="studio-format-grid">
+                <div className={`studio-format-grid${activeTab === "Konum" ? " is-konum" : ""}`}>
                   {activeTab === "Biçim" && (
                     <>
-                      <button type="button" onClick={() => applyTransform((t) => `<i>${t}</i>`)}>İtalik</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<b>${t}</b>`)}>Kalın</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<u>${t}</u>`)}>Altı çizili</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<b><i>${t}</i></b>`)}>Kalın + italik</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<i>${t}</i>`)}><em>İtalik</em></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<b>${t}</b>`)}><strong>Kalın</strong></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<u>${t}</u>`)}><u>Altı çizili</u></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<b><i>${t}</i></b>`)}><strong><em>Kalın+italik</em></strong></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<s>${t}</s>`)}><s>Üstü çizili</s></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<i><u>${t}</u></i>`)}><em><u>İtalik+çizili</u></em></button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font size="14">${t}</font>`)}><span className="fmt-prev-sm">Aa</span> Küçük</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font size="24">${t}</font>`)}><span className="fmt-prev-lg">Aa</span> Büyük</button>
                       <button type="button" onClick={() => applyTransform((t) => t.replace(/<\/?(?:i|b|u|s|font)(?:\s+[^>]*)?>/gi, ""))}>
-                        Biçimi kaldır
+                        ✕ Biçimi kaldır
                       </button>
                     </>
                   )}
                   {activeTab === "Renk" && (
                     <>
-                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ffff00">${t}</font>`)}>Sarı</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<font color="#00ffff">${t}</font>`)}>Camgöbeği</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<font color="#00ff00">${t}</font>`)}>Yeşil</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ff0000">${t}</font>`)}>Kırmızı</button>
-                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ffa500">${t}</font>`)}>Turuncu</button>
-                      <button type="button" onClick={() => applyTransform((t) => t.replace(/<\/?font(?:\s+[^>]*)?>/gi, ""))}>Rengi kaldır</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ffff00">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#ffff00" }} aria-hidden="true" /> Sarı</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#00ffff">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#00ffff" }} aria-hidden="true" /> Camgöbeği</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#00ff00">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#00ff00" }} aria-hidden="true" /> Yeşil</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ff0000">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#ff0000" }} aria-hidden="true" /> Kırmızı</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ffa500">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#ffa500" }} aria-hidden="true" /> Turuncu</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#66ccff">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#66ccff" }} aria-hidden="true" /> Açık mavi</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#ff80cc">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#ff80cc" }} aria-hidden="true" /> Pembe</button>
+                      <button type="button" onClick={() => applyTransform((t) => `<font color="#cccccc">${t}</font>`)}><span className="fmt-swatch" style={{ background: "#cccccc" }} aria-hidden="true" /> Gri</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.replace(/<\/?font(?:\s+[^>]*)?>/gi, ""))}>✕ Rengi kaldır</button>
                     </>
                   )}
                   {activeTab === "Konum" && (
                     <>
-                      <button type="button" onClick={() => applyPositionTag("{\\an8}")}>Üst orta</button>
-                      <button type="button" onClick={() => applyPositionTag("{\\an2}")}>Alt orta</button>
-                      <button type="button" onClick={() => applyPositionTag("{\\an7}")}>Üst sol</button>
-                      <button type="button" onClick={() => applyPositionTag("{\\an9}")}>Üst sağ</button>
-                      <button type="button" onClick={() => applyPositionTag("{\\an5}")}>Orta</button>
-                      <button type="button" onClick={() => applyPositionTag(null)}>Konumu kaldır</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an7}")}>↖ Üst sol</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an8}")}>↑ Üst orta</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an9}")}>↗ Üst sağ</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an4}")}>← Orta sol</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an5}")}>• Orta</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an6}")}>→ Orta sağ</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an1}")}>↙ Alt sol</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an2}")}>↓ Alt orta</button>
+                      <button type="button" onClick={() => applyPositionTag("{\\an3}")}>↘ Alt sağ</button>
+                      <button type="button" className="studio-format-pos-clear" onClick={() => applyPositionTag(null)}>✕ Konumu kaldır</button>
                     </>
                   )}
                   {activeTab === "İşaret" && (
                     <>
                       <button type="button" onClick={() => applyTransform((t) => t.split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n"))}>
-                        Konuşma tireleri
+                        - Tire ekle
                       </button>
-                      <button type="button" onClick={() => applyTransform((t) => `(${t})`)}>Parantez ( )</button>
-                      <button type="button" onClick={() => applyTransform((t) => `[${t}]`)}>Köşeli [ ]</button>
-                      <button type="button" onClick={() => applyTransform((t) => `"${t}"`)}>Tırnak " "</button>
-                      <button type="button" onClick={() => applyTransform((t) => `♪ ${t} ♪`)}>Müzik ♪ … ♪</button>
+                      <button type="button" onClick={() => applyTransform((t) => `(${t})`)}>( ) Parantez</button>
+                      <button type="button" onClick={() => applyTransform((t) => `[${t}]`)}>[ ] Köşeli</button>
+                      <button type="button" onClick={() => applyTransform((t) => `"${t}"`)}>" " Tırnak</button>
+                      <button type="button" onClick={() => applyTransform((t) => `'${t}'`)}>' ' Tek tırnak</button>
+                      <button type="button" onClick={() => applyTransform((t) => `♪ ${t} ♪`)}>♪ Müzik ♪</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.endsWith("…") ? t : `${t}…`)}>… Üç nokta</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.split("\n").map((l) => l.replace(/^\s*[-–—]\s*/, "")).join("\n"))}>
+                        ✕ Tire kaldır
+                      </button>
+                      <button type="button" onClick={() => applyTransform((t) => t.replace(/^[\s(["'«]+|[\s)\]"'»]+$/g, ""))}>
+                        ✕ İşaret sil
+                      </button>
                     </>
                   )}
                   {activeTab === "Simge" && (
                     <>
-                      {["♪", "♫", "—", "…", "«»", "•"].map((sym) => (
-                        <button key={sym} type="button" onClick={() => applyTransform((t) => t, sym)}>
+                      {["♪", "♫", "—", "…", "«»", "•", "°", "€", "£"].map((sym) => (
+                        <button key={sym} type="button" className="fmt-sym-btn" onClick={() => applyTransform((t) => t, sym)}>
                           {sym}
                         </button>
                       ))}
@@ -314,11 +334,22 @@ export default function SubtitleCueEditor({
                   )}
                   {activeTab === "Düzen" && (
                     <>
-                      <button type="button" onClick={() => applyTransform((t) => t.toLocaleUpperCase("tr-TR"))}>BÜYÜK HARF</button>
-                      <button type="button" onClick={() => applyTransform((t) => t.toLocaleLowerCase("tr-TR"))}>küçük harf</button>
-                      <button type="button" onClick={() => applyTransform(toTurkishTitleCase)}>İlk Harfler Büyük</button>
-                      <button type="button" onClick={() => applyTransform(wrapLinesAt42)}>Satır böl (42)</button>
-                      <button type="button" onClick={() => applyTransform((t) => t.replace(/\s*\n\s*/g, " ").trim())}>Tek satır yap</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.toLocaleUpperCase("tr-TR"))}>BÜYÜK</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.toLocaleLowerCase("tr-TR"))}>küçük</button>
+                      <button type="button" onClick={() => applyTransform(toTurkishTitleCase)}>İlk Harf</button>
+                      <button type="button" onClick={() => applyTransform((t) => {
+                        const lower = t.toLocaleLowerCase("tr-TR");
+                        return lower.replace(/^(\s*[-–—]?\s*)(\p{L})/u, (_, p: string, ch: string) => `${p}${ch.toLocaleUpperCase("tr-TR")}`);
+                      })}>Cümle düzeni</button>
+                      <button type="button" onClick={() => applyTransform(wrapLinesAt42)}>↵ Böl (42)</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.replace(/\s*\n\s*/g, " ").trim())}>— Tek satır</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.split("\n").reverse().join("\n"))}>⇅ Çevir</button>
+                      <button type="button" onClick={() => applyTransform((t) => t.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n"))}>
+                        ␣ Boşluk sil
+                      </button>
+                      <button type="button" onClick={() => applyTransform((t) => t.replace(/\{\\[^}]*\}|<[^>]+>/g, "").trim())}>
+                        &lt;/&gt; Etiket sil
+                      </button>
                     </>
                   )}
                 </div>
@@ -354,7 +385,7 @@ export default function SubtitleCueEditor({
             </button>
           </div>
           {translationActive && onTranslateCue && (
-            <button type="button" disabled={busy} onClick={onTranslateCue}>
+            <button type="button" disabled={busy} aria-label="Seçili satırı çevir" title="Seçili satırı çevir" onClick={onTranslateCue}>
               Çevir
             </button>
           )}
@@ -387,7 +418,7 @@ export default function SubtitleCueEditor({
                 disabled={busy || undoCount === 0}
                 onClick={onUndo}
               >
-                <Undo2 size={13} aria-hidden="true" /> {undoCount}
+                <Undo2 size={13} aria-hidden="true" /> <span>Geri al ({undoCount})</span>
               </button>
               <button
                 type="button"
@@ -397,7 +428,7 @@ export default function SubtitleCueEditor({
                 disabled={busy || redoCount === 0}
                 onClick={onRedo}
               >
-                <Redo2 size={13} aria-hidden="true" /> {redoCount}
+                <Redo2 size={13} aria-hidden="true" /> <span>Yinele ({redoCount})</span>
               </button>
             </>
           )}

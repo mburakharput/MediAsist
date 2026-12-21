@@ -67,6 +67,100 @@ fn text<'a>(values: &'a BTreeMap<String, String>, field: &str) -> &'a str {
     values.get(field).map_or("", String::as_str)
 }
 
+fn is_minor_title_word(lower: &str) -> bool {
+    matches!(
+        lower,
+        // Turkish conjunctions / particles
+        "ve" | "veya" | "ya" | "da" | "de" | "ile" | "ki" | "mi" | "mı" | "mu" | "mü"
+        | "ama" | "fakat" | "lakin" | "ancak" | "için" | "gibi"
+        // English articles / conjunctions / short prepositions
+        | "a" | "an" | "the" | "and" | "or" | "nor" | "but" | "for" | "yet" | "so"
+        | "as" | "at" | "by" | "in" | "of" | "on" | "to" | "vs" | "via"
+        // German / French / Spanish / Italian short conjunctions & articles
+        | "und" | "oder" | "der" | "die" | "das" | "des" | "dem" | "den" | "ein" | "eine"
+        | "von" | "zu" | "et" | "ou" | "le" | "la" | "les" | "du" | "y" | "o" | "el"
+        | "los" | "las" | "del" | "e" | "il" | "di"
+    )
+}
+
+fn capitalize_word_segment(segment: &str, turkish_locale: bool) -> String {
+    let mut chars = segment.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    if !first.is_lowercase() {
+        return segment.to_owned();
+    }
+    let rest: String = chars.collect();
+    // Preserve intentional mixed-case tokens like "iPhone" or "eBay".
+    if rest.chars().any(|ch| ch.is_uppercase()) {
+        return segment.to_owned();
+    }
+    let mut out = String::with_capacity(segment.len() + 2);
+    if turkish_locale && first == 'i' {
+        out.push('İ');
+    } else {
+        for upper in first.to_uppercase() {
+            out.push(upper);
+        }
+    }
+    out.push_str(&rest);
+    out
+}
+
+pub(crate) fn title_case_production_title(title: &str) -> String {
+    let normalized = title.replace(['–', '—'], "-");
+    let turkish_locale = normalized
+        .chars()
+        .any(|ch| matches!(ch, 'ğ' | 'Ğ' | 'ş' | 'Ş' | 'ı' | 'İ'));
+    let words: Vec<&str> = normalized.split(python_space).filter(|w| !w.is_empty()).collect();
+    let last_idx = words.len().saturating_sub(1);
+    let mut result = Vec::with_capacity(words.len());
+    let mut force_cap = true;
+    for (idx, word) in words.iter().enumerate() {
+        if matches!(*word, "-" | "–" | "—" | ":" | "/" | "&") {
+            result.push((*word).to_owned());
+            force_cap = true;
+            continue;
+        }
+        let lead_len = word
+            .char_indices()
+            .find(|(_, ch)| ch.is_alphanumeric())
+            .map(|(i, _)| i)
+            .unwrap_or(word.len());
+        let trail_start = word
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| ch.is_alphanumeric())
+            .map(|(i, ch)| i + ch.len_utf8())
+            .unwrap_or(lead_len);
+        let lead = &word[..lead_len];
+        let core = &word[lead_len..trail_start];
+        let trail = &word[trail_start..];
+        let after_open = lead.ends_with('(') || lead.ends_with('[') || lead.ends_with('"') || lead.ends_with('\'');
+        let is_edge = idx == 0 || force_cap || after_open;
+        let lower_core = core.replace('İ', "i").to_lowercase();
+        let is_all_caps_acronym = core.chars().count() >= 2
+            && core.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase());
+        let transformed_core = if core.is_empty() {
+            String::new()
+        } else if !is_edge && !is_all_caps_acronym && is_minor_title_word(&lower_core) {
+            lower_core
+        } else if core.contains('-') {
+            core.split('-')
+                .map(|part| capitalize_word_segment(part, turkish_locale))
+                .collect::<Vec<_>>()
+                .join("-")
+        } else {
+            capitalize_word_segment(core, turkish_locale)
+        };
+        let _ = last_idx;
+        result.push(format!("{lead}{transformed_core}{trail}"));
+        force_cap = trail.ends_with(':') || trail.ends_with('-') || trail.ends_with('–') || trail.ends_with('—');
+    }
+    result.join(" ")
+}
+
 fn metadata_name(value: &str) -> Result<String, PreviewError> {
     let cleaned = INVALID_NAME.replace_all(value, " ");
     let parts: Vec<_> = cleaned
@@ -371,7 +465,9 @@ pub fn preview_target(
     for field in ["title", "episode_title"] {
         let value = text(metadata, field);
         if !value.trim_matches(python_space).is_empty() {
-            values.insert(field.to_owned(), metadata_name(value)?);
+            let cleaned = metadata_name(value)?;
+            let final_val = title_case_production_title(&cleaned);
+            values.insert(field.to_owned(), final_val);
         }
     }
     let folder_values = values.clone();
@@ -420,7 +516,16 @@ pub fn preview_target(
             filename.push_str(if field == "group" { group_separator } else { separator });
         }
         if matches!(separator, "." | "_") {
-            filename.push_str(&value.replace(' ', separator));
+            if matches!(field.as_str(), "title" | "episode_title") {
+                let cleaned = value
+                    .split(python_space)
+                    .filter(|part| !part.is_empty() && !matches!(*part, "-" | "–" | "—"))
+                    .collect::<Vec<_>>()
+                    .join(separator);
+                filename.push_str(&cleaned);
+            } else {
+                filename.push_str(&value.replace(' ', separator));
+            }
         } else {
             filename.push_str(value);
         }
@@ -471,5 +576,29 @@ mod tests {
             );
             assert_eq!(result.ok(), case.expected, "{:?}", case.source);
         }
+    }
+
+    #[test]
+    fn title_case_capitalizes_non_conjunctions_and_lowercases_conjunctions() {
+        assert_eq!(
+            title_case_production_title("Maxton Hall – Die Welt zwischen uns"),
+            "Maxton Hall - Die Welt Zwischen Uns"
+        );
+        assert_eq!(
+            title_case_production_title("Only Murders In The Building"),
+            "Only Murders in the Building"
+        );
+        assert_eq!(
+            title_case_production_title("Aşk Ve Gurur"),
+            "Aşk ve Gurur"
+        );
+        assert_eq!(
+            title_case_production_title("iki yabancı"),
+            "İki Yabancı"
+        );
+        assert_eq!(
+            title_case_production_title("FBI: most wanted"),
+            "FBI: Most Wanted"
+        );
     }
 }

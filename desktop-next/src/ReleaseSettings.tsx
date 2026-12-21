@@ -1,12 +1,13 @@
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useEffect, useState, type FormEvent } from "react";
-import { Blocks, Check, FolderOpen, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
+import { Blocks, Check, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
 import {
   checkReleaseOnlineUpdates,
   downloadReleaseInstaller,
   getReleaseTrustInfo,
-  importReleaseUserData,
+  getWindowsContextMenuStatus,
   saveReleasePreferences,
+  setWindowsContextMenu,
   verifyReleaseSignedManifest,
   type OnlineUpdateCheckDto,
   type ReleasePreferences,
@@ -29,10 +30,17 @@ export default function ReleaseSettings({
   buildVersion?: string;
 }) {
   const [draft, setDraft] = useState(preferences);
+  useEffect(() => {
+    setDraft((prev) => (
+      prev.theme === preferences.theme && prev.window === preferences.window
+        ? prev
+        : { ...prev, theme: preferences.theme, window: preferences.window }
+    ));
+  }, [preferences.theme, preferences.window]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
-  const [serviceKeyRevision, setServiceKeyRevision] = useState(0);
+  const [serviceKeyRevision] = useState(0);
   const [pinnedKey, setPinnedKey] = useState(DEFAULT_PINNED_KEY);
   const [repo, setRepo] = useState("—");
   const [trustedVersion, setBaseVersion] = useState<string>();
@@ -41,6 +49,29 @@ export default function ReleaseSettings({
   const [manualReleaseJson, setManualReleaseJson] = useState("");
   const [manualManifest, setManualManifest] = useState("");
   const [manualSig, setManualSig] = useState("");
+  const [contextMenuEnabled, setContextMenuEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getWindowsContextMenuStatus().then((enabled) => {
+      if (active) setContextMenuEnabled(Boolean(enabled));
+    }).catch(() => { /* optional outside Windows */ });
+    return () => { active = false; };
+  }, []);
+
+  async function handleToggleContextMenu(next: boolean) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const applied = await setWindowsContextMenu(next);
+      setContextMenuEnabled(applied);
+      setStatus(applied ? 'Windows sağ tık menüsüne "MediAsist ile Aç" eklendi.' : 'Windows sağ tık menüsünden "MediAsist ile Aç" kaldırıldı.');
+    } catch (cause) {
+      setError(typeof cause === "object" && cause !== null && "message" in cause ? String(cause.message) : "Sağ tık menüsü güncellenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -60,8 +91,6 @@ export default function ReleaseSettings({
     };
   }, []);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(preferences);
-
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -77,28 +106,6 @@ export default function ReleaseSettings({
         typeof cause === "object" && cause !== null && "message" in cause
           ? String(cause.message)
           : "Ayarlar kaydedilemedi.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importUserData() {
-    setBusy(true);
-    setStatus(undefined);
-    setError(undefined);
-    try {
-      const imported = await importReleaseUserData();
-      if (!dirty) setDraft(imported.preferences);
-      onSave(imported.preferences);
-      setServiceKeyRevision((current) => current + 1);
-      const { copied, existing, failed } = imported.summary;
-      setStatus(`${copied} dosya aktarıldı · ${existing} dosya zaten vardı · ${failed} öğe aktarılamadı.`);
-    } catch (cause) {
-      setError(
-        typeof cause === "object" && cause !== null && "message" in cause
-          ? String(cause.message)
-          : "Eski kullanıcı verileri aktarılamadı.",
       );
     } finally {
       setBusy(false);
@@ -231,8 +238,10 @@ export default function ReleaseSettings({
                       })
                     }
                   >
+                    <option>Dar</option>
                     <option>Kompakt</option>
                     <option>Geniş</option>
+                    <option>Ekranı kapla</option>
                     <option>Son boyutu hatırla</option>
                   </select>
                 </label>
@@ -283,9 +292,18 @@ export default function ReleaseSettings({
 
           <div className="settings-card-panel">
             <div className="settings-card-head">
-              <h3>Altyazı ve MKV Tercihleri</h3>
+              <h3>Sistem, Altyazı ve MKV Tercihleri</h3>
             </div>
             <div className="settings-checkbox-list settings-toggle-list">
+              <label>
+                <span>Windows sağ tık menüsüne “MediAsist ile Aç” ekle (.mkv, .srt, .rar, .zip, klasör)</span>
+                <input
+                  type="checkbox"
+                  checked={contextMenuEnabled}
+                  disabled={busy}
+                  onChange={(e) => void handleToggleContextMenu(e.target.checked)}
+                />
+              </label>
               <label>
                 <span>Yüksek kontrastlı altyazı önizlemesi</span>
                 <input
@@ -343,9 +361,9 @@ export default function ReleaseSettings({
           <ReleaseServiceKeys revision={serviceKeyRevision} />
         </div>
 
-        <div className="settings-card-panel">
+        <div className="settings-card-panel settings-updates-card">
           <div className="settings-card-head">
-            <h3><ShieldCheck size={15} /> Güncellemeler & Veri Aktarımı</h3>
+            <h3><ShieldCheck size={15} /> Güncellemeler &amp; Güvenlik</h3>
             <span className="settings-pill">Ed25519 Güvenli</span>
           </div>
           <div className="settings-key-list">
@@ -356,15 +374,6 @@ export default function ReleaseSettings({
               </div>
               <button type="button" disabled={busy} onClick={() => void handleCheckUpdates()}>
                 <RefreshCw size={13} aria-hidden="true" /> Çevrimiçi imzalı güncellemeleri denetle
-              </button>
-            </div>
-            <div className="settings-key-row">
-              <div>
-                <strong>Eski MediAsist verileri</strong>
-                <div className="settings-sub-hint">Ayarları, önbelleği ve günlükleri aktarın.</div>
-              </div>
-              <button type="button" onClick={importUserData} disabled={busy}>
-                <FolderOpen size={13} aria-hidden="true" /> Veri klasörünü seç ve aktar
               </button>
             </div>
             {updateResult?.verifiedInstaller && (
@@ -418,45 +427,47 @@ export default function ReleaseSettings({
               </form>
             </details>
           </div>
-        </div>
-      </div>
 
-      <div className="settings-action-footer">
-        <div className="action-row">
-          <button
-            type="button"
-            disabled={busy}
-            title="API anahtarlarını koruyarak görünüm ve işlem tercihlerini varsayılana döndürür."
-            onClick={() => {
-              setDraft({
-                theme: "Koyu",
-                fontSize: "Normal",
-                startPage: "Arşiv Yöneticisi",
-                window: "Kompakt",
-                subtitlePreviewSize: "Normal",
-                subtitlePreviewContrast: true,
-                recursive: true,
-                subtitleTags: true,
-                mkvBackup: false,
-                mkvLog: true,
-              });
-              setStatus("Varsayılan tercihler yüklendi. Uygulamak için Ayarları kaydet’e tıklayın.");
-            }}
-          >
-            <RotateCcw size={13} aria-hidden="true" /> Varsayılan tercihleri yükle
-          </button>
-          {onOpenComponents && (
-            <button type="button" disabled={busy} onClick={onOpenComponents}>
-              <Blocks size={13} aria-hidden="true" /> Bileşenleri kontrol et
-            </button>
-          )}
-        </div>
-        <div className="action-row">
-          {status && <FeedbackNotice as="span" className="settings-pill" role="status">{status}</FeedbackNotice>}
-          {error && <FeedbackNotice as="span" role="alert">{error}</FeedbackNotice>}
-          <button type="submit" form="release-settings-form" className="release-primary" disabled={busy}>
-            <Check size={14} aria-hidden="true" /> Ayarları kaydet
-          </button>
+          <div className="settings-action-footer settings-card-footer">
+            {(status || error) && (
+              <div className="settings-footer-feedback">
+                {status && <FeedbackNotice as="span" className="settings-pill" role="status">{status}</FeedbackNotice>}
+                {error && <FeedbackNotice as="span" role="alert">{error}</FeedbackNotice>}
+              </div>
+            )}
+            <div className="action-row settings-footer-buttons">
+              <button
+                type="button"
+                disabled={busy}
+                title="API anahtarlarını koruyarak görünüm ve işlem tercihlerini varsayılana döndürür."
+                onClick={() => {
+                  setDraft({
+                    theme: "Koyu",
+                    fontSize: "Normal",
+                    startPage: "Arşiv Yöneticisi",
+                    window: "Kompakt",
+                    subtitlePreviewSize: "Normal",
+                    subtitlePreviewContrast: true,
+                    recursive: true,
+                    subtitleTags: true,
+                    mkvBackup: false,
+                    mkvLog: true,
+                  });
+                  setStatus("Varsayılan tercihler yüklendi. Uygulamak için Ayarları kaydet’e tıklayın.");
+                }}
+              >
+                <RotateCcw size={13} aria-hidden="true" /> Varsayılan tercihleri yükle
+              </button>
+              {onOpenComponents && (
+                <button type="button" disabled={busy} onClick={onOpenComponents}>
+                  <Blocks size={13} aria-hidden="true" /> Bileşenleri kontrol et
+                </button>
+              )}
+              <button type="submit" form="release-settings-form" className="release-primary" disabled={busy}>
+                <Check size={14} aria-hidden="true" /> Ayarları kaydet
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>

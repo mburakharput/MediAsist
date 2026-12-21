@@ -297,27 +297,63 @@ pub fn cue_cps(cue: &Cue) -> f64 {
     char_count / duration_sec
 }
 
+/// Returns a normalized screen-position key for a cue based on ASS/SSA
+/// positioning tags (`{\an8}`, `{\pos(x,y)}`, `{\move(...)}`, `{\aN}`).
+/// Cues without an explicit non-default position share `"an2"` (bottom-center).
+pub fn cue_position_key(text: &str) -> String {
+    static POS_RE: OnceLock<Regex> = OnceLock::new();
+    static MOVE_RE: OnceLock<Regex> = OnceLock::new();
+    static AN_RE: OnceLock<Regex> = OnceLock::new();
+    static A_RE: OnceLock<Regex> = OnceLock::new();
+
+    let pos_re = POS_RE.get_or_init(|| Regex::new(r"(?i)\{[^}]*\\pos\s*\(([^)]+)\)").expect("valid regex"));
+    if let Some(caps) = pos_re.captures(text) {
+        let coords: String = caps[1].chars().filter(|c| !c.is_whitespace()).collect();
+        return format!("pos:{coords}");
+    }
+    let move_re = MOVE_RE.get_or_init(|| Regex::new(r"(?i)\{[^}]*\\move\s*\(([^)]+)\)").expect("valid regex"));
+    if let Some(caps) = move_re.captures(text) {
+        let coords: String = caps[1].chars().filter(|c| !c.is_whitespace()).collect();
+        return format!("move:{coords}");
+    }
+    let an_re = AN_RE.get_or_init(|| Regex::new(r"(?i)\{[^}]*\\an([1-9])(?:[^0-9]|$)").expect("valid regex"));
+    if let Some(caps) = an_re.captures(text) {
+        return format!("an{}", &caps[1]);
+    }
+    let a_re = A_RE.get_or_init(|| Regex::new(r"(?i)\{[^}]*\\a([0-9]+)").expect("valid regex"));
+    if let Some(caps) = a_re.captures(text) {
+        return if &caps[1] == "2" { "an2".to_owned() } else { format!("a{}", &caps[1]) };
+    }
+    "an2".to_owned()
+}
+
 /// Mirrors `AltyaziMotoru.py::issues()`.
 pub fn diagnose_issues(cues: &[Cue]) -> BTreeMap<usize, Vec<String>> {
     let ws_re = ws_regex();
     let mut found: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    let mut max_end: i64 = -1;
-    let mut max_index: usize = 0;
-    let mut has_max = false;
+    let mut max_end_by_pos: BTreeMap<String, (i64, usize)> = BTreeMap::new();
 
     for (i, cue) in cues.iter().enumerate() {
         let mut warnings = Vec::new();
-        if has_max && cue.start < max_end {
+        let pos_key = cue_position_key(&cue.text);
+        if let Some(&(max_end, max_index)) = max_end_by_pos.get(&pos_key)
+            && cue.start < max_end
+        {
             warnings.push("Zaman çakışması".to_owned());
             let prev_entry = found.entry(max_index).or_default();
             if !prev_entry.iter().any(|w| w == "Zaman çakışması") {
                 prev_entry.push("Zaman çakışması".to_owned());
             }
         }
-        if !has_max || cue.end > max_end {
-            max_end = cue.end;
-            max_index = i;
-            has_max = true;
+        match max_end_by_pos.get_mut(&pos_key) {
+            Some(entry) => {
+                if cue.end > entry.0 {
+                    *entry = (cue.end, i);
+                }
+            }
+            None => {
+                max_end_by_pos.insert(pos_key, (cue.end, i));
+            }
         }
         if i > 0 && cue.start < cues[i - 1].start {
             warnings.push("Sıra dışı zaman".to_owned());

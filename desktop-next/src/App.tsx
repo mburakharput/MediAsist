@@ -3,19 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
-  ArrowDownToLine,
-  Blocks,
   Check,
-  Clapperboard,
-  FolderKanban,
   FolderSearch,
-  History,
   Image as ImageIcon,
   Layers3,
-  MessageSquareText,
+  Moon,
   PenLine,
   ShieldCheck,
-  SlidersHorizontal,
+  Sun,
 } from "lucide-react";
 import type { AppInfo, ArchiveMediaGroup } from "./types/contracts";
 import {
@@ -27,6 +22,7 @@ import {
   getReleaseTrustInfo,
   loadReleasePreferences,
   normalizeTitle,
+  saveReleasePreferences,
   type AppPreferencesDto,
   type OnlineUpdateCheckDto,
   type OperationCenterSnapshot,
@@ -78,27 +74,118 @@ type NativeState =
   | { kind: "ready"; info: AppInfo }
   | { kind: "error"; message: string };
 
+type DuotoneNavKind =
+  | "archive"
+  | "subtitles"
+  | "mkv"
+  | "jobs"
+  | "recovery"
+  | "settings"
+  | "components"
+  | "updates";
+
+function DuotoneNavIcon({ kind }: { kind: DuotoneNavKind }) {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      shapeRendering="geometricPrecision"
+      aria-hidden="true"
+    >
+      {kind === "archive" && (
+        <>
+          <rect className="duo-fill" x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <path className="duo-fill" d="M14.5 5.2 19 4l2.2 14.5-4.5 1.2z" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <rect x="3" y="4" width="6" height="16" rx="1.5" />
+          <rect x="9" y="6" width="5" height="14" rx="1.2" />
+          <path d="M14.5 5.2 19 4l2.2 14.5-4.5 1.2z" />
+        </>
+      )}
+      {kind === "subtitles" && (
+        <>
+          <rect className="duo-fill" x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <rect x="3" y="5" width="18" height="14" rx="2.5" />
+          <path d="M7 10.5h3M13 10.5h4M7 14.5h5M15 14.5h2" />
+        </>
+      )}
+      {kind === "mkv" && (
+        <>
+          <rect className="duo-fill" x="3" y="4" width="18" height="16" rx="2.5" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21" />
+          <polygon points="10.5,9.5 14.5,12 10.5,14.5" fill="currentColor" stroke="none" />
+        </>
+      )}
+      {kind === "jobs" && (
+        <>
+          <path className="duo-fill" d="M4.2 18.5a9.5 9.5 0 1 1 15.6 0Z" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <path d="M4.2 18.5a9.5 9.5 0 1 1 15.6 0" />
+          <path d="M12 13.5 16.2 9.3" />
+          <circle cx="12" cy="13.5" r="1.4" fill="currentColor" stroke="none" />
+        </>
+      )}
+      {kind === "recovery" && (
+        <>
+          <path className="duo-fill" d="M12 3 4.5 6.2v5.6c0 4.6 3.1 7.9 7.5 9.2 4.4-1.3 7.5-4.6 7.5-9.2V6.2Z" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <path d="M12 3 4.5 6.2v5.6c0 4.6 3.1 7.9 7.5 9.2 4.4-1.3 7.5-4.6 7.5-9.2V6.2Z" />
+          <path d="m9 12.2 2 2 4.2-4.2" />
+        </>
+      )}
+      {kind === "settings" && (
+        <>
+          <circle className="duo-fill" cx="12" cy="12" r="7.5" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      )}
+      {kind === "components" && (
+        <>
+          <path className="duo-fill" d="M12 12 3.3 7.3v8.4a2 2 0 0 0 1 1.73l7.7 4.3Z" fill="currentColor" fillOpacity="0.18" stroke="none" />
+          <path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />
+          <path d="M12 22V12" />
+          <path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7" />
+          <path d="m7.5 4.27 9 5.15" />
+        </>
+      )}
+      {kind === "updates" && (
+        <>
+          <path className="duo-fill" d="M6.5 16.5h10.8a4.2 4.2 0 0 0 .8-8.3A6.5 6.5 0 0 0 5.3 9.7 3.8 3.8 0 0 0 6.5 16.5Z" fill="currentColor" fillOpacity="0.16" stroke="none" />
+          <path d="M12 13v8l-4-4" />
+          <path d="m12 21 4-4" />
+          <path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function navIcon(id: WorkspacePageId) {
   switch (id) {
     case "Genel Bakış":
       return <Layers3 size={15} aria-hidden="true" />;
     case "Arşiv Yöneticisi":
     case "Arşiv Düzenleyici":
-      return <span className="nav-ic-badge nav-ic-amber" aria-hidden="true"><FolderKanban size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-amber" aria-hidden="true"><DuotoneNavIcon kind="archive" /></span>;
     case "İsimlendirme":
-      return <span className="nav-ic-badge nav-ic-teal" aria-hidden="true"><PenLine size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-teal" aria-hidden="true"><PenLine size={18} /></span>;
     case "Altyazı Stüdyosu":
-      return <span className="nav-ic-badge nav-ic-blue" aria-hidden="true"><MessageSquareText size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-blue" aria-hidden="true"><DuotoneNavIcon kind="subtitles" /></span>;
     case "MKV Merkezi":
-      return <span className="nav-ic-badge nav-ic-purple" aria-hidden="true"><Clapperboard size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-purple" aria-hidden="true"><DuotoneNavIcon kind="mkv" /></span>;
     case "İşlem Merkezi":
-      return <span className="nav-ic-badge nav-ic-orange" aria-hidden="true"><Activity size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-orange" aria-hidden="true"><DuotoneNavIcon kind="jobs" /></span>;
     case "Kurtarma Merkezi":
-      return <span className="nav-ic-badge nav-ic-green" aria-hidden="true"><History size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-green" aria-hidden="true"><DuotoneNavIcon kind="recovery" /></span>;
     case "Ayarlar":
-      return <span className="nav-ic-badge nav-ic-indigo" aria-hidden="true"><SlidersHorizontal size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-indigo" aria-hidden="true"><DuotoneNavIcon kind="settings" /></span>;
     case "Bileşenler":
-      return <span className="nav-ic-badge nav-ic-rose" aria-hidden="true"><Blocks size={16} /></span>;
+      return <span className="nav-ic-badge nav-ic-rose" aria-hidden="true"><DuotoneNavIcon kind="components" /></span>;
   }
 }
 
@@ -121,6 +208,8 @@ function App() {
   const [openUpdatesSection, setOpenUpdatesSection] = useState(false);
   const [archiveSection, setArchiveSection] = useState<"plan" | "inventory" | "integrity" | "poster">("plan");
   const [mkvHandoff, setMkvHandoff] = useState<{ seq: number; source: string }>();
+  const [studioHandoff, setStudioHandoff] = useState<{ seq: number; dropId: number; path: string; mkvFileId: number; mkvFileName: string }>();
+  const [mkvEmbedReturn, setMkvEmbedReturn] = useState<{ seq: number; fileId: number; path: string }>();
   const navRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   async function submitTitle(event: React.FormEvent<HTMLFormElement>) {
@@ -318,7 +407,20 @@ function App() {
     }, () => {
       // Optional startup CLI flag check
     });
-    return () => { active = false; };
+    let unlistenWindowLayout: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<ReleasePreferences["window"]>("release-window-layout-changed", (event) => {
+        if (!active || !event.payload) return;
+        setReleasePreferences((prev) => (prev ? { ...prev, window: event.payload } : prev));
+      }).then((fn) => {
+        if (active) unlistenWindowLayout = fn;
+        else fn();
+      }),
+    ).catch(() => { /* optional outside Tauri */ });
+    return () => {
+      active = false;
+      unlistenWindowLayout?.();
+    };
   }, [production]);
 
   useEffect(() => {
@@ -350,20 +452,64 @@ function App() {
       "Ayarlar": "Tema, başlangıç menüsü, pencere boyutu ve içe aktarma tercihlerini düzenleyin.",
       "Bileşenler": "Pakete dahil medya araçları, dahili Türkçe denetim ve isteğe bağlı Word bağlantısının durumu.",
     };
-    const pageButton = (page: WorkspacePageId) => (
-      <button key={page} type="button"
-        className={activePage === page ? "nav-item nav-item-active" : "nav-item"}
-        aria-current={activePage === page ? "page" : undefined}
-        aria-label={page}
-        onClick={() => {
-          setOpenUpdatesSection(false);
-          setActivePage(page);
-        }}>
-        {navIcon(page)}<span className="nav-item-label">{page}</span>
-      </button>
-    );
+    const pageButton = (page: WorkspacePageId) => {
+      const isActive = !updateDialogOpen && activePage === page;
+      return (
+        <button key={page} type="button"
+          className={isActive ? "nav-item nav-item-active" : "nav-item"}
+          aria-current={isActive ? "page" : undefined}
+          aria-label={page}
+          onClick={() => {
+            setUpdateDialogOpen(false);
+            setOpenUpdatesSection(false);
+            setActivePage(page);
+          }}>
+          {navIcon(page)}<span className="nav-item-label">{page}</span>
+        </button>
+      );
+    };
+    const handleWorkspaceWheel = (e: React.WheelEvent<HTMLElement>) => {
+      if (e.ctrlKey || e.deltaY === 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest("textarea, select, .studio-modal-card, .quick-update-modal")) return;
+      // Allow independently scrollable inner lists/tables to scroll when they have room in the wheel direction
+      let node: HTMLElement | null = target;
+      while (node && node !== e.currentTarget) {
+        if (!node.classList.contains("page-content") && !node.classList.contains("studio-work-scroll")) {
+          const style = window.getComputedStyle(node);
+          const overflowY = style.overflowY;
+          if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight + 2) {
+            const canScrollDown = e.deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+            const canScrollUp = e.deltaY < 0 && node.scrollTop > 1;
+            if (canScrollDown || canScrollUp) return;
+          }
+        }
+        node = node.parentElement;
+      }
+      const root = e.currentTarget;
+      const studioScroll = root.querySelector<HTMLElement>(".release-studio-page:not([hidden]) .studio-work-scroll");
+      if (studioScroll && studioScroll.scrollHeight > studioScroll.clientHeight + 2) {
+        studioScroll.scrollTop += e.deltaY;
+        return;
+      }
+      const pageContent = root.querySelector<HTMLElement>(".page-content");
+      if (pageContent && pageContent.scrollHeight > pageContent.clientHeight + 2) {
+        pageContent.scrollTop += e.deltaY;
+        return;
+      }
+      const videoCol = root.querySelector<HTMLElement>(".release-studio-page:not([hidden]) .studio-video-column");
+      if (videoCol && videoCol.scrollHeight > videoCol.clientHeight + 2) {
+        videoCol.scrollTop += e.deltaY;
+      }
+    };
     return (
-      <main className="desktop-shell compact-workspace release-workspace" data-theme={theme} data-font-scale={fontScale}>
+      <main
+        className="desktop-shell compact-workspace release-workspace"
+        data-theme={theme}
+        data-font-scale={fontScale}
+        onWheel={handleWorkspaceWheel}
+      >
         {dragHover && (
           <div className="global-drop-overlay" role="status" aria-live="polite">
             <div className="global-drop-modal">
@@ -391,12 +537,50 @@ function App() {
               aria-label="Güncellemeler"
               title="Çevrimiçi imzalı güncellemeleri şimdi denetle."
               onClick={() => void runQuickUpdateCheck()}>
-              <span className="nav-ic-badge nav-ic-sky" aria-hidden="true"><ArrowDownToLine size={16} /></span><span className="nav-item-label">Güncellemeler</span>
+              <span className="nav-ic-badge nav-ic-sky" aria-hidden="true"><DuotoneNavIcon kind="updates" /></span><span className="nav-item-label">Güncellemeler</span>
             </button>
           </nav>
           {nativeState.kind === "ready" && (
             <div className="release-version-row">
               <span className="release-version">v{nativeState.info.buildVersion}</span>
+              <div className="sidebar-theme-toggle" role="group" aria-label="Tema seçimi">
+                <button
+                  type="button"
+                  className={theme !== "Koyu" ? "is-active" : undefined}
+                  aria-pressed={theme !== "Koyu"}
+                  aria-label="Açık tema"
+                  title="Açık tema"
+                  onClick={() => {
+                    const next: ReleasePreferences = {
+                      ...(releasePreferences ?? { theme: "Açık", fontSize: "Normal", window: "Kompakt", startPage: "Arşiv Yöneticisi" }),
+                      theme: "Açık",
+                    };
+                    setTheme("Açık");
+                    setReleasePreferences(next);
+                    void saveReleasePreferences(next).catch(() => { /* keep in-session choice */ });
+                  }}
+                >
+                  <Sun size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={theme === "Koyu" ? "is-active" : undefined}
+                  aria-pressed={theme === "Koyu"}
+                  aria-label="Koyu tema"
+                  title="Koyu tema"
+                  onClick={() => {
+                    const next: ReleasePreferences = {
+                      ...(releasePreferences ?? { theme: "Koyu", fontSize: "Normal", window: "Kompakt", startPage: "Arşiv Yöneticisi" }),
+                      theme: "Koyu",
+                    };
+                    setTheme("Koyu");
+                    setReleasePreferences(next);
+                    void saveReleasePreferences(next).catch(() => { /* keep in-session choice */ });
+                  }}
+                >
+                  <Moon size={13} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
         </aside>
@@ -501,7 +685,17 @@ function App() {
             })()}
             {nativeState.kind === "ready" && visitedPages.has("Altyazı Stüdyosu") && (
               <div className="release-studio-page" hidden={activePage !== "Altyazı Stüdyosu"}>
-                <DevelopmentSubtitles filePicker active={activePage === "Altyazı Stüdyosu"} previewSize={previewSize} previewContrast={previewContrast} />
+                <DevelopmentSubtitles
+                  filePicker
+                  active={activePage === "Altyazı Stüdyosu"}
+                  previewSize={previewSize}
+                  previewContrast={previewContrast}
+                  mkvSubtitleHandoff={studioHandoff}
+                  onReturnSubtitleToMkv={(fileId, path) => {
+                    setMkvEmbedReturn((prev) => ({ seq: (prev?.seq ?? 0) + 1, fileId, path }));
+                    setActivePage("MKV Merkezi");
+                  }}
+                />
               </div>
             )}
             {activePage === "Bileşenler" && nativeState.kind === "ready" && <ReleaseComponents />}
@@ -511,6 +705,16 @@ function App() {
                   active={activePage === "MKV Merkezi"}
                   defaultKeepBackup={releasePreferences?.mkvBackup ?? false}
                   handoffRequest={mkvHandoff}
+                  embedReturnRequest={mkvEmbedReturn}
+                  onOpenSubtitleInStudio={(payload) => {
+                    setStudioHandoff((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...payload }));
+                    setVisitedPages((prev) => {
+                      const next = new Set(prev);
+                      next.add("Altyazı Stüdyosu");
+                      return next;
+                    });
+                    setActivePage("Altyazı Stüdyosu");
+                  }}
                 />
               )}
             </div>

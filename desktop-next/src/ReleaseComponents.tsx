@@ -8,10 +8,12 @@ import {
   FileText,
   Film,
   FolderSearch,
+  Globe,
   PackagePlus,
   Play,
   RefreshCw,
   ShieldCheck,
+  SpellCheck,
 } from "lucide-react";
 import {
   diagnoseWordSubtitleConnection,
@@ -82,7 +84,13 @@ export default function ReleaseComponents() {
   async function handleScan(includeSystem: boolean, preserveStatus = false) {
     setBusy(true);
     setError("");
-    if (!preserveStatus) setStatus("Bileşenler taranıyor…");
+    if (!preserveStatus) {
+      setStatus(
+        includeSystem
+          ? "Sistem ve yönetilen medya bileşenleri (FFmpeg, MKVToolNix, 7-Zip, VLC) taranıyor…"
+          : "MediAsist yönetilen bileşen klasörü taranıyor…",
+      );
+    }
     try {
       const next = await scanReleaseComponents(includeSystem);
       setSummary(next);
@@ -120,7 +128,7 @@ export default function ReleaseComponents() {
   async function handleInstallZip() {
     setBusy(true);
     setError("");
-    setStatus("Bileşen paketi doğrulanıyor ve kuruluyor…");
+    setStatus(`${selectedGroup.toUpperCase()} bileşen paketi doğrulanıyor ve kuruluyor…`);
     try {
       const installed = await installReleaseComponentZip(selectedGroup, approved);
       setApproved(false);
@@ -183,7 +191,7 @@ export default function ReleaseComponents() {
         <section className="comp-panel" aria-label="Medya bileşen durumu">
           <div className="comp-panel-head">
             <h2>Medya Araçları &amp; Entegrasyonlar</h2>
-            <span className="comp-pill is-muted">5 bileşen</span>
+            <span className="comp-pill is-muted">7 bileşen</span>
           </div>
           <div className="comp-rows">
             {groups.map((grp) => {
@@ -274,6 +282,38 @@ export default function ReleaseComponents() {
               >
                 {wordDiag ? (wordDiag.available && wordDiag.turkishProofing ? "Hazır" : "Kontrol") : "İsteğe bağlı"}
               </span>
+            </div>
+
+            <div className="comp-row">
+              <div className="comp-ic-box comp-ic-teal">
+                <SpellCheck size={17} aria-hidden="true" />
+              </div>
+              <div className="comp-row-info">
+                <div className="comp-row-title">
+                  <strong>Dahili Türkçe Yazım &amp; Denetim Motoru</strong>
+                  <span className="comp-ver">· Yerleşik</span>
+                </div>
+                <div className="comp-row-sub">
+                  Çevrimdışı TDK kuralları, noktalama, zamanlama ve okuma hızı denetimi
+                </div>
+              </div>
+              <span className="comp-pill is-ok">Hazır</span>
+            </div>
+
+            <div className="comp-row">
+              <div className="comp-ic-box comp-ic-purple">
+                <Globe size={17} aria-hidden="true" />
+              </div>
+              <div className="comp-row-info">
+                <div className="comp-row-title">
+                  <strong>Çevrimiçi Yapım &amp; Poster Sağlayıcıları</strong>
+                  <span className="comp-ver">· TVmaze · IMDb · TMDB</span>
+                </div>
+                <div className="comp-row-sub">
+                  Anahtarsız yapım/poster algılama, otomatik Türkçe özet çevirisi ve IMDb puanı
+                </div>
+              </div>
+              <span className="comp-pill is-ok">Hazır</span>
             </div>
           </div>
         </section>

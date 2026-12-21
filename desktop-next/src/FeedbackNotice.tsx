@@ -69,24 +69,18 @@ function priority(notice: HTMLElement): number {
 /** One non-overlapping notification slot, shared by the active page and its tabs. */
 export function FeedbackArea({ scope }: { scope: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState(0);
-  const [expanded, setExpanded] = useState(false);
-  useLayoutEffect(() => { setExpanded(false); }, [scope]);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const refresh = () => {
       const notices = Array.from(viewport.children).filter((child): child is HTMLElement =>
         child instanceof HTMLElement && child.classList.contains("feedback-notice"));
-      setCount(notices.length);
-      if (notices.length <= 1) setExpanded(false);
-      // Highest priority first; latest mounted wins ties. Keep a focused action
-      // visible so incoming results do not interrupt keyboard interaction.
+      // Highest priority first; latest mounted replaces older notices directly.
       const focused = notices.find((notice) => notice.contains(document.activeElement));
       const primary = focused ?? notices.reduce<HTMLElement | undefined>((best, notice) =>
         !best || priority(notice) >= priority(best) ? notice : best, undefined);
       for (const notice of notices) {
-        const hidden = !expanded && notice !== primary;
+        const hidden = notice !== primary;
         if (notice.hidden !== hidden) notice.hidden = hidden;
       }
     };
@@ -94,16 +88,11 @@ export function FeedbackArea({ scope }: { scope: string }) {
     const observer = new MutationObserver(refresh);
     observer.observe(viewport, { childList: true, subtree: true, attributes: true,
       attributeFilter: ["data-feedback-tone", "data-feedback-action"] });
-    // Once an action loses focus, allow the most important notice to take over.
     viewport.addEventListener("focusout", refresh);
     return () => { observer.disconnect(); viewport.removeEventListener("focusout", refresh); };
-  }, [expanded, scope]);
+  }, [scope]);
   return <div className="feedback-area" aria-label="Sayfa bildirimleri">
     <div ref={viewportRef} className="feedback-viewport" data-feedback-host="page" />
-    {count > 1 && <button type="button" className="feedback-count" aria-expanded={expanded}
-      aria-label={expanded ? "Diğer bildirimleri daralt" : `Diğer bildirimleri göster (${count - 1})`}
-      title={expanded ? "Bildirimleri daralt" : "Diğer bildirimleri göster"}
-      onClick={() => setExpanded((value) => !value)}>{expanded ? "Daralt" : `+${count - 1}`}</button>}
   </div>;
 }
 
@@ -143,10 +132,10 @@ export function FeedbackNotice({ as: Tag = "p", role: originalRole = "status", c
   const id = `${intent}:${text}`;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const delay = 5000;
+  const delay = intent === "warning" || intent === "error" ? 5000 : 3000;
   const remaining = useRef(delay);
   const action = hasNoticeAction(children);
-  const autoDismiss = Boolean(text) && (intent === "success" || intent === "info") && !persistent && !action;
+  const autoDismiss = Boolean(text) && intent !== "progress" && !persistent && !action;
   const visible = Boolean(viewport && text && dismissed !== id);
 
   // Notices waiting behind the counter must not expire before they are seen.
@@ -183,7 +172,7 @@ export function FeedbackNotice({ as: Tag = "p", role: originalRole = "status", c
       onFocus={() => setFocused(true)} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
-      className={["feedback-notice", className].filter(Boolean).join(" ")} data-feedback-tone={intent} data-feedback-action={action}>
+      className={["feedback-notice", className].filter(Boolean).join(" ")} title={text} data-feedback-tone={intent} data-feedback-action={action}>
       <Icon className="feedback-notice-icon" size={15} aria-hidden="true" />
       <span className="feedback-notice-content">{children}</span>
       <button type="button" className="feedback-notice-close" aria-label={dismissLabel} onClick={onDismiss ?? (() => setDismissed(id))}>

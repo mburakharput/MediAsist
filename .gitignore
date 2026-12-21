@@ -1,64 +1,27 @@
-# Local runtimes, Python and IDE files
-_runtime/
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.idea/
-.vscode/
-
-# User state and generated reports
-Ayarlar/
-Raporlar/
-Oturumlar/
-Yedekler/
-V24_Korunan/
-work/
-outputs/
+# Build and dependency outputs
+**/node_modules/
+**/target/
+**/dist/
+**/release/
+**/gen/schemas/
+*.exe
+*.msi
+*.dll
+*.pdb
 *.log
-*.jsonl
-*.csv
-*.tmp
 *.bak
-
-# Credentials and local configuration
+*.dpapi.bin
 .env
 .env.*
-!.env.example
+.venv/
+**/__pycache__/
+# Installed/user data must not enter the repository
+/Ayarlar/
+/Raporlar/
+/Oturumlar/
+/IceriAktarilanlar/
+/components/
 *.pem
+*.pfx
+*.p12
 *.key
-
-# Generated installers and user media
-build/
-dist/
-*.spec
-!paketleme/*.spec
-*.zip
-*.7z
-*.exe
-*.mkv
-*.mp4
-*.avi
-*.m4v
-*.mov
-*.webm
-*.wmv
-*.srt
-
-# Private ZIP staging
-IceriAktarilanlar/
-
-.MediAsist-oncesi-*/
-
-# User RAR archives; generated test fixtures are retained
-*.rar
-*.r[0-9][0-9]
-!tests/fixtures/rar/*.rar
-
-# Yerel paketleme motorları; sürümler ve lisanslar hazırlama betiğiyle sağlanır.
-paketleme/araclar/
-
-# Compiled application belongs in GitHub Releases, not source history
-_internal/
-.MediAsist-eski-paket-*/

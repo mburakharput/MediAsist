@@ -9,7 +9,7 @@ use crate::{
         ReviewRecord, SubtitleMatch, TimebaseWarning, TranslationCandidate,
         affine_cues, analyze_season, compare_subtitles, detect_constant_offset,
         detect_timebase_warnings, diagnose_issues, export_subtitle_copy,
-        extract_waveform, find_missing_translation_candidates, fps_convert,
+        find_missing_translation_candidates, fps_convert,
         line_wrap, mark_candidates_uncertain, merge_review_records, parse_srt_bytes,
         parse_srt_bytes_lenient, parse_sub,
         quality_findings, replace_text, save_dual_editors, save_srt_versioned,
@@ -20,7 +20,7 @@ use crate::{
 use crate::{
     commands::media::DevelopmentMedia,
     media::MediaTool,
-    subtitle::AssExportOptions,
+    subtitle::{AssExportOptions, extract_waveform},
 };
 use std::{
     collections::BTreeMap,
@@ -472,11 +472,22 @@ pub fn export_development_subtitle(
 }
 
 #[cfg(not(debug_assertions))]
+#[derive(Clone, Debug)]
+struct EmbeddedSubtitleOrigin {
+    source_video: PathBuf,
+    subtitle_ordinal: usize,
+    lang: String,
+    title: String,
+    output_dir: Option<PathBuf>,
+}
+
+#[cfg(not(debug_assertions))]
 #[derive(Default)]
 pub struct SelectedSubtitle {
     next_id: AtomicU32,
     selected: Arc<Mutex<SubtitleSelections>>,
     batch_files: Mutex<Vec<(String, PathBuf)>>,
+    embedded_origins: Mutex<std::collections::HashMap<PathBuf, EmbeddedSubtitleOrigin>>,
     waveform_tools: Mutex<Option<PathBuf>>,
     recap_sources: Mutex<Option<RecapSelection>>,
 }
@@ -564,6 +575,8 @@ pub struct SelectedSubtitleDocument {
     available_files: Vec<String>,
     #[serde(default)]
     active_file_index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embedded_mkv_target: Option<String>,
 }
 
 #[cfg(not(debug_assertions))]
@@ -609,13 +622,170 @@ fn collect_subtitles_in_dir_recursive(
 }
 
 #[cfg(not(debug_assertions))]
+fn extract_embedded_subtitles_from_video(
+    video: &Path,
+    output_dir: Option<PathBuf>,
+) -> Result<(Vec<(String, PathBuf)>, Vec<(PathBuf, EmbeddedSubtitleOrigin)>), AppError> {
+    let ffmpeg_dir = crate::video_preview::discover_verified_tool_folder("ffmpeg", None)
+        .ok_or_else(|| err_invalid("Medya dosyasındaki gömülü altyazıyı okumak için Bileşenler'den FFmpeg aracını doğrulayın."))?;
+    let ffprobe = ffmpeg_dir.join("ffprobe.exe");
+    let ffmpeg = ffmpeg_dir.join("ffmpeg.exe");
+    if !ffprobe.is_file() || !ffmpeg.is_file() {
+        return Err(err_invalid("Medya dosyasındaki gömülü altyazıyı okumak için FFmpeg ve FFprobe gerekli."));
+    }
+
+    let mut probe_cmd = std::process::Command::new(&ffprobe);
+    probe_cmd
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "s",
+            "-show_entries",
+            "stream=index,codec_name:stream_tags=language,title",
+            "-of",
+            "json",
+        ])
+        .arg(video);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        probe_cmd.creation_flags(0x0800_0000);
+    }
+    let output = probe_cmd
+        .output()
+        .map_err(|_| err_io("Medya dosyasındaki gömülü altyazı izleri okunamadı."))?;
+    if !output.status.success() {
+        return Err(err_invalid("Medya dosyasındaki altyazı izleri incelenemedi."));
+    }
+
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| err_invalid("FFprobe altyazı listesi çözümlenemedi."))?;
+    let Some(streams) = json.get("streams").and_then(|s| s.as_array()) else {
+        return Err(err_invalid("Seçilen medya dosyasında gömülü altyazı bulunamadı."));
+    };
+
+    let mut tracks: Vec<(u64, usize, String, String, u8)> = Vec::new();
+    for (sub_ord, stream) in streams.iter().enumerate() {
+        let Some(index) = stream.get("index").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let codec = stream
+            .get("codec_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_text = matches!(
+            codec.as_str(),
+            "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text" | "ttml" | "sami" | "microdvd" | "jacosub" | "realtext" | "stl"
+        );
+        if !is_text {
+            continue;
+        }
+        let tags = stream.get("tags");
+        let lang = tags
+            .and_then(|t| t.get("language"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let title = tags
+            .and_then(|t| t.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let priority = match lang.as_str() {
+            "tur" | "tr" => 0,
+            "eng" | "en" => 1,
+            _ => 2,
+        };
+        tracks.push((index, sub_ord, lang, title, priority));
+    }
+
+    if tracks.is_empty() {
+        return Err(err_invalid("Seçilen medya dosyasında okunabilir gömülü metin altyazısı bulunamadı."));
+    }
+    tracks.sort_by_key(|(idx, _, _, _, prio)| (*prio, *idx));
+    tracks.truncate(12);
+
+    let stem = video
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("medya");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let out_dir = std::env::temp_dir()
+        .join("mediasist-embedded-subs")
+        .join(format!("{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&out_dir)
+        .map_err(|_| err_io("Gömülü altyazı için geçici klasör oluşturulamadı."))?;
+
+    let mut extracted: Vec<(String, PathBuf)> = Vec::new();
+    let mut origins: Vec<(PathBuf, EmbeddedSubtitleOrigin)> = Vec::new();
+    for (order, (stream_index, sub_ord, lang, title, _)) in tracks.into_iter().enumerate() {
+        let mut tag_parts: Vec<String> = Vec::new();
+        if !lang.is_empty() {
+            tag_parts.push(lang.clone());
+        }
+        if !title.is_empty() {
+            tag_parts.push(title.clone());
+        }
+        let suffix = if tag_parts.is_empty() {
+            format!("Gömülü #{}", order + 1)
+        } else {
+            format!("Gömülü · {}", tag_parts.join(" · "))
+        };
+        let label = format!("{stem} [{suffix}].srt");
+        let safe_file = format!("track_{}_{}.srt", order + 1, stream_index);
+        let out_path = out_dir.join(safe_file);
+
+        let mut cmd = std::process::Command::new(&ffmpeg);
+        cmd.args(["-nostdin", "-y", "-v", "error", "-i"])
+            .arg(video)
+            .args(["-map", &format!("0:{stream_index}"), "-c:s", "srt"])
+            .arg(&out_path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Ok(st) = cmd.status()
+            && st.success()
+            && out_path.is_file()
+            && std::fs::metadata(&out_path).is_ok_and(|m| m.len() > 0)
+        {
+            origins.push((
+                out_path.clone(),
+                EmbeddedSubtitleOrigin {
+                    source_video: video.to_path_buf(),
+                    subtitle_ordinal: sub_ord,
+                    lang,
+                    title,
+                    output_dir: output_dir.clone(),
+                },
+            ));
+            extracted.push((label, out_path));
+        }
+    }
+
+    if extracted.is_empty() {
+        return Err(err_invalid("Medya dosyasındaki gömülü altyazı dışa aktarılamadı."));
+    }
+    Ok((extracted, origins))
+}
+
+#[cfg(not(debug_assertions))]
 fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     paths: &[PathBuf],
     rar_tools: Option<&Path>,
-) -> Result<(Vec<(String, PathBuf)>, Option<PathBuf>), AppError> {
+) -> Result<(Vec<(String, PathBuf)>, Option<PathBuf>, Vec<(PathBuf, EmbeddedSubtitleOrigin)>), AppError> {
     let mut subs: Vec<(String, PathBuf)> = Vec::new();
     let mut video: Option<PathBuf> = None;
+    let mut archive_output_dir: Option<PathBuf> = None;
 
     let extract_archive = |arch: &Path| -> Result<PathBuf, AppError> {
         let ext = arch
@@ -653,6 +823,9 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
         collect_subtitles_in_dir_recursive(&extracted, &extracted, &mut subs, 0);
         if let Ok(inv) = crate::archive::inventory(&extracted, &AtomicBool::new(false)) {
             video = inv.entries.into_iter().map(|e| extracted.join(&e.relative)).find(|p| is_video_ext(p));
+            if video.is_some() {
+                archive_output_dir = first.parent().map(Path::to_path_buf);
+            }
         }
     } else {
         for p in paths {
@@ -672,6 +845,9 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
                     && let Ok(inv) = crate::archive::inventory(&extracted, &AtomicBool::new(false))
                 {
                     video = inv.entries.into_iter().map(|e| extracted.join(&e.relative)).find(|v| is_video_ext(v));
+                    if video.is_some() {
+                        archive_output_dir = p.parent().map(Path::to_path_buf);
+                    }
                 }
             } else if p.is_file() && is_subtitle_ext(p) {
                 let label = p
@@ -689,10 +865,17 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     subs.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
     let mut seen_paths = std::collections::HashSet::new();
     subs.retain(|(_, p)| seen_paths.insert(p.clone()));
+    let mut embedded_origins = Vec::new();
     if subs.is_empty() {
-        return Err(err_invalid("Seçilen kaynakta SRT/SUB altyazı dosyası bulunamadı."));
+        if let Some(ref video_path) = video {
+            let (extracted, origins) = extract_embedded_subtitles_from_video(video_path, archive_output_dir)?;
+            subs = extracted;
+            embedded_origins = origins;
+        } else {
+            return Err(err_invalid("Seçilen kaynakta SRT/SUB altyazı dosyası bulunamadı."));
+        }
     }
-    Ok((subs, video))
+    Ok((subs, video, embedded_origins))
 }
 
 #[cfg(not(debug_assertions))]
@@ -740,7 +923,7 @@ pub async fn open_selected_subtitle<R: tauri::Runtime>(
     let picked = crate::commands::folder_picker::pick_files(window, 100).await?;
     let rar_tools = crate::commands::archive::rar_tools(&rar_state).ok();
     let app_clone = app.clone();
-    let (subs, video_path) = tauri::async_runtime::spawn_blocking(move || {
+    let (subs, video_path, embedded_origins) = tauri::async_runtime::spawn_blocking(move || {
         collect_subtitle_sources_from_paths(&app_clone, &picked, rar_tools.as_deref())
     })
     .await
@@ -750,6 +933,11 @@ pub async fn open_selected_subtitle<R: tauri::Runtime>(
     let first_path = subs[0].1.clone();
     if let Ok(mut guard) = state.batch_files.lock() {
         *guard = subs;
+    }
+    if let Ok(mut map) = state.embedded_origins.lock() {
+        for (p, origin) in embedded_origins {
+            map.insert(p, origin);
+        }
     }
     let mut opened = open_subtitle_selection(first_path, &state, fps, false, available_files, 0).await?;
     opened.preview_video = prepare_optional_preview(preview_state.inner(), video_path).await;
@@ -770,7 +958,7 @@ pub async fn open_dropped_subtitle<R: tauri::Runtime>(
     let files = dropped.take(id).ok_or_else(|| err_invalid("Dosya seçiminin süresi doldu. Yeniden bırakın."))?;
     let rar_tools = crate::commands::archive::rar_tools(&rar_state).ok();
     let app_clone = app.clone();
-    let (subs, video_path) = tauri::async_runtime::spawn_blocking(move || {
+    let (subs, video_path, embedded_origins) = tauri::async_runtime::spawn_blocking(move || {
         collect_subtitle_sources_from_paths(&app_clone, &files, rar_tools.as_deref())
     })
     .await
@@ -780,6 +968,11 @@ pub async fn open_dropped_subtitle<R: tauri::Runtime>(
     let first_path = subs[0].1.clone();
     if let Ok(mut guard) = state.batch_files.lock() {
         *guard = subs;
+    }
+    if let Ok(mut map) = state.embedded_origins.lock() {
+        for (p, origin) in embedded_origins {
+            map.insert(p, origin);
+        }
     }
     let mut opened = open_subtitle_selection(first_path, &state, fps, false, available_files, 0).await?;
     opened.preview_video = prepare_optional_preview(preview_state.inner(), video_path).await;
@@ -814,6 +1007,12 @@ async fn open_subtitle_selection(
     active_file_index: usize,
 ) -> Result<SelectedSubtitleDocument, AppError> {
     let doc = read_selected_subtitle(selected.clone(), fps).await?;
+    let embedded_mkv_target = state
+        .embedded_origins
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&selected).cloned())
+        .and_then(|o| o.source_video.file_name().and_then(|n| n.to_str()).map(str::to_owned));
     let mut stored = state.selected.lock().map_err(|_| err_io("Dosya seçimi saklanamadı."))?;
     let selection_id = state.next_id.fetch_add(1, Ordering::Relaxed);
     let slot = usize::from(secondary);
@@ -827,7 +1026,193 @@ async fn open_subtitle_selection(
         preview_video: None,
         available_files,
         active_file_index,
+        embedded_mkv_target,
     })
+}
+
+#[cfg(not(debug_assertions))]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedStudioMkvResult {
+    output_path: String,
+    replaced_in_place: bool,
+    sha256: String,
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub async fn embed_studio_subtitle_to_mkv(
+    selection_id: u32,
+    cues: Vec<Cue>,
+    state: State<'_, SelectedSubtitle>,
+    native_player: State<'_, crate::native_player::NativeVideoPlayerState>,
+) -> Result<EmbedStudioMkvResult, AppError> {
+    let selected_path = {
+        let guard = state.selected.lock().map_err(|_| err_io("Dosya seçimi okunamadı."))?;
+        guard
+            .iter()
+            .flatten()
+            .find(|(id, _)| *id == selection_id)
+            .map(|(_, path)| path.clone())
+            .ok_or_else(|| err_invalid("Seçili altyazı oturumu bulunamadı."))?
+    };
+    let origin = {
+        let map = state.embedded_origins.lock().map_err(|_| err_io("Gömülü altyazı kaynağı okunamadı."))?;
+        map.get(&selected_path)
+            .cloned()
+            .ok_or_else(|| err_invalid("Bu altyazı bir medya dosyasından gömülü olarak açılmadı."))?
+    };
+    if origin.output_dir.is_none() {
+        // Release any active libvlc file lock before replacing the source MKV in place.
+        let _ = native_player.close();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+
+        let mkv_dir = crate::video_preview::discover_verified_tool_folder("mkvtoolnix", None)
+            .ok_or_else(|| err_invalid("MKV içine gömmek için Bileşenler'den MKVToolNix aracını doğrulayın."))?;
+        let mkvmerge = mkv_dir.join("mkvmerge.exe");
+        if !mkvmerge.is_file() {
+            return Err(err_invalid("mkvmerge.exe bulunamadı."));
+        }
+        if !origin.source_video.is_file() {
+            return Err(err_invalid("Kaynak medya dosyası artık bulunamıyor."));
+        }
+
+        // 1. Write edited cues as UTF-8 SRT to the extracted temp path.
+        let srt_text = crate::subtitle::render_srt_text(&cues, "\r\n")
+            .map_err(|message| err_invalid(&message))?;
+        let srt_bytes = srt_text.as_bytes();
+        std::fs::write(&selected_path, srt_bytes)
+            .map_err(|_| err_io("Düzenlenen altyazı geçici dosyaya yazılamadı."))?;
+        let sha256: String = Sha256::digest(srt_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        // 2. Inspect source MKV to find the exact subtitle track ID to replace.
+        let mut probe_cmd = std::process::Command::new(&mkvmerge);
+        probe_cmd.args(["-J"]).arg(&origin.source_video);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            probe_cmd.creation_flags(0x0800_0000);
+        }
+        let probe_out = probe_cmd.output().map_err(|_| err_io("MKV izleri incelenemedi."))?;
+        let probe_json: serde_json::Value = serde_json::from_slice(&probe_out.stdout)
+            .map_err(|_| err_invalid("MKV iz listesi çözümlenemedi."))?;
+        let sub_ids: Vec<u64> = probe_json
+            .get("tracks")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter(|t| t.get("type").and_then(|v| v.as_str()) == Some("subtitles"))
+            .filter_map(|t| t.get("id").and_then(|v| v.as_u64()))
+            .collect();
+        let replace_id = sub_ids.get(origin.subtitle_ordinal).copied();
+        let keep_sub_ids: Vec<String> = sub_ids
+            .iter()
+            .copied()
+            .filter(|id| Some(*id) != replace_id)
+            .map(|id| id.to_string())
+            .collect();
+
+        // 3. Remux into a temporary MKV alongside destination.
+        let stem = origin
+            .source_video
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("medya");
+        let dest_dir = origin
+            .output_dir
+            .clone()
+            .or_else(|| origin.source_video.parent().map(Path::to_path_buf))
+            .ok_or_else(|| err_io("Hedef klasör belirlenemedi."))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let temp_mkv = dest_dir.join(format!(".{stem}.{stamp}.embed.tmp.mkv"));
+
+        let mut merge_cmd = std::process::Command::new(&mkvmerge);
+        merge_cmd.arg("-o").arg(&temp_mkv);
+        if keep_sub_ids.is_empty() {
+            merge_cmd.arg("--no-subtitles");
+        } else {
+            merge_cmd.arg("--subtitle-tracks").arg(keep_sub_ids.join(","));
+        }
+        merge_cmd.arg(&origin.source_video);
+        let lang = if origin.lang.len() == 3 {
+            origin.lang.as_str()
+        } else if origin.lang == "tr" {
+            "tur"
+        } else if origin.lang == "en" {
+            "eng"
+        } else {
+            "und"
+        };
+        merge_cmd.arg("--language").arg(format!("0:{lang}"));
+        if !origin.title.is_empty() {
+            merge_cmd.arg("--track-name").arg(format!("0:{}", origin.title));
+        }
+        merge_cmd.arg(&selected_path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            merge_cmd.creation_flags(0x0800_0000);
+        }
+        let status = merge_cmd.status().map_err(|_| err_io("mkvmerge çalıştırılamadı."))?;
+        if !status.success() && status.code() != Some(1) {
+            let _ = std::fs::remove_file(&temp_mkv);
+            return Err(err_io("Altyazı MKV içine gömülemedi."));
+        }
+        if !temp_mkv.is_file() {
+            return Err(err_io("Oluşturulan MKV dosyası bulunamadı."));
+        }
+
+        // 4. Finalize: replace in-place for normal MKV, or save alongside archive for ZIP/RAR.
+        let is_source_mkv = origin
+            .source_video
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("mkv"));
+        let (final_path, replaced_in_place) = if origin.output_dir.is_none() && is_source_mkv {
+            let backup = dest_dir.join(format!(".{stem}.{stamp}.embed.bak"));
+            std::fs::rename(&origin.source_video, &backup)
+                .map_err(|_| {
+                    let _ = std::fs::remove_file(&temp_mkv);
+                    err_io("Kaynak MKV dosyası başka bir işlem tarafından kullanılıyor; değiştirilemedi.")
+                })?;
+            if std::fs::rename(&temp_mkv, &origin.source_video).is_err() {
+                let _ = std::fs::rename(&backup, &origin.source_video);
+                let _ = std::fs::remove_file(&temp_mkv);
+                return Err(err_io("Yeni MKV dosyası yerine taşınamadı."));
+            }
+            let _ = std::fs::remove_file(&backup);
+            (origin.source_video.clone(), true)
+        } else {
+            let mut candidate = dest_dir.join(format!("{stem}.mkv"));
+            if candidate.exists() {
+                candidate = dest_dir.join(format!("{stem} (düzeltilmiş).mkv"));
+            }
+            if std::fs::rename(&temp_mkv, &candidate).is_err() {
+                std::fs::copy(&temp_mkv, &candidate).map_err(|_| {
+                    let _ = std::fs::remove_file(&temp_mkv);
+                    err_io("Yeni MKV dosyası hedef klasöre kaydedilemedi.")
+                })?;
+                let _ = std::fs::remove_file(&temp_mkv);
+            }
+            (candidate, false)
+        };
+
+        Ok(EmbedStudioMkvResult {
+            output_path: final_path.to_string_lossy().into_owned(),
+            replaced_in_place,
+            sha256,
+        })
+    })
+    .await
+    .map_err(|_| err_io("MKV gömme işlemi tamamlanamadı."))?
 }
 
 #[cfg(not(debug_assertions))]
@@ -1408,6 +1793,41 @@ async fn prepare_selected_preview_video<R: tauri::Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let st = unsafe { &*(ptr as *const crate::video_preview::StudioVideoPreviewState) };
         crate::video_preview::prepare_video_preview(st, &path_clone, None)
+    })
+    .await
+    .map_err(|_| err_io("Video önizlemesi hazırlanamadı."))?
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn preview_pairing_video(
+    video_name: String,
+    extras: State<'_, SubtitleStudioExtras>,
+    preview_state: State<'_, crate::video_preview::StudioVideoPreviewState>,
+) -> Result<crate::video_preview::StudioVideoPreviewDto, AppError> {
+    let target_name = video_name.trim();
+    if target_name.is_empty() {
+        return Err(err_invalid("Önizlenecek video seçilmedi."));
+    }
+    let found = {
+        let guard = extras
+            .pairing_files
+            .lock()
+            .map_err(|_| err_io("Eşleştirme kaynakları okunamadı."))?;
+        guard.as_ref().and_then(|files| {
+            files.iter().find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(target_name))
+            }).cloned()
+        })
+    };
+    let path = found.ok_or_else(|| err_invalid("Seçilen video eşleştirme listesinde bulunamadı."))?;
+    let app = preview_state.inner();
+    let ptr = app as *const crate::video_preview::StudioVideoPreviewState as usize;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = unsafe { &*(ptr as *const crate::video_preview::StudioVideoPreviewState) };
+        crate::video_preview::prepare_video_preview(st, &path, None)
     })
     .await
     .map_err(|_| err_io("Video önizlemesi hazırlanamadı."))?
@@ -2644,6 +3064,154 @@ pub async fn load_studio_draft_session<R: tauri::Runtime>(
     })
     .await
     .map_err(|_| err_io("Taslak oturum yüklenemedi."))?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonSubtitleBatchResult {
+    processed: usize,
+    modified: usize,
+    failed: usize,
+    summary: String,
+}
+
+#[tauri::command]
+pub async fn batch_process_season_subtitles<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    mode: String,
+    offset_ms: Option<i64>,
+    source_fps: Option<f64>,
+    target_fps: Option<f64>,
+) -> Result<SeasonSubtitleBatchResult, AppError> {
+    if !matches!(mode.as_str(), "utf8" | "tdk" | "shift" | "fps") {
+        return Err(err_invalid("Geçersiz toplu altyazı işlem türü."));
+    }
+    if mode == "fps" {
+        let s = source_fps.unwrap_or(0.0);
+        let t = target_fps.unwrap_or(0.0);
+        if s <= 0.0 || t <= 0.0 || !s.is_finite() || !t.is_finite() {
+            return Err(err_invalid("Geçerli kaynak ve hedef FPS değerleri girin."));
+        }
+    }
+    let folder = super::folder_picker::pick_folder(window).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        fn collect_srts(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+            if depth == 0 {
+                return;
+            }
+            let Ok(entries) = fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    collect_srts(&path, depth - 1, out);
+                } else if path.is_file()
+                    && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("srt"))
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let mut srt_paths = Vec::new();
+        collect_srts(&folder, 3, &mut srt_paths);
+        srt_paths.sort();
+        if srt_paths.is_empty() {
+            return Err(err_invalid("Seçilen klasörde .srt altyazı dosyası bulunamadı."));
+        }
+        let mut processed = 0usize;
+        let mut modified = 0usize;
+        let mut failed = 0usize;
+        for path in srt_paths {
+            let Ok(raw) = fs::read(&path) else {
+                failed += 1;
+                continue;
+            };
+            let Ok((parsed_cues, encoding_kind)) = parse_srt_bytes_lenient(&raw) else {
+                failed += 1;
+                continue;
+            };
+            processed += 1;
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let (next_cues, changed) = match mode.as_str() {
+                "utf8" => {
+                    let needs_convert = encoding_kind != crate::subtitle::SrtEncoding::Utf8;
+                    (parsed_cues, needs_convert)
+                }
+                "tdk" => {
+                    let report = crate::subtitle::turkish_dictionary::inspect_cues_turkish_dictionary(&parsed_cues, stem);
+                    let auto_proposals: Vec<_> = report
+                        .proposals
+                        .into_iter()
+                        .filter(|p| p.decision == "accept" && !p.replacement.is_empty())
+                        .collect();
+                    if auto_proposals.is_empty() {
+                        (parsed_cues, false)
+                    } else {
+                        let fixed = crate::subtitle::turkish_dictionary::apply_accepted_turkish_proposals(
+                            &parsed_cues,
+                            &auto_proposals,
+                        );
+                        (fixed, true)
+                    }
+                }
+                "shift" => {
+                    let delta = offset_ms.unwrap_or(0);
+                    if delta == 0 {
+                        (parsed_cues, false)
+                    } else {
+                        let shifted = parsed_cues
+                            .into_iter()
+                            .map(|mut c| {
+                                c.start = (c.start + delta).max(0);
+                                c.end = (c.end + delta).max(c.start + 1);
+                                c
+                            })
+                            .collect();
+                        (shifted, true)
+                    }
+                }
+                "fps" => {
+                    let s = source_fps.unwrap_or(23.976).to_string();
+                    let t = target_fps.unwrap_or(25.0).to_string();
+                    match fps_convert(&parsed_cues, &s, &t) {
+                        Ok(converted) => (converted, true),
+                        Err(_) => {
+                            failed += 1;
+                            continue;
+                        }
+                    }
+                }
+                _ => (parsed_cues, false),
+            };
+            if !changed {
+                continue;
+            }
+            let Ok(rendered) = crate::subtitle::render_srt_text(&next_cues, "\r\n") else {
+                failed += 1;
+                continue;
+            };
+            let tmp_path = path.with_extension("srt.mediasist.tmp");
+            if fs::write(&tmp_path, rendered.as_bytes()).is_ok() && fs::rename(&tmp_path, &path).is_ok() {
+                modified += 1;
+            } else {
+                let _ = fs::remove_file(&tmp_path);
+                failed += 1;
+            }
+        }
+        let op_label = match mode.as_str() {
+            "utf8" => "UTF-8 dönüşümü",
+            "tdk" => "TDK/yazım düzeltmesi",
+            "shift" => "Zaman kaydırma",
+            "fps" => "FPS dönüşümü",
+            _ => "Toplu işlem",
+        };
+        let summary = format!("{op_label} tamamlandı · {processed} dosya tarandı, {modified} dosya güncellendi{}.",
+            if failed > 0 { format!(", {failed} hata") } else { String::new() });
+        Ok(SeasonSubtitleBatchResult { processed, modified, failed, summary })
+    })
+    .await
+    .map_err(|_| err_io("Sezonluk toplu altyazı işlemi yarıda kesildi."))?
 }
 
 #[cfg(all(test, windows))]

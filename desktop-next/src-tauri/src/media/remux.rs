@@ -21,45 +21,81 @@ fn default_track_name_for_lang(lang: &str) -> &'static str {
     super::audio_names::language_label(lang).unwrap_or("")
 }
 
+fn is_editorial_track_title(lower: &str) -> bool {
+    const EDITORIAL: &[&str] = &[
+        "commentary",
+        "director",
+        "yorum",
+        "dublaj",
+        "audio description",
+        "descriptive",
+        "signs",
+        "songs",
+        "karaoke",
+        "lyrics",
+        "cast",
+        "crew",
+        "isolated",
+        "score",
+        "music",
+    ];
+    EDITORIAL.iter().any(|k| lower.contains(k))
+}
+
+fn is_promo_video_title(lower: &str) -> bool {
+    const PROMO: &[&str] = &[
+        "galaxytv",
+        "small excellence",
+        "torrentgalaxy",
+        "rarbg",
+        "yify",
+        "yts",
+        "tgx",
+        "pahe",
+        "psa",
+        "ettv",
+        "eztv",
+        "etrg",
+        "megusta",
+        "encoded by",
+        "ripped by",
+        "www.",
+        ".com",
+        ".org",
+        ".net",
+        ".to",
+        "http://",
+        "https://",
+    ];
+    PROMO.iter().any(|k| lower.contains(k))
+}
+
 fn normalized_language_title(name: &str, turkish_label: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Some(turkish_label.to_owned());
     }
     let lower = trimmed.to_lowercase();
-    if lower == "mediasist türkçe" || lower.starts_with("track ") || lower.starts_with("kayıt ") {
-        return Some(turkish_label.to_owned());
+    if is_editorial_track_title(&lower) {
+        return None;
     }
-    const GENERIC_TOKENS: &[&str] = &[
-        "original", "full", "main", "dialogue", "default", "standard", "sub", "subtitle", "subtitles",
-        "english", "turkish", "turkce", "türkçe", "ingilizce", "hindi", "hintçe", "japanese", "japonca",
-        "korean", "korece", "german", "deutsch", "almanca", "french", "français", "fransızca",
-        "spanish", "español", "ispanyolca", "italian", "italiano", "italyanca", "portuguese", "portekizce",
-        "russian", "rusça", "arabic", "arapça", "chinese", "çince", "en", "eng", "tr", "tur",
-    ];
-    let mut saw_token = false;
     let mut is_forced = false;
+    let mut is_sdh = false;
     for tok in lower.split(|c: char| !c.is_alphanumeric()) {
-        if tok.is_empty() {
-            continue;
-        }
-        saw_token = true;
         if tok == "forced" || tok == "zorunlu" {
             is_forced = true;
-            continue;
-        }
-        if !GENERIC_TOKENS.contains(&tok) {
-            return None;
+        } else if tok == "sdh" || tok == "hi" || tok == "cc" {
+            is_sdh = true;
         }
     }
-    if !saw_token {
-        return Some(turkish_label.to_owned());
-    }
-    if is_forced {
-        Some(format!("{turkish_label} (Forced)"))
+    let next = if is_forced {
+        format!("{turkish_label} (Forced)")
+    } else if is_sdh {
+        format!("{turkish_label} (SDH)")
     } else {
-        Some(turkish_label.to_owned())
-    }
+        turkish_label.to_owned()
+    };
+    if trimmed == next { None } else { Some(next) }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -395,6 +431,22 @@ pub fn remux_mkv(
                 continue;
             }
             let kind = raw_t.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if kind == "video" {
+                let current_name = effective_names
+                    .get(&id)
+                    .map(String::as_str)
+                    .or_else(|| {
+                        raw_t
+                            .get("properties")
+                            .and_then(|p| p.get("track_name"))
+                            .and_then(|v| v.as_str())
+                    })
+                    .unwrap_or("");
+                if !current_name.trim().is_empty() && is_promo_video_title(&current_name.to_lowercase()) {
+                    effective_names.insert(id, String::new());
+                }
+                continue;
+            }
             if kind != "audio" && kind != "subtitles" && kind != "subtitle" {
                 continue;
             }

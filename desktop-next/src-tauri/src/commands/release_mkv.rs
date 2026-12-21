@@ -10,7 +10,7 @@ use crate::{
     media::{
         MediaTrack, SubtitlePlan,
         components::pinned_files,
-        export::{ExportError, ExportResult, MergeSelection, clip_video, extract_track, merge_tracks},
+        export::{ExportError, ExportResult, MergeSelection, clip_video, extract_track_to, merge_tracks},
         inspection::inspect_mkvmerge,
         metadata::{TitleSyncResult, sync_internal_title_with_backup},
         remux::{EmbedSubtitlePlan, RemuxError, RemuxPlan, RemuxResult, hex_encode, remux_mkv, sha256_bytes},
@@ -166,6 +166,8 @@ pub struct MkvAnalysis {
     pub name: String,
     pub tracks: Vec<MediaTrack>,
     pub duration_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size_bytes: Option<u64>,
     pub subtitle_plan: SubtitlePlan,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staged_srt_name: Option<String>,
@@ -655,6 +657,7 @@ pub async fn analyze_release_mkv<R: Runtime>(
     let mut out = Vec::with_capacity(inspected.len());
     for (source, name, tracks, duration_seconds, subtitle_plan, paired_srt) in inspected {
         let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let file_size_bytes = fs::metadata(&source).ok().map(|m| m.len());
         map.insert(id, source);
         let (staged_srt_name, staged_srt_language) = if let Some((srt_path, srt_name, srt_sha, srt_lang)) = paired_srt {
             staged_map.insert(id, (srt_path, srt_sha));
@@ -667,6 +670,7 @@ pub async fn analyze_release_mkv<R: Runtime>(
             name,
             tracks,
             duration_seconds,
+            file_size_bytes,
             subtitle_plan,
             staged_srt_name,
             staged_srt_language,
@@ -849,19 +853,22 @@ pub async fn analyze_dropped_mkv<R: Runtime>(
         }
         let mut mkv_files = Vec::new();
         let mut srt_files = Vec::new();
+        let mut other_video_exts: Vec<String> = Vec::new();
         for source in files {
-            if source
+            let ext = source
                 .extension()
                 .and_then(|p| p.to_str())
-                .is_some_and(|p| p.eq_ignore_ascii_case("srt"))
-            {
-                srt_files.push(source);
-            } else if source
-                .extension()
-                .and_then(|p| p.to_str())
-                .is_some_and(|p| p.eq_ignore_ascii_case("mkv"))
-            {
-                mkv_files.push(source);
+                .map(|p| p.to_ascii_lowercase());
+            match ext.as_deref() {
+                Some("srt") => srt_files.push(source),
+                Some("mkv") => mkv_files.push(source),
+                Some(e @ ("mp4" | "m4v" | "avi" | "mov" | "wmv" | "ts" | "webm" | "flv" | "mpg" | "mpeg")) => {
+                    let upper = e.to_ascii_uppercase();
+                    if !other_video_exts.contains(&upper) {
+                        other_video_exts.push(upper);
+                    }
+                }
+                _ => {}
             }
         }
         srt_files.sort_by_key(|p| p.to_string_lossy().to_ascii_lowercase());
@@ -873,6 +880,12 @@ pub async fn analyze_dropped_mkv<R: Runtime>(
         // automatically match & attach those SRTs to the loaded MKV files!
         if mkv_files.is_empty() && !srt_files.is_empty() {
             if existing_mkvs.is_empty() {
+                if !other_video_exts.is_empty() {
+                    return Err(invalid(&format!(
+                        "Klasörde MKV dosyası bulunamadı ({} bulundu). MKV Merkezi yalnızca .mkv dosyalarını işler.",
+                        other_video_exts.join("/")
+                    )));
+                }
                 return Err(invalid("Önce MKV dosyalarını ekleyin, ardından harici altyazı (.srt / .zip / .rar) bırakın."));
             }
             let root_for_rel = extracted_roots.first().map(|p| p.as_path()).unwrap_or_else(|| Path::new(""));
@@ -956,6 +969,7 @@ pub async fn analyze_dropped_mkv<R: Runtime>(
                     name: String::new(),
                     tracks: Vec::new(),
                     duration_seconds: None,
+                    file_size_bytes: None,
                     subtitle_plan: SubtitlePlan {
                         kept: Vec::new(),
                         removed: Vec::new(),
@@ -983,6 +997,7 @@ pub async fn analyze_dropped_mkv<R: Runtime>(
             let mut out = Vec::with_capacity(inspected.len());
             for (source, name, tracks, duration_seconds, subtitle_plan, paired_srt) in inspected {
                 let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+                let file_size_bytes = fs::metadata(&source).ok().map(|m| m.len());
                 map.insert(id, source);
                 let (staged_srt_name, staged_srt_language) = if let Some((srt_path, srt_name, srt_sha, srt_lang)) = paired_srt {
                     staged_map.insert(id, (srt_path, srt_sha));
@@ -990,7 +1005,7 @@ pub async fn analyze_dropped_mkv<R: Runtime>(
                 } else {
                     (None, None)
                 };
-                out.push(MkvAnalysis { file_id: id, name, tracks, duration_seconds, subtitle_plan, staged_srt_name, staged_srt_language });
+                out.push(MkvAnalysis { file_id: id, name, tracks, duration_seconds, file_size_bytes, subtitle_plan, staged_srt_name, staged_srt_language });
             }
             jobs.finish_job(&job_id, "done", &format!("{} MKV dosyası analiz edildi.", out.len()));
             Ok(out)
@@ -1357,6 +1372,186 @@ pub async fn select_release_mkv_embed_srt<R: Runtime>(
     })
 }
 
+#[tauri::command]
+pub async fn match_folder_subtitles_for_mkv<R: Runtime>(
+    window: WebviewWindow<R>,
+    file_id: u32,
+    state: State<'_, ReleaseMkvTools>,
+    all_file_ids: Option<Vec<u32>>,
+) -> Result<StagedEmbedSubtitleDto, AppError> {
+    let mkv = state.lookup_file(file_id)?;
+    let target_ids = all_file_ids.unwrap_or_else(|| vec![file_id]);
+    let target_mkvs: Vec<(u32, PathBuf)> = target_ids
+        .into_iter()
+        .filter_map(|id| state.lookup_file(id).ok().map(|p| (id, p)))
+        .collect();
+    let folder = super::folder_picker::pick_folder(window).await?;
+    let staged_list = tauri::async_runtime::spawn_blocking(move || {
+        let mut srts = Vec::new();
+        collect_srt_files_recursive(&folder, &mut srts);
+        srts.sort();
+        if srts.is_empty() {
+            return Err(invalid("Seçilen klasörde .srt altyazı dosyası bulunamadı."));
+        }
+        let mut out = Vec::new();
+        let allow_fallback = target_mkvs.len() == 1;
+        for (fid, mkv_path) in &target_mkvs {
+            if let Some(best) = pick_best_srt_for_mkv(mkv_path, &srts, &folder, allow_fallback)
+                && let Ok((p, name, sha, lang)) = validate_and_stage_srt(&best)
+            {
+                out.push((*fid, p, name, sha, lang));
+            }
+        }
+        if out.is_empty() && target_mkvs.len() > 1 {
+            let non_hi: Vec<PathBuf> = srts.iter().filter(|p| !is_hi_or_sdh_name(p)).cloned().collect();
+            let pool = if non_hi.len() == target_mkvs.len() { &non_hi } else { &srts };
+            if pool.len() == target_mkvs.len() {
+                for ((fid, _), srt_p) in target_mkvs.iter().zip(pool.iter()) {
+                    if let Ok((p, name, sha, lang)) = validate_and_stage_srt(srt_p) {
+                        out.push((*fid, p, name, sha, lang));
+                    }
+                }
+            }
+        }
+        if out.is_empty()
+            && let Some(best) = pick_best_srt_for_mkv(&mkv, &srts, &folder, true)
+            && let Ok((p, name, sha, lang)) = validate_and_stage_srt(&best)
+        {
+            out.push((file_id, p, name, sha, lang));
+        }
+        if out.is_empty() {
+            return Err(invalid("Klasördeki .srt dosyaları MKV bölümleriyle (SxxExx) eşleştirilemedi."));
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|_| failure("Klasörden altyazı eşleştirme tamamlanamadı."))??;
+
+    {
+        let mut guard = state
+            .staged_srt
+            .lock()
+            .map_err(|_| failure("Harici SRT seçimi saklanamadı."))?;
+        for (fid, full_path, _, sha, _) in &staged_list {
+            guard.insert(*fid, (full_path.clone(), sha.clone()));
+        }
+    }
+    let primary = staged_list.iter().find(|(fid, ..)| *fid == file_id).unwrap_or(&staged_list[0]);
+    let matched_items: Vec<MatchedEmbedSubtitleDto> = staged_list
+        .iter()
+        .map(|(fid, _, fname, sha, lang)| MatchedEmbedSubtitleDto {
+            file_id: *fid,
+            file_name: fname.clone(),
+            sha256: sha.clone(),
+            language: lang.clone(),
+        })
+        .collect();
+    Ok(StagedEmbedSubtitleDto {
+        file_name: primary.2.clone(),
+        sha256: primary.3.clone(),
+        language: primary.4.clone(),
+        matched_items,
+    })
+}
+
+#[cfg(not(debug_assertions))]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioBridgeExtractDto {
+    drop_id: u32,
+    path: String,
+    file_name: String,
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub async fn extract_mkv_subtitle_for_studio<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    file_id: u32,
+    track_id: u64,
+    state: State<'_, ReleaseMkvTools>,
+    dropped: State<'_, super::archive::ArchiveDropState>,
+) -> Result<StudioBridgeExtractDto, AppError> {
+    let tools = state.resolve_ffmpeg()?;
+    let source = state.lookup_file(file_id)?;
+    let root = source.parent().filter(|p| p.is_absolute())
+        .ok_or_else(|| invalid("MKV klasörü okunamadı."))?.to_path_buf();
+    let name = source.file_name().and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("Geçersiz dosya adı."))?.to_owned();
+    let stem = source.file_stem().and_then(|n| n.to_str()).unwrap_or("parca").to_owned();
+    let bridge_root = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("MediAsist"))
+        .join("StudioBridge");
+    let out_name = format!("{stem}.parca-{track_id}.srt");
+    let source_for_extract = source.clone();
+    let bridge_for_extract = bridge_root.clone();
+    let out_name_for_extract = out_name.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::create_dir_all(&bridge_for_extract).map_err(|_| failure("Köprü klasörü oluşturulamadı."))?;
+        let out_file = bridge_for_extract.join(&out_name_for_extract);
+        let _ = fs::remove_file(&out_file);
+        let cancel = AtomicBool::new(false);
+        extract_track_to(
+            &tools,
+            &root,
+            &name,
+            track_id,
+            "SRT",
+            &bridge_for_extract,
+            &out_name_for_extract,
+            &cancel,
+        )
+        .map_err(|_| failure("Altyazı parçası dışa aktarılamadı."))?;
+        Ok::<PathBuf, AppError>(out_file)
+    })
+    .await
+    .map_err(|_| failure("Altyazı parçası dışa aktarılamadı."))??;
+
+    let out_path = bridge_root.join(&out_name);
+    let notice = dropped
+        .remember(&[out_path.clone(), source_for_extract])
+        .ok_or_else(|| failure("Altyazı Stüdyosu aktarımı hazırlanamadı."))?;
+    Ok(StudioBridgeExtractDto {
+        drop_id: notice.id,
+        path: out_path.to_string_lossy().into_owned(),
+        file_name: out_name,
+    })
+}
+
+#[tauri::command]
+pub fn stage_mkv_embed_srt_path(
+    file_id: u32,
+    path: String,
+    state: State<'_, ReleaseMkvTools>,
+) -> Result<StagedEmbedSubtitleDto, AppError> {
+    let _ = state.lookup_file(file_id)?;
+    let srt_path = PathBuf::from(path.trim());
+    if !srt_path.is_absolute() || !srt_path.is_file() {
+        return Err(invalid("Düzenlenmiş SRT dosyası bulunamadı."));
+    }
+    let (full_path, file_name, sha256, language) = validate_and_stage_srt(&srt_path)?;
+    {
+        let mut guard = state
+            .staged_srt
+            .lock()
+            .map_err(|_| failure("Harici SRT seçimi saklanamadı."))?;
+        guard.insert(file_id, (full_path, sha256.clone()));
+    }
+    Ok(StagedEmbedSubtitleDto {
+        file_name: file_name.clone(),
+        sha256: sha256.clone(),
+        language: language.clone(),
+        matched_items: vec![MatchedEmbedSubtitleDto {
+            file_id,
+            file_name,
+            sha256,
+            language,
+        }],
+    })
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseRemuxRequest {
@@ -1415,7 +1610,8 @@ fn map_remux_err(err: RemuxError) -> AppError {
 
 fn map_export_err(err: ExportError) -> AppError {
     match err {
-        ExportError::Process(crate::media::ToolProcessError::Cancelled) => job_cancelled_error(),
+        ExportError::Process(crate::media::ToolProcessError::Cancelled)
+        | ExportError::Inspection(crate::media::InspectionError::Process(crate::media::ToolProcessError::Cancelled)) => job_cancelled_error(),
         ExportError::InvalidFormat(m) => invalid(&m),
         ExportError::BitmapSubtitleRequiresOcr => {
             invalid("Görüntü tabanlı (PGS/VobSub) altyazı metin biçimine doğrudan çıkarılamaz; Özgün altyazı (.mks) seçin.")
@@ -1639,6 +1835,7 @@ pub async fn open_naming_item_in_mkv(
         }
     };
     let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    let file_size_bytes = fs::metadata(&file_path).ok().map(|m| m.len());
     state
         .selected_files
         .lock()
@@ -1650,6 +1847,7 @@ pub async fn open_naming_item_in_mkv(
         name,
         tracks,
         duration_seconds,
+        file_size_bytes,
         subtitle_plan,
         staged_srt_name: None,
         staged_srt_language: None,
@@ -1727,7 +1925,11 @@ fn extension_for_export_format(format_name: &str) -> &'static str {
         "AAC / M4A" | "AAC" | "M4A" => "m4a",
         "Özgün ses" => "mka",
         "MP4" => "mp4",
-        "Özgün görüntü" => "mkv",
+        "MKV" | "Özgün görüntü" => "mkv",
+        "AVI" => "avi",
+        "MPEG" => "mpeg",
+        "Opus" => "opus",
+        "AC3" => "ac3",
         "SRT" => "srt",
         "ASS" => "ass",
         "WebVTT" => "vtt",
@@ -1765,11 +1967,8 @@ pub async fn extract_release_mkv_track<R: Runtime>(
     let ext = extension_for_export_format(&format_name);
     let default_out = format!("{stem}.parca-{track_id}.{ext}");
     let picked_out = super::folder_picker::pick_save_path(window, ext, &default_out).await?;
-    if picked_out.parent() != Some(root.as_path()) {
-        return Err(invalid(
-            "Güvenlik sınırı gereği dışa aktarılan parça kaynak MKV ile aynı klasöre kaydedilmelidir.",
-        ));
-    }
+    let output_root = picked_out.parent().filter(|p| p.is_absolute())
+        .ok_or_else(|| invalid("Hedef klasör okunamadı."))?.to_path_buf();
     let out_name = picked_out
         .file_name()
         .and_then(|n| n.to_str())
@@ -1782,19 +1981,22 @@ pub async fn extract_release_mkv_track<R: Runtime>(
     );
 
     let res = tauri::async_runtime::spawn_blocking(move || {
-        extract_track(
+        extract_track_to(
             &ffmpeg_dir,
             &root,
             &file_name,
             track_id,
             &format_name,
+            &output_root,
             &out_name,
             &cancel_token,
         )
+        .map(|mut out| { out.output_path = picked_out.display().to_string(); out })
         .map_err(map_export_err)
     })
     .await
-    .map_err(|_| failure("Parça çıkarma görevi yarıda kesildi."))?;
+    .map_err(|_| failure("Parça çıkarma görevi yarıda kesildi."))
+    .and_then(|result| result);
 
     match &res {
         Ok(ok) => jobs.finish_job(&job_id, "done", &format!("Çıktı hazır: {}", ok.output_path)),
@@ -1804,6 +2006,97 @@ pub async fn extract_release_mkv_track<R: Runtime>(
         Err(err) => jobs.finish_job(&job_id, "failed", &err.message),
     }
     res
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackExportRequest {
+    track_id: u64,
+    format_name: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct BatchExportResult {
+    folder: String,
+    completed: Vec<u64>,
+    errors: Vec<String>,
+    cancelled: bool,
+}
+
+fn run_track_exports(
+    folder: &Path,
+    stem: &str,
+    tracks: Vec<TrackExportRequest>,
+    cancel: &AtomicBool,
+    mut export: impl FnMut(u64, &str, &str) -> Result<(), ExportError>,
+) -> BatchExportResult {
+    let mut batch = BatchExportResult {
+        folder: folder.display().to_string(),
+        completed: vec![],
+        errors: vec![],
+        cancelled: false,
+    };
+    for request in tracks {
+        if cancel.load(Ordering::Relaxed) {
+            batch.cancelled = true;
+            break;
+        }
+        let id = request.track_id;
+        let ext = extension_for_export_format(&request.format_name);
+        let target = format!("{stem}.parca-{id}.{ext}");
+        match export(id, &request.format_name, &target) {
+            Ok(()) => batch.completed.push(id),
+            Err(err) => {
+                let error = map_export_err(err);
+                if error.code == ErrorCode::Cancelled || cancel.load(Ordering::Relaxed) {
+                    batch.cancelled = true;
+                    break;
+                }
+                batch.errors.push(format!("#{id} {}", error.message));
+            }
+        }
+    }
+    batch
+}
+
+#[tauri::command]
+pub async fn extract_release_mkv_tracks<R: Runtime>(
+    window: WebviewWindow<R>,
+    file_id: u32,
+    tracks: Vec<TrackExportRequest>,
+    state: State<'_, ReleaseMkvTools>,
+    jobs: State<'_, ReleaseJobCenter>,
+) -> Result<BatchExportResult, AppError> {
+    let mut seen = std::collections::HashSet::new();
+    if tracks.is_empty() || tracks.iter().any(|t| !seen.insert(t.track_id)) {
+        return Err(invalid("Dışa aktarılacak parçaları kontrol edin."));
+    }
+    let tools = state.resolve_ffmpeg()?;
+    let source = state.lookup_file(file_id)?;
+    let root = source.parent().filter(|p| p.is_absolute())
+        .ok_or_else(|| invalid("MKV klasörü okunamadı."))?.to_path_buf();
+    let name = source.file_name().and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("Geçersiz dosya adı."))?.to_owned();
+    let stem = source.file_stem().and_then(|n| n.to_str()).unwrap_or("parca").to_owned();
+    let folder = super::folder_picker::pick_folder(window).await?;
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err(invalid("Hedef klasör okunamadı."));
+    }
+    let count = tracks.len();
+    let (job, cancel) = jobs.start_job(&format!("Parçaları dışa aktar · {name}"), &format!("{count} parça"));
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        run_track_exports(&folder, &stem, tracks, &cancel, |id, format, target| {
+            extract_track_to(&tools, &root, &name, id, format, &folder, target, &cancel).map(|_| ())
+        })
+    }).await.map_err(|_| failure("Toplu dışa aktarma yarıda kesildi."));
+    match &result {
+        Ok(batch) => {
+            let status = if batch.cancelled { "cancelled" } else if batch.errors.is_empty() { "done" } else { "failed" };
+            jobs.finish_job(&job, status, &format!("{}/{count} parça kaydedildi. {}", batch.completed.len(), batch.errors.join(" ")));
+        }
+        Err(err) => jobs.finish_job(&job, "failed", &err.message),
+    }
+    result
 }
 
 #[tauri::command]
@@ -1957,9 +2250,38 @@ pub async fn merge_release_mkv_tracks<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{file_safety::tests::TestDirectory, media::remux::sha256_file};
+    use crate::{file_safety::tests::TestDirectory, media::{export::extract_track, remux::sha256_file}};
     use std::collections::HashMap;
     use std::process::Command;
+
+    #[test]
+    fn batch_track_exports_keep_successes_continue_after_conflict_and_stop_on_cancel() {
+        let requests = || vec![
+            TrackExportRequest { track_id: 1, format_name: "MP3".into() },
+            TrackExportRequest { track_id: 2, format_name: "MP3".into() },
+            TrackExportRequest { track_id: 3, format_name: "SRT".into() },
+        ];
+        let folder = TestDirectory::new();
+        let cancel = AtomicBool::new(false);
+        let mut names = Vec::new();
+        let result = run_track_exports(&folder.0, "Ornek", requests(), &cancel, |id, _, target| {
+            names.push(target.to_owned());
+            if id == 2 { Err(ExportError::TargetAlreadyExists) } else { Ok(()) }
+        });
+        assert_eq!(names, ["Ornek.parca-1.mp3", "Ornek.parca-2.mp3", "Ornek.parca-3.srt"]);
+        assert_eq!(result.completed, vec![1, 3]);
+        assert_eq!(result.errors.len(), 1);
+        assert!(result.errors[0].starts_with("#2 "));
+        assert!(!result.cancelled);
+        let result = run_track_exports(&folder.0, "Ornek", requests(), &cancel, |id, _, _| {
+            assert_eq!(id, 1);
+            cancel.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert_eq!(result.completed, vec![1]);
+        assert!(result.cancelled);
+        assert!(result.errors.is_empty());
+    }
 
     #[test]
     fn real_mkvtoolnix_and_ffmpeg_remux_edit_embed_extract_clip_and_preserve_source_on_cancel_or_failure() {
@@ -2181,6 +2503,35 @@ mod tests {
         assert!(extracted.bytes > 10);
         let extracted_text = fs::read_to_string(dir.0.join("cikarilan.tr.srt")).unwrap();
         assert!(extracted_text.contains("Merhaba oradakiler"));
+
+        // A separate destination is valid; an existing target is never overwritten.
+        let other = TestDirectory::new();
+        let name = "Ornek.Dizi.S01E01.1080p.mkv";
+        let out_name = "cikarilan.tr.srt";
+        let outside = extract_track_to(&ffmpeg_dir, &dir.0, name, tr_sub_id, "SRT", &other.0, out_name, &cancel)
+            .expect("extract to separately selected folder");
+        assert!(outside.bytes > 10);
+        let preserved = fs::read(other.0.join(out_name)).unwrap();
+        assert!(matches!(extract_track_to(&ffmpeg_dir, &dir.0, name, tr_sub_id, "SRT", &other.0, out_name, &cancel),
+            Err(ExportError::TargetAlreadyExists)));
+        assert_eq!(fs::read(other.0.join(out_name)).unwrap(), preserved);
+        assert!(fs::read_dir(&other.0).unwrap().all(|entry| !entry.unwrap().file_name().to_string_lossy().starts_with(".MediAsist-export-")));
+
+        // Real multi-track export continues after a collision in the chosen folder.
+        let batch_audio_id = post_audio.id;
+        let collision = other.0.join(format!("Toplu.parca-{batch_audio_id}.mka"));
+        fs::write(&collision, b"existing file").unwrap();
+        let batch = run_track_exports(&other.0, "Toplu", vec![
+            TrackExportRequest { track_id: batch_audio_id, format_name: "Özgün ses".into() },
+            TrackExportRequest { track_id: tr_sub_id, format_name: "SRT".into() },
+        ], &cancel, |id, format, target| {
+            extract_track_to(&ffmpeg_dir, &dir.0, name, id, format, &other.0, target, &cancel).map(|_| ())
+        });
+        assert_eq!(batch.completed, vec![tr_sub_id]);
+        assert_eq!(batch.errors.len(), 1);
+        assert!(!batch.cancelled);
+        assert_eq!(fs::read(&collision).unwrap(), b"existing file");
+        assert!(fs::read_to_string(other.0.join(format!("Toplu.parca-{tr_sub_id}.srt"))).unwrap().contains("Merhaba oradakiler"));
 
         let clipped = clip_video(
             &ffmpeg_dir,

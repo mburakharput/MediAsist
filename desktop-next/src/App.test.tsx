@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -12,6 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("mediasist.archive.profile.v2");
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -264,26 +265,6 @@ it("applies release settings and restores them on a fresh launch", async () => {
   expect(reopened.container.querySelector("[data-font-scale]")?.getAttribute("data-font-scale")).toBe("Büyük");
 });
 
-it("imports legacy user data through a native folder picker and reports skipped files", async () => {
-  vi.stubEnv("MODE", "production");
-  const preferences = { theme: "Açık", fontSize: "Normal", startPage: "İsimlendirme" };
-  vi.mocked(invoke).mockImplementation(async (command) => {
-    if (command === "get_app_info") return appInfoFixture;
-    if (command === "load_release_preferences") return preferences;
-    if (command === "import_release_user_data") {
-      return { summary: { copied: 2, existing: 1, failed: 0 }, preferences: { ...preferences, theme: "Koyu" } };
-    }
-    throw new Error(String(command));
-  });
-  const { container } = render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
-  fireEvent.click(await screen.findByText("Eski MediAsist verileri"));
-  fireEvent.click(screen.getByRole("button", { name: "Veri klasörünü seç ve aktar" }));
-  expect(await screen.findByText("2 dosya aktarıldı · 1 dosya zaten vardı · 0 öğe aktarılamadı.")).toBeTruthy();
-  expect(invoke).toHaveBeenCalledWith("import_release_user_data");
-  expect(container.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("Koyu");
-});
-
 it("stores and removes service keys without rendering stored secret values", async () => {
   vi.stubEnv("MODE", "production");
   vi.mocked(invoke).mockClear();
@@ -429,11 +410,12 @@ it("previews selected files before applying the batch", async () => {
   const progress = await screen.findByText("Dosyalar hedef klasörlere taşınıyor…");
   expect(progress.closest(".feedback-notice")?.getAttribute("data-feedback-tone")).toBe("progress");
   await act(async () => { finishApply?.(2); });
-  const status = await screen.findByText("2 dosya taşındı.");
+  const status = await screen.findByText("2 dosya işlendi.");
   const folder = screen.getByRole("button", { name: "Klasörü aç" });
   const notice = status.closest(".feedback-notice");
   expect(notice?.parentElement?.classList.contains("feedback-viewport")).toBe(true);
-  expect(folder.closest(".feedback-notice")).toBe(notice);
+  expect(folder.closest(".archive-top-left")).toBeTruthy();
+  expect(folder.closest(".feedback-notice")).toBeNull();
   expect(notice?.getAttribute("data-feedback-tone")).toBe("success");
   expect(folder.closest(".rename-plan")).toBeNull();
   expect(invoke).not.toHaveBeenCalledWith("open_naming_result_folder");
@@ -513,8 +495,14 @@ it("routes Windows drops to naming or subtitle editing according to the active p
   vi.stubEnv("MODE", "production");
   vi.mocked(invoke).mockClear();
   vi.mocked(listen).mockClear();
-  vi.mocked(invoke).mockImplementation(async (command) => {
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "get_app_info") return appInfoFixture;
+    if (command === "prepare_dropped_rename" && args && "appendTo" in args) return { kind: "batch", plan: {
+      schemaVersion: 1, id: "extended", moves: [
+        { source: "a.mkv", target: "A/a.mkv" }, { source: "b.mkv", target: "B/b.mkv" },
+        { source: "c.mkv", target: "C/c.mkv" },
+      ],
+    } };
     if (command === "prepare_dropped_rename") return { kind: "batch", plan: {
       schemaVersion: 1, id: "drop-batch", moves: [
         { source: "a.mkv", target: "A/a.mkv" }, { source: "b.mkv", target: "B/b.mkv" },
@@ -528,7 +516,7 @@ it("routes Windows drops to naming or subtitle editing according to the active p
     throw new Error(String(command));
   });
   function drop(id: number, name: string, count: number) {
-    const calls = vi.mocked(listen).mock.calls;
+    const calls = vi.mocked(listen).mock.calls.filter(([event]) => event === "mediasist-archive-drop");
     const listener = calls[calls.length - 1][1];
     act(() => listener({ event: "mediasist-archive-drop", id, payload: { id, name, count } }));
   }
@@ -537,6 +525,10 @@ it("routes Windows drops to naming or subtitle editing according to the active p
   drop(81, "a.mkv", 2);
   expect(await screen.findByRole("cell", { name: "A/a.mkv" })).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith("prepare_dropped_rename", { id: 81, profile: expect.objectContaining({ kind: "Dizi" }), automaticKind: true });
+  drop(83, "c.mkv", 1);
+  expect(await screen.findByRole("cell", { name: "C/c.mkv" })).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "A/a.mkv" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("prepare_dropped_rename", expect.objectContaining({ id: 83, appendTo: "drop-batch" }));
   expect(invoke).not.toHaveBeenCalledWith("apply_development_batch", expect.anything());
   fireEvent.click(screen.getByRole("button", { name: "Altyazı Stüdyosu" }));
   await screen.findByRole("button", { name: "Altyazı dosyası seç" });
@@ -829,7 +821,7 @@ describe("native app-info contract", () => {
     expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "apply_development_batch"))
       .toBe(false);
     fireEvent.click(apply);
-    expect(await screen.findByText("2 dosya taşındı.")).toBeTruthy();
+    expect(await screen.findByText("2 dosya işlendi.")).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith("apply_development_batch", { id: "batch" });
   });
 
@@ -911,7 +903,7 @@ describe("native app-info contract", () => {
     const openBtn = await screen.findByRole("button", { name: "Altyazıyı aç" });
     fireEvent.click(openBtn);
 
-    expect(await screen.findByText(/SRT \(cp1254\) · 1 satır/)).toBeTruthy();
+    expect(await screen.findByText(/Altyazı yüklendi · 1 satır \(CP1254\)/)).toBeTruthy();
     expect(await screen.findByTestId("subtitle-doc-summary")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "WebVTT dışa aktar" }));
@@ -1195,18 +1187,32 @@ it("shows an archive move table and target folders before applying a native plan
     if (command === "prepare_selected_batch") return {
       schemaVersion: 1, id: "archive-plan", moves: [
         { source: "Sezon.01.WEBRip/Dizi.S01E01.mkv", target: "Dizi/Sezon 01/E01.mkv" },
-        { source: "b.mkv", target: "Dizi/Sezon 01/E02.mkv" },
+        { source: "Dizi.S01E02.mkv", target: "Dizi/Sezon 01/E02.mkv" },
       ],
     };
     if (command === "apply_development_batch") return 2;
     throw new Error(String(command));
   });
+  // This scenario exercises file operations, not missing technical naming fields.
+  // Use a profile that matches the deliberately minimal mock filenames.
+  const profileKey = "mediasist.archive.profile.v2";
+  localStorage.setItem(profileKey, JSON.stringify({
+    kind: "Dizi", separator: ".", folder: "Kompakt Düzen", yearParentheses: false,
+    fields: ["title", "episode"],
+  }));
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "Arşiv Yöneticisi" }));
+  // DevelopmentNaming mounts only after get_app_info resolves. Keep the
+  // stored profile until that mount (afterEach also cleans it on failure).
   const apply = await screen.findByRole("button", { name: "Onayla ve uygula" });
+  localStorage.removeItem(profileKey);
   expect((apply as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Dosya Seç" }));
   expect(await screen.findByText("Dizi/Sezon 01/E01.mkv")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("prepare_selected_batch", {
+    automaticKind: true,
+    profile: expect.objectContaining({ fields: ["title", "episode"] }),
+  });
   const seasonStyle = screen.getByRole("combobox", { name: "Sezon klasörü stili" });
   expect(within(seasonStyle).getByRole("option", { name: /^Dizi S01(?:$| )/ })).toBeTruthy();
   expect(within(seasonStyle).getByRole("option", { name: /^S01 - Dizi(?:$| )/ })).toBeTruthy();
@@ -1225,9 +1231,12 @@ it("shows an archive move table and target folders before applying a native plan
   expect(summary.closest("details")?.open).toBe(true);
   fireEvent.click(within(tree).getByRole("button", { name: "Liste" }));
   expect(invoke).not.toHaveBeenCalledWith("apply_development_batch", expect.anything());
-  const draftApproval = screen.queryByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
-  if (draftApproval) fireEvent.click(draftApproval);
-  fireEvent.click(screen.getByRole("button", { name: "Onayla ve uygula" }));
+  const draftApproval = await screen.findByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
+  const confirm = screen.getByRole("button", { name: "Onayla ve uygula" }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(draftApproval);
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
   expect(invoke).toHaveBeenCalledWith("apply_development_batch", { id: "archive-plan" });
 });
 
@@ -1277,7 +1286,7 @@ it("requires a validated revised target before applying the renamed file", async
   fireEvent.change(screen.getByLabelText("Yeni dosya adı"), { target: { value: "Elle.mkv" } });
   expect((screen.getByRole("button", { name: "Onayla ve uygula" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Hedefi doğrula" }));
-  await screen.findByText("Hedef adı güncellendi. Plan onay bekliyor.");
+  await screen.findByText("Hedef adı güncellendi.");
   expect(invoke).toHaveBeenCalledWith("revise_naming_target", { id: "old-plan", source: "Eski.mkv", target: "Elle.mkv" });
   expect(invoke).not.toHaveBeenCalledWith("apply_development_rename", expect.anything());
   const draftApproval = screen.queryByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
@@ -1463,7 +1472,7 @@ it("routes a chosen RAR input to native MKV analysis", async () => {
   expect(invoke).toHaveBeenCalledWith("analyze_release_mkv", { input: "rar" });
 });
 
-it("updates the native archive plan when checked files are removed", async () => {
+it.each(["remove", "single", "all"] as const)("applies the selected archive files (%s)", async (mode) => {
   vi.stubEnv("MODE", "production");
   vi.mocked(invoke).mockClear();
   vi.mocked(invoke).mockImplementation(async (command) => {
@@ -1471,28 +1480,46 @@ it("updates the native archive plan when checked files are removed", async () =>
     if (command === "prepare_selected_batch") return {
       schemaVersion: 1, id: "archive-batch", moves: [
         { source: "a.mkv", target: "A/a.mkv" },
-        { source: "b.mkv", target: "B/b.mkv" },
+        { source: "b.mkv", target: "b.mkv" },
       ],
     };
     if (command === "retain_naming_plan_sources") return {
       schemaVersion: 1, id: "archive-one", moves: [{ source: "b.mkv", target: "B/b.mkv" }],
     };
-    if (command === "apply_development_rename") return { schemaVersion: 1, id: "archive-one", target: "B/b.mkv" };
+    if (command === "apply_development_rename") return { schemaVersion: 1, id: "archive-one", target: "b.mkv" };
+    if (command === "apply_development_batch") return mode === "single"
+      ? { count: 1, warnings: [], remaining: { schemaVersion: 1, id: "rest", moves: [{ source: "a.mkv", target: "A/a.mkv" }] } }
+      : { count: 2, warnings: [] };
     throw new Error(String(command));
   });
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "Arşiv Yöneticisi" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dosya Seç" }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Seç: a.mkv" }));
-  fireEvent.click(screen.getByRole("button", { name: "İşaretlileri listeden çıkar" }));
-  await screen.findByText("Plan güncellendi. Kalan dosyalar onay bekliyor.");
-  expect(invoke).toHaveBeenCalledWith("retain_naming_plan_sources", { id: "archive-batch", sources: ["b.mkv"] });
-  expect(screen.queryByRole("cell", { name: "a.mkv" })).toBeNull();
-  expect(invoke).not.toHaveBeenCalledWith("apply_development_rename", expect.anything());
+  const first = await screen.findByRole("checkbox", { name: "Seç: a.mkv" });
+  if (mode === "remove") fireEvent.click(first);
+  if (mode === "single") fireEvent.click(screen.getByRole("button", { name: "Yalnız bu yapımı seç · b" }));
+  if (mode === "remove") {
+    fireEvent.click(screen.getByRole("button", { name: "İşaretsizleri listeden çıkar" }));
+    await screen.findByText("Plan güncellendi.");
+    expect(screen.queryByRole("cell", { name: "a.mkv" })).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith("apply_development_rename", expect.anything());
+  } else {
+    fireEvent.click(screen.getByRole("checkbox", { name: "MKV iç başlığı eşitle" }));
+  }
   const draftApproval = screen.queryByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
   if (draftApproval) fireEvent.click(draftApproval);
   fireEvent.click(screen.getByRole("button", { name: "Onayla ve uygula" }));
-  expect(invoke).toHaveBeenCalledWith("apply_development_rename", { id: "archive-one" });
+  if (mode === "all") {
+    expect(invoke).not.toHaveBeenCalledWith("retain_naming_plan_sources", expect.anything());
+    expect(invoke).toHaveBeenCalledWith("apply_development_batch", { id: "archive-batch", syncInternalTitle: true });
+  } else if (mode === "single") {
+    expect(invoke).toHaveBeenCalledWith("apply_development_batch", { id: "archive-batch", sources: ["b.mkv"], syncInternalTitle: true });
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Seç: b.mkv" })).toBeNull());
+    expect(screen.getByRole("cell", { name: "A/a.mkv" })).toBeTruthy();
+  } else {
+    expect(invoke).toHaveBeenCalledWith("retain_naming_plan_sources", { id: "archive-batch", sources: ["b.mkv"] });
+    expect(invoke).toHaveBeenCalledWith("apply_development_rename", { id: "archive-one" });
+  }
 });
 
 it.each([
@@ -1500,7 +1527,7 @@ it.each([
   ["Show.S01E01.1080p.x265.HEVC.mkv", "Show/S01/Show.S01E01.1080p.x265.HEVC.mkv", true],
 ])("checks the publisher for %s", async (source, target, blocked) => {
   vi.stubEnv("MODE", "production");
-  const key = "mediasist.archive.profile.v1";
+  const key = "mediasist.archive.profile.v2";
   localStorage.setItem(key, JSON.stringify({
     kind: "Dizi", separator: ".", folder: "Kompakt D\u00fczen", yearParentheses: false, fields: ["group"],
   }));
@@ -1519,6 +1546,11 @@ it.each([
     if (approval) fireEvent.click(approval);
     const apply = screen.getByRole("button", { name: "Onayla ve uygula" }) as HTMLButtonElement;
     expect(apply.disabled).toBe(blocked);
+    if (blocked) {
+      fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+      expect(invoke).not.toHaveBeenCalledWith("apply_development_rename", expect.anything());
+      expect(invoke).not.toHaveBeenCalledWith("apply_development_batch", expect.anything());
+    }
   } finally {
     localStorage.removeItem(key);
   }
@@ -1526,7 +1558,7 @@ it.each([
 
 it("sends independent archive folder layers in the approved profile", async () => {
   vi.stubEnv("MODE", "production");
-  const key = "mediasist.archive.profile.v1";
+  const key = "mediasist.archive.profile.v2";
   localStorage.setItem(key, JSON.stringify({
     kind: "Dizi", separator: ".", folder: "Kompakt Düzen", yearParentheses: false,
     seriesFirstYear: "2010", seasonFirstYear: "2015", seasonYearMap: { "1": ["2015", "2015"] },
@@ -1552,8 +1584,6 @@ it("sends independent archive folder layers in the approved profile", async () =
     fireEvent.click(screen.getByRole("checkbox", { name: "Dizi klasörü" }));
     fireEvent.change(screen.getByLabelText("Sezon başlangıç yılı"), { target: { value: "2018" } });
     fireEvent.change(screen.getByLabelText("Sezon bitiş yılı"), { target: { value: "2019" } });
-    fireEvent.click(screen.getByRole("button", { name: "Seçili profili güncelle" }));
-    expect(JSON.parse(localStorage.getItem(key) ?? "{}").seasonFirstYear).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Dosya Seç" }));
     expect(await screen.findByRole("cell", { name: "S01/a.mkv" })).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith("prepare_selected_batch", {
@@ -1573,7 +1603,7 @@ it("keeps naming plan across tab switches, replans live on profile change, and b
     if (command === "prepare_selected_batch") return {
       schemaVersion: 1, id: "folder-plan", moves: [
         { source: "Show.S01E01.720p.WEBRip-GRP.mkv", target: "Show/S01/Show.S01E01.720p-GRP.mkv" },
-        { source: "Show.S02E01.720p.WEBRip-GRP.mkv", target: "Show/S02/Show.S02E01.720p-GRP.mkv" },
+        { source: "Show.S02E01.720p.WEBRip-GRP.mkv", target: "Show/S02/Show.S02E01.Second.720p-GRP.mkv" },
       ],
     };
     if (command === "inspect_naming_plan") return [
@@ -1595,18 +1625,38 @@ it("keeps naming plan across tab switches, replans live on profile change, and b
     if (command === "get_release_operations_snapshot") return { jobs: [], history: [], telemetry: null };
     throw new Error(String(command));
   });
+  // Deliberately require missing bit depth to exercise notice prioritization.
+  // Episode-name actions must remain accessible before a final move is allowed.
+  const profileKey = "mediasist.archive.profile.v2";
+  localStorage.setItem(profileKey, JSON.stringify({
+    kind: "Dizi", separator: ".", folder: "Kompakt Düzen", yearParentheses: false,
+    fields: ["title", "episode", "episode_title", "resolution", "source", "group", "bit"],
+  }));
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Dosya Seç" }));
+  const picker = await screen.findByRole("button", { name: "Dosya Seç" });
+  localStorage.removeItem(profileKey);
+  fireEvent.click(picker);
   expect(await screen.findByRole("cell", { name: "Show/S01/Show.S01E01.720p-GRP.mkv" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("prepare_selected_batch", {
+    automaticKind: true,
+    profile: expect.objectContaining({ fields: ["title", "episode", "episode_title", "resolution", "source", "group", "bit"] }),
+  });
   fireEvent.click(screen.getByRole("button", { name: "Bölüm ve teknik bilgileri bul" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Tüm bölüm adlarını uygula (2)" }));
+  const applyEpisodes = await screen.findByRole("button", { name: "Bölüm adlarını uygula (1)" });
+  expect((screen.getByRole("button", { name: "Onayla ve uygula" }) as HTMLButtonElement).disabled).toBe(true);
+  // The missing-field warning must not hide the non-destructive action.
+  fireEvent.click(applyEpisodes);
   expect(await screen.findByRole("cell", { name: "Show/S01/Show.S01E01.Pilot.720p-GRP.mkv" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("revise_naming_targets_batch", {
+    id: "folder-plan",
+    revisions: [{ source: "Show.S01E01.720p.WEBRip-GRP.mkv", target: "Show.S01E01.Pilot.720p-GRP.mkv" }],
+  });
+  expect(screen.queryByRole("button", { name: /Bölüm adlarını uygula/ })).toBeNull();
   fireEvent.change(screen.getByRole("combobox", { name: "Sezon klasörü stili" }), { target: { value: "S01 - Yapım Adı" } });
   expect(await screen.findByRole("cell", { name: "Show/S02 - Show/Show.S02E01.Second.720p-GRP.mkv" })).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith("replan_naming_profile", expect.objectContaining({
     profile: expect.objectContaining({ episodeTitles: {
       "Show.S01E01.720p.WEBRip-GRP.mkv": "Pilot",
-      "Show.S02E01.720p.WEBRip-GRP.mkv": "Second",
     } }),
   }));
   expect(await screen.findByRole("cell", { name: "Show/S01 - Show/Show.S01E01.Pilot.720p-GRP.mkv" })).toBeTruthy();
@@ -1634,14 +1684,28 @@ it("previews matching subtitles in the same plan and reports partial metadata fa
     };
     throw new Error(String(command));
   });
+  // This scenario exercises file operations, not missing technical naming fields.
+  // Use a profile that matches the deliberately minimal mock filenames.
+  const profileKey = "mediasist.archive.profile.v2";
+  localStorage.setItem(profileKey, JSON.stringify({
+    kind: "Dizi", separator: ".", folder: "Kompakt Düzen", yearParentheses: false,
+    fields: ["title", "episode", "resolution", "codec", "group", "bit", "source"],
+  }));
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Dosya Seç" }));
+  const picker = await screen.findByRole("button", { name: "Dosya Seç" });
+  localStorage.removeItem(profileKey);
+  fireEvent.click(picker);
   fireEvent.click(await screen.findByRole("button", { name: "Eş altyazıları plana ekle" }));
   expect(await screen.findByRole("cell", { name: "Yeni.tr.srt" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("prepare_selected_batch", {
+    automaticKind: true,
+    profile: expect.objectContaining({ fields: ["title", "episode", "resolution", "codec", "group", "bit", "source"] }),
+  });
   expect(invoke).not.toHaveBeenCalledWith("apply_development_batch", expect.anything());
-  const approval = screen.queryByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
-  if (approval) fireEvent.click(approval);
+  const approval = await screen.findByRole("checkbox", { name: /belirsiz dosyanın taslak hedeflerini kontrol ettim/ });
   const apply = await screen.findByRole("button", { name: "Onayla ve uygula" });
+  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(approval);
   expect((apply as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(apply);
   expect(await screen.findByText(/MKV iç başlığı eşitlenemedi/)).toBeTruthy();
@@ -1664,6 +1728,7 @@ it("adds a second archive selection to the active plan and keeps one stable tab 
     }
     if (command === "lookup_archive_series_years") return {
       matchedTitle: "Law & Order: Special Victims Unit", provider: "tvmaze", providerId: 103,
+      imdbId: "tt0203259",
       seriesFirstYear: "1999", seriesLastYear: "–", seasonYears: {}, overview,
       detail: "TV kanalı · Polisiye · Dram",
       posterUrl: "https://static.tvmaze.com/uploads/images/medium_portrait/1/2.jpg",
@@ -1687,7 +1752,7 @@ it("adds a second archive selection to the active plan and keeps one stable tab 
   fireEvent.click(screen.getByRole("button", { name: "Adlandırma & Klasörleme" }));
   expect(screen.getByRole("cell", { name: second.target })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Yapım Bilgisi Bul" }));
-  await screen.findByText("Law & Order: Special Victims Unit");
+  expect((await screen.findAllByText("Law & Order: Special Victims Unit")).length).toBeGreaterThan(0);
   const info = screen.getByText(/Açıklamanın son cümlesi/).closest("[tabindex='0']");
   expect(info).toBeTruthy();
   fireEvent.mouseEnter(info!);
@@ -1713,8 +1778,18 @@ it("adds a second archive selection to the active plan and keeps one stable tab 
   fireEvent.click(screen.getByRole("button", { name: "Bölüm ve teknik bilgileri bul" }));
   await screen.findByText(/Surrender Benson/);
   expect(invoke).toHaveBeenCalledWith("inspect_naming_plan", expect.objectContaining({
-    matchedProvider: "tvmaze", matchedId: 103, matchedSource: first.source,
+    matchedProvider: "tvmaze", matchedId: 103, matchedSource: second.source,
   }));
+  const imdb = screen.getByLabelText("IMDb ID (isteğe bağlı)") as HTMLInputElement;
+  expect(imdb.value).toBe("tt0203259");
+  fireEvent.change(imdb, { target: { value: "tt4406178" } });
+  fireEvent.keyDown(imdb, { key: "Enter" });
+  expect(invoke).toHaveBeenCalledWith("lookup_archive_series_years", expect.objectContaining({ imdbId: "tt4406178" }));
+  await waitFor(() => expect(imdb.disabled).toBe(false));
+  fireEvent.change(imdb, { target: { value: "TT1234567" } });
+  fireEvent.click(screen.getByRole("button", { name: "IMDb ID ile ara" }));
+  expect(invoke).toHaveBeenCalledWith("lookup_archive_series_years", expect.objectContaining({ imdbId: "tt1234567" }));
+  await waitFor(() => expect(imdb.value).toBe("tt0203259"));
 });
 
 it("replaces the archive plan only after a new file selection succeeds", async () => {
@@ -1846,6 +1921,10 @@ it("uses the provider production type to replan a fresh documentary selection", 
       kind: "Belgesel", folder: "Mini dizi / tek sezon / belgesel", includeSeasonFolder: false,
     }) },
   });
+  const kind = within(screen.getByRole("group", { name: "Yapım türü" }));
+  expect(screen.queryByRole("group", { name: "Yapım türü doğrulama" })).toBeNull();
+  expect(kind.getByRole("button", { name: "Otomatik" }).getAttribute("aria-pressed")).toBe("true");
+  expect(kind.getByRole("button", { name: "Belgesel" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("restores series analysis after switching to Film and returning", async () => {
@@ -1867,6 +1946,8 @@ it("restores series analysis after switching to Film and returning", async () =>
     throw new Error(String(command));
   });
   render(<App />);
+  // Explicit manual mode: pending automatic decisions now require their own confirmation.
+  fireEvent.click(within(await screen.findByRole("group", { name: "Yapım türü" })).getByRole("button", { name: "Dizi" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dosya Seç" }));
   await screen.findByRole("cell", { name: "Dizi/S01/E02.mkv" });
   fireEvent.click(screen.getByRole("button", { name: "Bölüm ve teknik bilgileri bul" }));
@@ -1887,6 +1968,7 @@ it("accepts a film under the series tab and looks up its movie metadata", async 
   const source = "The.Family.Plan.2.2025.720p.WEBRip.mkv";
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "get_app_info") return appInfoFixture;
+    if (command === "open_production_page") return undefined;
     if (command === "prepare_selected_batch") return {
       schemaVersion: 1, id: "film-plan", moves: [{ source, target: "The Family Plan 2/The.Family.Plan.2.mkv" }],
     };
@@ -1907,7 +1989,7 @@ it("accepts a film under the series tab and looks up its movie metadata", async 
   expect((await screen.findByRole("button", { name: "Otomatik" })).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Dosya Seç" }));
   await screen.findByRole("cell", { name: "The Family Plan 2/The.Family.Plan.2.mkv" });
-  expect(screen.getByRole("button", { name: "Otomatik" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: /^Otomatik/ }).getAttribute("aria-pressed")).toBe("true");
   const countryToggle = screen.getByRole("checkbox", { name: "Yapım ülkesi" });
   fireEvent.click(countryToggle);
   await screen.findByRole("textbox", { name: "Ülke kodu" });
@@ -1915,6 +1997,8 @@ it("accepts a film under the series tab and looks up its movie metadata", async 
   fireEvent.click(countryToggle);
   fireEvent.click(await screen.findByRole("button", { name: "Yapım Bilgisi Bul" }));
   expect(await screen.findByText("Film açıklaması")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "The Family Plan 2 · TMDB sayfasını aç" }));
+  expect(invoke).toHaveBeenCalledWith("open_production_page", { site: "tmdbMovie", id: "42" });
   expect(await screen.findByRole("cell", { name: "The Family Plan 2 (2025)/The.Family.Plan.2.mkv" })).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith("lookup_archive_series_years", { id: "film-plan", movie: true, sourceFile: source });
   const routing = screen.getByRole("checkbox", { name: "Yapım ülkesi" }) as HTMLInputElement;
@@ -1959,13 +2043,43 @@ it("plans distinct verified productions independently and guards an unresolved s
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Dosya Seç" }));
   await screen.findByRole("cell", { name: `Mini/${a}` });
-  expect(screen.getByText("Mini Dizi · Sağlayıcı eşleşmesi")).toBeTruthy();
-  expect(screen.getByText("Belgesel (film) · Sağlayıcı eşleşmesi")).toBeTruthy();
-  expect(screen.getByText("Belirsiz")).toBeTruthy();
+  const kind = within(screen.getByRole("group", { name: "Yapım türü" }));
+  expect(kind.getByRole("button", { name: "Otomatik" }).getAttribute("aria-pressed")).toBe("true");
+  expect(kind.getByRole("button", { name: "Mini Dizi" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText(/Sağlayıcı eşleşmesi/)).toBeNull();
+  expect(screen.queryByRole("group", { name: "Yapım türü doğrulama" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: b }));
+  expect(kind.getByRole("button", { name: "Belgesel" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: "Film klasörü" })).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Yapım türü doğrulama" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: c }));
+  expect(screen.queryByRole("group", { name: "Yapım türü doğrulama" })).toBeNull();
+  fireEvent.click(kind.getByRole("button", { name: /Otomatik.*Türü doğrula/ }));
+  const review = within(screen.getByRole("group", { name: "Yapım türü doğrulama" }));
+  expect(review.getByText("Yapım türü belirsiz")).toBeTruthy();
+  const choice = review.getByRole("combobox", { name: "Seçili yapımın türü" });
+  expect((review.getByRole("button", { name: "Türü onayla" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(choice, { target: { value: "Film" } });
+  expect((review.getByRole("button", { name: "Türü onayla" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(kind.getByRole("button", { name: "Film" }).getAttribute("aria-pressed")).toBe("false");
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "replan_naming_profile")).toHaveLength(1);
   expect(invoke).toHaveBeenCalledWith("replan_naming_profile", expect.objectContaining({ sourceProfiles: {
     [a]: expect.objectContaining({ kind: "Mini Dizi" }), [b]: expect.objectContaining({ kind: "Film" }),
   } }));
   const apply = screen.getByRole("button", { name: "Onayla ve uygula" }) as HTMLButtonElement;
   expect(apply.disabled).toBe(true);
   expect(invoke).not.toHaveBeenCalledWith("apply_development_batch", expect.anything());
+  fireEvent.click(review.getByRole("button", { name: "Vazgeç" }));
+  expect(screen.queryByRole("group", { name: "Yapım türü doğrulama" })).toBeNull();
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(kind.getByRole("button", { name: "Film" }));
+  const reopened = within(screen.getByRole("group", { name: "Yapım türü doğrulama" }));
+  expect((reopened.getByRole("combobox") as HTMLSelectElement).value).toBe("Film");
+  fireEvent.click(reopened.getByRole("button", { name: "Türü onayla" }));
+  await screen.findByRole("button", { name: "Otomatik" });
+  expect(kind.getByRole("button", { name: "Film" }).getAttribute("aria-pressed")).toBe("true");
+  expect(kind.getByRole("button", { name: "Otomatik" }).getAttribute("aria-pressed")).toBe("true");
+  expect(invoke).toHaveBeenCalledWith("replan_naming_profile", expect.objectContaining({ sourceProfiles: expect.objectContaining({
+    [a]: expect.objectContaining({ kind: "Mini Dizi" }), [b]: expect.objectContaining({ kind: "Film" }), [c]: expect.objectContaining({ kind: "Film" }),
+  }) }));
 });

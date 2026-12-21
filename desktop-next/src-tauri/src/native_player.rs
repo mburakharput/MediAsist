@@ -34,10 +34,15 @@ const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_SHOWWINDOW: u32 = 0x0040;
+const SWP_HIDEWINDOW: u32 = 0x0080;
+const SWP_NOOWNERZORDER: u32 = 0x0200;
+const SWP_ASYNCWINDOWPOS: u32 = 0x4000;
 const SW_HIDE: i32 = 0;
-const SW_SHOWNOACTIVATE: i32 = 4;
 const WM_APP: u32 = 0x8000;
 const WM_APP_CMD: u32 = WM_APP + 17;
 const WM_TIMER: u32 = 0x0113;
@@ -45,6 +50,8 @@ const VIDEO_MOUSE_TIMER: usize = 1;
 const VK_LBUTTON: i32 = 0x01;
 const WM_DESTROY: u32 = 0x0002;
 const WM_MOUSEACTIVATE: u32 = 0x0021;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+const GW_OWNER: u32 = 4;
 const MA_NOACTIVATE: Lresult = 3;
 
 #[repr(C)]
@@ -121,8 +128,55 @@ unsafe extern "system" {
     fn GetCursorPos(point: *mut Point) -> i32;
     fn WindowFromPoint(point: Point) -> Hwnd;
     fn IsChild(parent: Hwnd, child: Hwnd) -> i32;
+    fn GetWindow(hwnd: Hwnd, cmd: u32) -> Hwnd;
+    fn EnumChildWindows(
+        parent: Hwnd,
+        enum_func: unsafe extern "system" fn(Hwnd, Lparam) -> i32,
+        l_param: Lparam,
+    ) -> i32;
+    fn GetClassNameW(hwnd: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
+    fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
+    fn IsWindowEnabled(hwnd: Hwnd) -> i32;
     fn PostQuitMessage(exit_code: i32);
     fn CreateSolidBrush(color: u32) -> Hbrush;
+    fn SetWindowRgn(hwnd: Hwnd, hrgn: *mut c_void, redraw: i32) -> i32;
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> *mut c_void;
+    fn DeleteObject(ho: *mut c_void) -> i32;
+}
+
+unsafe extern "system" fn disable_vlc_child_proc(hwnd: Hwnd, _l_param: Lparam) -> i32 {
+    unsafe {
+        if IsWindowEnabled(hwnd) != 0 {
+            EnableWindow(hwnd, 0);
+        }
+    }
+    1
+}
+
+unsafe extern "system" fn find_webview_child_proc(hwnd: Hwnd, l_param: Lparam) -> i32 {
+    let mut buf = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len > 0 {
+        let name = String::from_utf16_lossy(&buf[..len as usize]);
+        if name == "Chrome_RenderWidgetHostHWND" {
+            let out = l_param as *mut Hwnd;
+            if !out.is_null() {
+                unsafe { *out = hwnd };
+            }
+            return 0;
+        }
+    }
+    1
+}
+
+static WHEEL_CALLBACK: std::sync::OnceLock<Mutex<Option<Box<dyn Fn(i32) + Send + Sync>>>> =
+    std::sync::OnceLock::new();
+
+pub fn set_wheel_callback<F: Fn(i32) + Send + Sync + 'static>(cb: F) {
+    let lock = WHEEL_CALLBACK.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some(Box::new(cb));
+    }
 }
 
 unsafe extern "system" fn viewport_wnd_proc(
@@ -133,6 +187,26 @@ unsafe extern "system" fn viewport_wnd_proc(
 ) -> Lresult {
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATE,
+        WM_MOUSEWHEEL => {
+            let wheel_delta = ((w_param >> 16) & 0xFFFF) as i16 as i32;
+            if wheel_delta != 0
+                && let Some(lock) = WHEEL_CALLBACK.get()
+                && let Ok(guard) = lock.lock()
+                && let Some(cb) = guard.as_ref()
+            {
+                cb(-wheel_delta);
+            }
+            unsafe {
+                let owner = GetWindow(hwnd, GW_OWNER);
+                if !owner.is_null() {
+                    let mut target: Hwnd = std::ptr::null_mut();
+                    EnumChildWindows(owner, find_webview_child_proc, &mut target as *mut Hwnd as Lparam);
+                    let dest = if !target.is_null() { target } else { owner };
+                    PostMessageW(dest, WM_MOUSEWHEEL, w_param, l_param);
+                }
+            }
+            0
+        }
         WM_DESTROY => {
             unsafe { PostQuitMessage(0) };
             0
@@ -500,6 +574,8 @@ impl NativeVideoPlayerState {
             let args_c: Vec<CString> = [
                 "--no-video-title-show",
                 "--no-osd",
+                "--no-mouse-events",
+                "--no-keyboard-events",
                 "--quiet",
                 "--avcodec-hw=any",
                 "--no-sub-autodetect-file",
@@ -659,11 +735,32 @@ impl NativeVideoPlayerState {
                                         y,
                                         width,
                                         height,
-                                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                                        SWP_NOZORDER
+                                            | SWP_NOOWNERZORDER
+                                            | SWP_NOACTIVATE
+                                            | SWP_SHOWWINDOW
+                                            | SWP_ASYNCWINDOWPOS,
                                     );
-                                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                                    let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, 16, 16);
+                                    if !rgn.is_null() && SetWindowRgn(hwnd, rgn, 1) == 0 {
+                                        DeleteObject(rgn);
+                                    }
                                 } else {
-                                    ShowWindow(hwnd, SW_HIDE);
+                                    SetWindowPos(
+                                        hwnd,
+                                        ptr::null_mut(),
+                                        0,
+                                        0,
+                                        0,
+                                        0,
+                                        SWP_NOMOVE
+                                            | SWP_NOSIZE
+                                            | SWP_NOZORDER
+                                            | SWP_NOOWNERZORDER
+                                            | SWP_NOACTIVATE
+                                            | SWP_HIDEWINDOW
+                                            | SWP_ASYNCWINDOWPOS,
+                                    );
                                 }
                             },
                             PlayerCmd::Seek { time_ms, auto_play } => {
@@ -771,6 +868,9 @@ impl NativeVideoPlayerState {
                     DispatchMessageW(&msg);
                 }
                 if msg.message == WM_TIMER && msg.w_param == VIDEO_MOUSE_TIMER && msg.hwnd == hwnd {
+                    if loaded {
+                        unsafe { EnumChildWindows(hwnd, disable_vlc_child_proc, 0) };
+                    }
                     let left_down = unsafe { GetAsyncKeyState(VK_LBUTTON) } < 0;
                     let pressed = left_down && !left_was_down;
                     left_was_down = left_down;

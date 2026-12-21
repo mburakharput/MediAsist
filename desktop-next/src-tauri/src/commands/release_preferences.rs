@@ -98,6 +98,145 @@ pub fn load_release_preferences<R: Runtime>(
     Ok(preferences.into())
 }
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static LAST_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+static SUPPRESS_MAX_SYNC: AtomicBool = AtomicBool::new(false);
+static PREVIOUS_NON_MAX_LAYOUT: std::sync::OnceLock<Mutex<String>> = std::sync::OnceLock::new();
+
+fn prev_layout_store() -> &'static Mutex<String> {
+    PREVIOUS_NON_MAX_LAYOUT.get_or_init(|| Mutex::new("Kompakt".to_owned()))
+}
+
+pub(crate) fn apply_window_layout_to_main<R: Runtime>(app: &AppHandle<R>, prefs: &AppPreferences) {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    if prefs.window != "Ekranı kapla"
+        && let Ok(mut prev) = prev_layout_store().lock()
+    {
+        *prev = prefs.window.clone();
+    }
+    SUPPRESS_MAX_SYNC.store(true, Ordering::SeqCst);
+    if prefs.window == "Ekranı kapla" {
+        let _ = win.maximize();
+        LAST_MAXIMIZED.store(true, Ordering::SeqCst);
+        SUPPRESS_MAX_SYNC.store(false, Ordering::SeqCst);
+        return;
+    }
+    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+    let (area_w, area_h) = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .map(|m| {
+            let sz = m.size();
+            (
+                ((sz.width as f64) / scale).round() as i64,
+                ((sz.height as f64) / scale).round() as i64,
+            )
+        })
+        .unwrap_or((1920, 1080));
+    let (base_w, base_h) = match prefs.window.as_str() {
+        "Dar" => (1024_i64, 720_i64),
+        "Geniş" => (1360_i64, 860_i64),
+        "Son boyutu hatırla" => (prefs.last_width, prefs.last_height),
+        _ => (1180_i64, 760_i64),
+    };
+    let target_w = base_w.min(area_w.max(900)).max(900);
+    let target_h = base_h.min(400_i64.max(area_h.max(600) - 32)).max(600);
+    if win.is_maximized().unwrap_or(false) {
+        let _ = win.unmaximize();
+    }
+    let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+        target_w as f64,
+        target_h as f64,
+    )));
+    let _ = win.center();
+    LAST_MAXIMIZED.store(false, Ordering::SeqCst);
+    SUPPRESS_MAX_SYNC.store(false, Ordering::SeqCst);
+}
+
+pub(crate) fn sync_window_maximize_state<R: Runtime>(window: &tauri::Window<R>) {
+    use tauri::Emitter;
+    if SUPPRESS_MAX_SYNC.load(Ordering::SeqCst) || window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let is_max = window.is_maximized().unwrap_or(false);
+    let was_max = LAST_MAXIMIZED.swap(is_max, Ordering::SeqCst);
+    if is_max == was_max {
+        return;
+    }
+    let app = window.app_handle();
+    let pref_state = app.try_state::<PreferencesLock>();
+    let _lock = pref_state.as_ref().and_then(|s| s.0.lock().ok());
+    let Ok((path, _dirs)) = preferences_path(app) else {
+        return;
+    };
+    let mut all = load_preferences(&path);
+    let next_layout = if is_max {
+        if all.window != "Ekranı kapla"
+            && let Ok(mut prev) = prev_layout_store().lock()
+        {
+            *prev = all.window.clone();
+        }
+        "Ekranı kapla".to_owned()
+    } else {
+        prev_layout_store()
+            .lock()
+            .ok()
+            .map(|g| g.clone())
+            .filter(|v| v != "Ekranı kapla")
+            .unwrap_or_else(|| "Kompakt".to_owned())
+    };
+    if all.window != next_layout {
+        all.window = next_layout.clone();
+        if let Ok(values) = serde_json::to_value(&all) {
+            let _ = save_preferences_atomic(&path, &values);
+        }
+    }
+    let _ = app.emit("release-window-layout-changed", next_layout);
+}
+
+pub(crate) fn apply_saved_window_layout<R: Runtime>(app: &AppHandle<R>) {
+    let Ok((path, _dirs)) = preferences_path(app) else {
+        return;
+    };
+    if !path.exists() {
+        return;
+    }
+    let prefs = load_preferences(&path);
+    apply_window_layout_to_main(app, &prefs);
+}
+
+pub(crate) fn persist_current_window_size<R: Runtime>(window: &tauri::Window<R>) {
+    if window.is_minimized().unwrap_or(false) || window.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    let w = ((size.width as f64) / scale).round() as i64;
+    let h = ((size.height as f64) / scale).round() as i64;
+    if w < 640 || h < 480 {
+        return;
+    }
+    let app = window.app_handle();
+    let pref_state = app.try_state::<PreferencesLock>();
+    let _lock = pref_state.as_ref().and_then(|s| s.0.lock().ok());
+    let Ok((path, _dirs)) = preferences_path(app) else {
+        return;
+    };
+    let mut all = load_preferences(&path);
+    all.last_width = w.clamp(900, 4000);
+    all.last_height = h.clamp(600, 3000);
+    if let Ok(values) = serde_json::to_value(&all) {
+        let _ = save_preferences_atomic(&path, &values);
+    }
+}
+
 #[tauri::command]
 pub fn save_release_preferences<R: Runtime>(
     app: AppHandle<R>,
@@ -110,8 +249,20 @@ pub fn save_release_preferences<R: Runtime>(
     all.theme = preferences.theme;
     all.ui_font_size = preferences.font_size;
     all.start_page = preferences.start_page;
+    let mut should_apply_window = false;
     if let Some(w) = preferences.window {
+        should_apply_window = w != "Son boyutu hatırla";
         all.window = w;
+        if all.window == "Son boyutu hatırla"
+            && let Some(win) = app.get_webview_window("main")
+            && !win.is_minimized().unwrap_or(false)
+            && !win.is_maximized().unwrap_or(false)
+            && let Ok(size) = win.inner_size()
+        {
+            let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+            all.last_width = (((size.width as f64) / scale).round() as i64).clamp(900, 4000);
+            all.last_height = (((size.height as f64) / scale).round() as i64).clamp(600, 3000);
+        }
     }
     if let Some(sps) = preferences.subtitle_preview_size {
         all.subtitle_preview_size = sps;
@@ -131,8 +282,12 @@ pub fn save_release_preferences<R: Runtime>(
     if let Some(ml) = preferences.mkv_log {
         all.mkv_log = ml;
     }
-    let values = serde_json::to_value(all).map_err(|_| settings_error("Ayarlar hazırlanamadı."))?;
-    save_preferences_atomic(&path, &values).map(Into::into).map_err(|message| settings_error(&message))
+    let values = serde_json::to_value(&all).map_err(|_| settings_error("Ayarlar hazırlanamadı."))?;
+    let saved = save_preferences_atomic(&path, &values).map_err(|message| settings_error(&message))?;
+    if should_apply_window {
+        apply_window_layout_to_main(&app, &saved);
+    }
+    Ok(saved.into())
 }
 
 #[derive(serde::Serialize)]
@@ -487,6 +642,72 @@ pub fn verify_release_signed_manifest(
             message: m,
             retryable: false,
         })
+}
+
+#[cfg(windows)]
+fn run_reg_hidden(args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg.exe")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
+const CONTEXT_MENU_TARGETS: &[(&str, &str)] = &[
+    (r"HKCU\Software\Classes\Directory\shell\MediAsist", "%V"),
+    (r"HKCU\Software\Classes\SystemFileAssociations\.mkv\shell\MediAsist", "%1"),
+    (r"HKCU\Software\Classes\SystemFileAssociations\.srt\shell\MediAsist", "%1"),
+    (r"HKCU\Software\Classes\SystemFileAssociations\.rar\shell\MediAsist", "%1"),
+    (r"HKCU\Software\Classes\SystemFileAssociations\.zip\shell\MediAsist", "%1"),
+];
+
+#[tauri::command]
+pub fn get_windows_context_menu_status() -> Result<bool, AppError> {
+    #[cfg(windows)]
+    {
+        Ok(run_reg_hidden(&["query", CONTEXT_MENU_TARGETS[0].0]))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn set_windows_context_menu(enabled: bool) -> Result<bool, AppError> {
+    #[cfg(windows)]
+    {
+        if enabled {
+            let exe = std::env::current_exe()
+                .map_err(|_| settings_error("Uygulama yürütülebilir yolu okunamadı."))?;
+            let exe_str = exe.to_string_lossy();
+            let icon_val = format!("\"{exe_str}\",0");
+            for (key, arg) in CONTEXT_MENU_TARGETS {
+                let cmd_key = format!(r"{key}\command");
+                let cmd_val = format!("\"{exe_str}\" \"{arg}\"");
+                if !run_reg_hidden(&["add", key, "/ve", "/d", "MediAsist ile Aç", "/f"])
+                    || !run_reg_hidden(&["add", key, "/v", "Icon", "/d", &icon_val, "/f"])
+                    || !run_reg_hidden(&["add", &cmd_key, "/ve", "/d", &cmd_val, "/f"])
+                {
+                    return Err(settings_error("Windows sağ tık menüsü kaydedilemedi."));
+                }
+            }
+            Ok(true)
+        } else {
+            for (key, _) in CONTEXT_MENU_TARGETS {
+                let _ = run_reg_hidden(&["delete", key, "/f"]);
+            }
+            Ok(false)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(false)
+    }
 }
 
 #[cfg(test)]

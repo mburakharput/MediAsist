@@ -11,6 +11,8 @@ interface Props {
   videoPosition: number;
   undoCount: number;
   redoCount: number;
+  markedCount?: number;
+  onClearMarked?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onSelect: (index: number) => void;
@@ -25,10 +27,22 @@ function parseTime(value: string): number | undefined {
   return (+match[1] * 3600 + +match[2] * 60 + +match[3]) * 1000 + +match[4];
 }
 
-export default function SyncCuePanel({ cue, cueIndex, cueCount, busy, hasVideo, videoPosition, undoCount, redoCount, onUndo, onRedo, onSelect, onSeek, onTiming, onError }: Props) {
+export default function SyncCuePanel({ cue, cueIndex, cueCount, busy, hasVideo, videoPosition, undoCount, redoCount, markedCount = 0, onClearMarked, onUndo, onRedo, onSelect, onSeek, onTiming, onError }: Props) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [row, setRow] = useState(String(cueIndex + 1));
+  const [wideCueLayout, setWideCueLayout] = useState(
+    () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1151px)").matches,
+  );
+  const [videoToolsOpen, setVideoToolsOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1151px)");
+    const sync = () => setWideCueLayout(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
   useEffect(() => {
     setStart(cue ? formatTimestampMs(cue.start) : "");
     setEnd(cue ? formatTimestampMs(cue.end) : "");
@@ -46,6 +60,11 @@ export default function SyncCuePanel({ cue, cueIndex, cueCount, busy, hasVideo, 
   return <section className="sync-card sync-cue-panel" aria-label="Seçili satır senkron araçları">
     <div className="sync-card-head"><h3>Seçili satır · {cue ? `${cueIndex + 1}/${cueCount}` : "Satır yok"}</h3>
       <div className="action-row">
+        {markedCount > 1 && onClearMarked && (
+          <button type="button" disabled={busy} onClick={onClearMarked} title={`${markedCount} seçili satırı temizle`}>
+            Seçimi temizle ({markedCount})
+          </button>
+        )}
         <button type="button" disabled={busy || undoCount === 0} onClick={onUndo}>Geri al ({undoCount})</button>
         <button type="button" disabled={busy || redoCount === 0} onClick={onRedo}>Yinele ({redoCount})</button>
       </div>
@@ -68,19 +87,25 @@ export default function SyncCuePanel({ cue, cueIndex, cueCount, busy, hasVideo, 
           <label>Bitiş<input aria-label="Senkron bitiş zamanı" value={end} onChange={(e) => setEnd(e.target.value)} disabled={busy || !cue} required /></label>
           <button className="release-primary" type="submit" disabled={busy || !cue} aria-label="Bu satırı güncelle" title="Bu satırı güncelle">Güncelle</button>
         </form>
-        <div className="action-row sync-cue-capture">
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => setStart(formatTimestampMs(videoPosition))} aria-label="Videodan başlangıç al" title="Videodan başlangıç al">Başlangıcı al</button>
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => setEnd(formatTimestampMs(videoPosition))} aria-label="Videodan bitiş al" title="Videodan bitiş al">Bitişi al</button>
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && commit(videoPosition, videoPosition + cue.end - cue.start)} aria-label="Satırı video konumuna taşı" title="Satırı video konumuna taşı">Buraya taşı</button>
-        </div>
-        <details className="sync-cue-video-tools">
-          <summary>Videoda satırı dinle</summary>
-          <div className="action-row">
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(cue.start)}>Başlangıca git</button>
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(cue.end)}>Bitişe git</button>
-          <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(Math.max(0, cue.start - 1500), true)}>Öncesiyle dinle</button>
+        <div className="sync-cue-actions-wrap">
+          <div className="action-row sync-cue-capture">
+            <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => setStart(formatTimestampMs(videoPosition))} aria-label="Videodan başlangıç al" title="Videodan başlangıç al">Başlangıcı al</button>
+            <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => setEnd(formatTimestampMs(videoPosition))} aria-label="Videodan bitiş al" title="Videodan bitiş al">Bitişi al</button>
+            <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && commit(videoPosition, videoPosition + cue.end - cue.start)} aria-label="Satırı video konumuna taşı" title="Satırı video konumuna taşı">Buraya taşı</button>
           </div>
-        </details>
+          <details
+            className="sync-cue-video-tools"
+            open={wideCueLayout || videoToolsOpen}
+            onToggle={(e) => { if (!wideCueLayout) setVideoToolsOpen(e.currentTarget.open); }}
+          >
+            <summary>Videoda satırı dinle</summary>
+            <div className="action-row">
+              <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(cue.start)}>Başlangıca git</button>
+              <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(cue.end)}>Bitişe git</button>
+              <button type="button" disabled={busy || !cue || !hasVideo} onClick={() => cue && onSeek(Math.max(0, cue.start - 1500), true)}>Öncesiyle dinle</button>
+            </div>
+          </details>
+        </div>
       </div>
     </div>
   </section>;

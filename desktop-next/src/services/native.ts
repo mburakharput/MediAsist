@@ -62,6 +62,25 @@ export function compareArchiveIntegrity() {
   return invoke<IntegrityReport>("compare_archive_integrity");
 }
 
+export interface MissingSeasonRow {
+  season: number;
+  totalEpisodes: number;
+  presentCount: number;
+  missingEpisodes: string[];
+}
+
+export interface MissingEpisodesReport {
+  showTitle: string;
+  provider: string;
+  totalPresent: number;
+  totalMissing: number;
+  seasons: MissingSeasonRow[];
+}
+
+export function scanMissingEpisodes() {
+  return invoke<MissingEpisodesReport>("scan_missing_episodes");
+}
+
 export function findArchiveDuplicates() {
   return invoke<IntegrityReport>("find_archive_duplicates");
 }
@@ -79,7 +98,7 @@ export function selectDevelopmentShow(title: string, year: string, showId: numbe
 }
 
 export interface CustomNamingProfile {
-  kind: "Dizi" | "Mini Dizi" | "Belgesel" | "Film";
+  kind: "Dizi" | "Mini Dizi" | "Belgesel" | "Animasyon" | "Film";
   separator: "." | " " | "_" | "-" | " - " | "∕" | "∖";
   groupSeparator?: "-" | "." | "Bileşen ayırıcısı";
   fields?: string[];
@@ -104,6 +123,8 @@ export interface CustomNamingProfile {
   yearParentheses: boolean;
   countryFolders?: Record<string, string>;
   episodeTitles?: Record<string, string>;
+  titleStyle?: import("../productionTitleStyle").ProductionTitleStyle;
+  titleOverride?: string;
 }
 
 export type DevelopmentNamingProfile = "seriesCompact" | "movie" | CustomNamingProfile;
@@ -270,15 +291,38 @@ export interface NamingMediaInfo {
   source: string;
   filename: Record<string, string>;
   episodeFromProvider?: boolean;
+  episodeLanguage?: string;
   providerShow?: { id: number; title: string; premiered: string };
   video: string | null;
   dimensions: string | null;
   audio: string | null;
+  internalTitle?: string;
   probeStatus: string;
 }
 
-export function inspectNamingPlan(id: string, series: boolean, matched?: { provider: string; id: number; source: string }, selectedSources?: string[]) {
-  return invoke<NamingMediaInfo[]>("inspect_naming_plan", { id, series, ...(selectedSources ? { selectedSources } : {}), ...(matched ? { matchedProvider: matched.provider, matchedId: matched.id, matchedSource: matched.source } : {}) });
+export interface MatchedShowInspectInput {
+  provider: string;
+  id: number;
+  source: string;
+  episodeLanguage?: "original" | "tr-TR" | "en-US";
+}
+
+export function inspectNamingPlan(
+  id: string,
+  series: boolean,
+  matched?: { provider: string; id: number; source: string },
+  selectedSources?: string[],
+  episodeLanguage?: "original" | "tr-TR" | "en-US",
+  matchedShows?: MatchedShowInspectInput[],
+) {
+  return invoke<NamingMediaInfo[]>("inspect_naming_plan", {
+    id,
+    series,
+    ...(selectedSources ? { selectedSources } : {}),
+    ...(episodeLanguage ? { episodeLanguage } : {}),
+    ...(matched ? { matchedProvider: matched.provider, matchedId: matched.id, matchedSource: matched.source } : {}),
+    ...(matchedShows && matchedShows.length > 0 ? { matchedShows } : {}),
+  });
 }
 
 export interface NamingOnlineInfo {
@@ -310,10 +354,13 @@ export function fetchCandidatePosterPreview(posterUrl: string) {
 export interface ArchiveSeriesYearsDto {
   provider?: string | null;
   providerId?: number | null;
+  imdbId?: string | null;
   classificationEvidence?: string;
   identityMatched?: boolean;
-  productionKind?: "Dizi" | "Mini Dizi" | "Belgesel" | "Film" | null;
+  productionKind?: "Dizi" | "Mini Dizi" | "Belgesel" | "Animasyon" | "Film" | null;
   matchedTitle: string;
+  originalTitle?: string;
+  turkishTitle?: string;
   productionCountries?: string[];
   seriesFirstYear: string;
   seriesLastYear: string;
@@ -322,6 +369,12 @@ export interface ArchiveSeriesYearsDto {
   posterUrl?: string;
   detail?: string;
   overview?: string;
+}
+
+export type ProductionPage = { site: "imdb" | "tmdbMovie" | "tmdbTv"; id: string };
+
+export function openProductionPage(page: ProductionPage) {
+  return invoke<void>("open_production_page", page);
 }
 
 export function lookupArchiveSeriesYears(
@@ -363,8 +416,8 @@ export async function reviseNamingTarget(id: string, source: string, target: str
   return parseBatchPlan(result, undefined, 1);
 }
 
-export async function applyDevelopmentBatch(id: string, syncInternalTitle?: boolean) {
-  const payload = syncInternalTitle ? { id, syncInternalTitle: true } : { id };
+export async function applyDevelopmentBatch(id: string, syncInternalTitle?: boolean, sources?: string[]) {
+  const payload = { id, ...(syncInternalTitle ? { syncInternalTitle: true } : {}), ...(sources ? { sources } : {}) };
   const result = await invoke<unknown>("apply_development_batch", payload);
   const count = typeof result === "number" ? result :
     result && typeof result === "object" && "count" in result ? result.count : undefined;
@@ -373,7 +426,9 @@ export async function applyDevelopmentBatch(id: string, syncInternalTitle?: bool
   }
   const warnings = result && typeof result === "object" && "warnings" in result && Array.isArray(result.warnings)
     ? result.warnings.filter((value): value is string => typeof value === "string") : [];
-  return { count, warnings };
+  const remaining = result && typeof result === "object" && "remaining" in result && result.remaining
+    ? parseBatchPlan(result.remaining, undefined, 1) : undefined;
+  return { count, warnings, remaining };
 }
 
 export async function applyDevelopmentRename(id: string, syncInternalTitle?: boolean) {
@@ -388,6 +443,12 @@ export async function applyDevelopmentRename(id: string, syncInternalTitle?: boo
   const warnings = "warnings" in result && Array.isArray(result.warnings)
     ? result.warnings.filter((value): value is string => typeof value === "string") : [];
   return { id, target: result.target, warnings };
+}
+
+export function applyNamingFolderPosters(
+  items: Array<{ folder: string; pngBytes: number[]; title: string }>,
+) {
+  return invoke<number>("apply_naming_folder_posters", { items });
 }
 
 export function openNamingResultFolder() {
@@ -600,6 +661,17 @@ export interface SelectedSubtitleResponse {
   previewVideo?: StudioVideoPreviewDto;
   availableFiles?: string[];
   activeFileIndex?: number;
+  embeddedMkvTarget?: string;
+}
+
+export interface EmbedStudioMkvResult {
+  outputPath: string;
+  replacedInPlace: boolean;
+  sha256: string;
+}
+
+export function embedStudioSubtitleToMkv(selectionId: number, cues: SubtitleCue[]) {
+  return invoke<EmbedStudioMkvResult>("embed_studio_subtitle_to_mkv", { selectionId, cues });
 }
 
 export function openSelectedSubtitle(fps?: string, secondary?: boolean) {
@@ -627,6 +699,25 @@ export function openSubtitleReference(fps?: string) {
 export type SubtitleOutputEncoding = "utf-8" | "utf-8-sig" | "utf-16le" | "utf-16be" | "cp1254";
 
 export type SubtitleExportFormat = "srt" | "vtt" | "ass" | "ssa" | "sub" | "sbv" | "lrc" | "ttml" | "txt";
+
+export interface SeasonSubtitleBatchResult {
+  processed: number;
+  modified: number;
+  failed: number;
+  summary: string;
+}
+
+export function batchProcessSeasonSubtitles(
+  mode: "utf8" | "tdk" | "shift" | "fps",
+  options?: { offsetMs?: number; sourceFps?: number; targetFps?: number },
+) {
+  return invoke<SeasonSubtitleBatchResult>("batch_process_season_subtitles", {
+    mode,
+    ...(options?.offsetMs !== undefined ? { offsetMs: options.offsetMs } : {}),
+    ...(options?.sourceFps !== undefined ? { sourceFps: options.sourceFps } : {}),
+    ...(options?.targetFps !== undefined ? { targetFps: options.targetFps } : {}),
+  });
+}
 
 export function writeSelectedSubtitle(
   selectionId: number, expectedSha256: string, cues: SubtitleCue[], format?: SubtitleExportFormat,
@@ -663,10 +754,15 @@ export interface StudioVideoPreviewDto {
   clipOffsetMs?: number;
   clipDurationMs?: number;
   nativePlayer?: boolean;
+  videoFps?: string | null;
 }
 
 export function selectStudioPreviewVideo(selectionId?: number, pairing?: boolean) {
   return invoke<StudioVideoPreviewDto>("select_studio_preview_video", pairing ? { pairing } : selectionId === undefined ? undefined : { selectionId });
+}
+
+export function previewPairingVideo(videoName: string) {
+  return invoke<StudioVideoPreviewDto>("preview_pairing_video", { videoName });
 }
 
 export function transcodeStudioPreviewVideo(token: string) {
@@ -722,9 +818,11 @@ export function nativeVideoUpdateSubtitles(cues: SubtitleCue[]) {
 }
 
 export interface PosterTargetFolderDto {
+  id?: number;
   name: string;
   inferredQuery: string;
   inferredYear: string;
+  inferredKind?: "Dizi" | "Mini Dizi" | "Belgesel" | "Animasyon" | "Film";
   hasIcon: boolean;
 }
 
@@ -768,25 +866,78 @@ export function searchTmdbPosters(query: string, kind: "Dizi" | "Film", year?: s
   });
 }
 
-export function searchSeriesPoster(query: string, year: string, candidate?: YearLookupCandidateDto) {
+export function searchSeriesPoster(
+  query: string,
+  year: string,
+  candidate?: YearLookupCandidateDto,
+  movie?: boolean,
+) {
   return invoke<ArchiveSeriesYearsDto>("lookup_archive_series_years", {
     title: query,
     year: year || undefined,
     selectedSource: candidate?.source,
     selectedId: candidate?.id,
+    ...(movie ? { movie: true } : {}),
   });
+}
+
+export interface TmdbPosterGalleryItemDto {
+  posterPath: string;
+  lang?: string | null;
+  thumbDataUrl: string;
+}
+
+export function fetchTmdbPosterGallery(tmdbId: number, kind: string) {
+  return invoke<TmdbPosterGalleryItemDto[]>("fetch_tmdb_poster_gallery", { tmdbId, kind });
 }
 
 export function fetchTmdbPosterPreview(posterPath: string) {
   return invoke<string>("fetch_tmdb_poster_preview", { posterPath });
 }
 
-export function applyPosterFolderIcon(pngBytes: number[], tmdbId: number, title: string, posterProvider?: "tvmaze" | "tmdb") {
-  return invoke<void>("apply_poster_folder_icon", { pngBytes, tmdbId, title, ...(posterProvider ? { posterProvider } : {}) });
+export function applyPosterFolderIcon(
+  pngBytes: number[],
+  tmdbId: number,
+  title: string,
+  posterProvider?: "tvmaze" | "tmdb" | "custom",
+  folderId?: number,
+) {
+  return invoke<void>("apply_poster_folder_icon", {
+    pngBytes,
+    tmdbId,
+    title,
+    ...(posterProvider ? { posterProvider } : {}),
+    ...(folderId !== undefined ? { folderId } : {}),
+  });
 }
 
-export function restorePosterFolderIcon() {
-  return invoke<void>("restore_poster_folder_icon");
+export function restorePosterFolderIcon(folderId?: number) {
+  return invoke<void>("restore_poster_folder_icon", {
+    ...(folderId !== undefined ? { folderId } : {}),
+  });
+}
+
+export interface EnrichedPosterMetadataDto {
+  imdbId?: string | null;
+  imdbRating?: string | null;
+  imdbVotes?: string | null;
+  translatedOverview?: string | null;
+}
+
+export function enrichPosterMetadata(params: {
+  overview?: string;
+  imdbId?: string | null;
+  provider?: string;
+  providerId?: number;
+  kind?: "Dizi" | "Film";
+}) {
+  return invoke<EnrichedPosterMetadataDto>("enrich_poster_metadata", {
+    overview: params.overview || undefined,
+    imdbId: params.imdbId || undefined,
+    provider: params.provider || undefined,
+    providerId: params.providerId,
+    kind: params.kind || undefined,
+  });
 }
 
 export interface NativeTurkishProposalDto {
@@ -1026,6 +1177,7 @@ export interface ReleaseMkvAnalysisDto {
   fileId?: number;
   name: string;
   durationSeconds: number | null;
+  fileSizeBytes?: number | null;
   tracks: MediaTrack[];
   subtitlePlan?: SubtitlePlan;
   stagedSrtName?: string;
@@ -1079,6 +1231,27 @@ export interface StagedEmbedSubtitleDto {
   }>;
 }
 
+export interface StudioBridgeExtract {
+  dropId: number;
+  path: string;
+  fileName: string;
+}
+
+export function extractMkvSubtitleForStudio(fileId: number, trackId: number) {
+  return invoke<StudioBridgeExtract>("extract_mkv_subtitle_for_studio", { fileId, trackId });
+}
+
+export function stageMkvEmbedSrtPath(fileId: number, path: string) {
+  return invoke<StagedEmbedSubtitleDto>("stage_mkv_embed_srt_path", { fileId, path });
+}
+
+export function matchFolderSubtitlesForMkv(fileId: number, allFileIds?: number[]) {
+  return invoke<StagedEmbedSubtitleDto>("match_folder_subtitles_for_mkv", {
+    fileId,
+    ...(allFileIds && allFileIds.length > 0 ? { allFileIds } : {}),
+  });
+}
+
 export function selectReleaseMkvEmbedSrt(fileId: number, sameName = false, allFileIds?: number[]) {
   return invoke<StagedEmbedSubtitleDto>("select_release_mkv_embed_srt", {
     fileId,
@@ -1101,6 +1274,12 @@ export function applyReleaseMkvRemux(
 
 export function syncReleaseMkvTitle(fileId: number) {
   return invoke<TitleSyncResult>("sync_release_mkv_title", { fileId });
+}
+
+export function extractReleaseMkvTracks(fileId: number, tracks: { trackId: number; formatName: string }[]) {
+  return invoke<{ folder: string; completed: number[]; errors: string[]; cancelled: boolean }>(
+    "extract_release_mkv_tracks", { fileId, tracks },
+  );
 }
 
 export function extractReleaseMkvTrack(fileId: number, trackId: number, formatName: string) {
@@ -1399,7 +1578,7 @@ export interface ReleasePreferences {
     | "MKV Merkezi"
     | "İşlem Merkezi"
     | "Kurtarma Merkezi";
-  window?: "Kompakt" | "Geniş" | "Son boyutu hatırla";
+  window?: "Dar" | "Kompakt" | "Geniş" | "Ekranı kapla" | "Son boyutu hatırla";
   subtitlePreviewSize?: "Normal" | "Büyük" | "Çok büyük";
   subtitlePreviewContrast?: boolean;
   recursive?: boolean;
@@ -1456,6 +1635,14 @@ export function installReleaseComponentZip(group: string, approved: boolean) {
 
 export function loadReleasePreferences() {
   return invoke<ReleasePreferences>("load_release_preferences");
+}
+
+export function getWindowsContextMenuStatus() {
+  return invoke<boolean>("get_windows_context_menu_status");
+}
+
+export function setWindowsContextMenu(enabled: boolean) {
+  return invoke<boolean>("set_windows_context_menu", { enabled });
 }
 
 export function saveReleasePreferences(preferences: ReleasePreferences) {

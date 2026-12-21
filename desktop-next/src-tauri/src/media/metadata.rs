@@ -21,6 +21,8 @@ pub struct TitleSyncResult {
     pub target: String,
     pub title: String,
     pub backup: String,
+    #[serde(default)]
+    pub unchanged: bool,
     #[serde(skip)]
     pub(crate) fingerprint: Option<Fingerprint>,
 }
@@ -94,6 +96,26 @@ pub fn sync_internal_title_with_backup(
     let file_name = path_rel.file_name().and_then(|s| s.to_str()).unwrap_or("");
     let parent = path_rel.parent().unwrap_or_else(|| Path::new(""));
 
+    // Skip immediately if the MKV container title already matches the target filename stem.
+    let initial_report = inspect_mkvmerge(tool_dir, root, relative, cancel).ok();
+    let existing_title = initial_report.as_ref().and_then(|report| {
+        report
+            .raw
+            .get("container")
+            .and_then(|c| c.get("properties"))
+            .and_then(|p| p.get("title"))
+            .and_then(|v| v.as_str())
+    });
+    if existing_title.map(str::trim) == Some(stem) {
+        return Ok(TitleSyncResult {
+            target: relative.replace('\\', "/"),
+            title: stem.to_owned(),
+            backup: String::new(),
+            unchanged: true,
+            fingerprint: None,
+        });
+    }
+
     // Fast in-place path when user disabled `.backup` retention: `mkvpropedit` edits
     // the EBML Info header in ~15 ms without copying or re-hashing multi-GB video streams.
     if !keep_backup {
@@ -111,11 +133,15 @@ pub fn sync_internal_title_with_backup(
             .arg(format!("title={stem}"));
         process::run(command, Duration::from_secs(60), 4 * 1024 * 1024, cancel)
             .map_err(MetadataError::Process)?;
+        let fingerprint = open_existing_file(root, relative)
+            .ok()
+            .and_then(|mut lease| lease.fingerprint(cancel).ok());
         return Ok(TitleSyncResult {
             target: relative.replace('\\', "/"),
             title: stem.to_owned(),
             backup: String::new(),
-            fingerprint: None,
+            unchanged: false,
+            fingerprint,
         });
     }
 
@@ -131,8 +157,10 @@ pub fn sync_internal_title_with_backup(
     let backup_full = root.join(&backup_rel);
 
     let initial_hash = sha256_file(&source_full).map_err(MetadataError::Io)?;
-    let initial_report =
-        inspect_mkvmerge(tool_dir, root, relative, cancel).map_err(MetadataError::Inspection)?;
+    let initial_report = match initial_report {
+        Some(report) => report,
+        None => inspect_mkvmerge(tool_dir, root, relative, cancel).map_err(MetadataError::Inspection)?,
+    };
 
     copy_and_fsync_exclusive(&source_full, &temp_full).map_err(MetadataError::Io)?;
 
@@ -214,6 +242,7 @@ pub fn sync_internal_title_with_backup(
             target: relative.replace('\\', "/"),
             title: stem.to_owned(),
             backup,
+            unchanged: false,
             fingerprint: Some(fingerprint),
         })
     })();

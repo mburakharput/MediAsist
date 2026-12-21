@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { FeedbackNotice, type FeedbackTone } from "./FeedbackNotice";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -25,30 +26,44 @@ import {
   applyDevelopmentBatch, applyDevelopmentRename, applyDevelopmentTransfer,
   prepareDevelopmentBatch, prepareDevelopmentRename, prepareDevelopmentTransfer, previewDevelopmentName,
   prepareSelectedRename, prepareSelectedBatch, prepareSelectedFolder, prepareSelectedTransfer, prepareDroppedRename,
-  replanNamingProfile, reviseNamingTargetsBatch, loadNamingPresets, saveNamingPresets, openNamingResultFolder,
+  replanNamingProfile, reviseNamingTargetsBatch, loadNamingPresets, saveNamingPresets, openNamingResultFolder, applyNamingFolderPosters,
   listDevelopmentRenameHistory, resumeDevelopmentTransfer, undoDevelopmentRename, undoDevelopmentTransfer,
-  addNamingSidecars, inspectNamingPlan, lookupArchiveSeriesYears, searchSeriesPoster, lookupNamingEpisode, reviseNamingTarget, retainNamingPlanSources, searchNamingTmdb, type ArchiveSeriesYearsDto, type NamingMediaInfo, type NamingOnlineInfo, type TmdbNamingMatch, type YearLookupCandidateDto,
+  addNamingSidecars, inspectNamingPlan, lookupArchiveSeriesYears, searchSeriesPoster, lookupNamingEpisode, reviseNamingTarget, retainNamingPlanSources, searchNamingTmdb, fetchCandidatePosterPreview, type ArchiveSeriesYearsDto, type ProductionPage, type NamingMediaInfo, type NamingOnlineInfo, type TmdbNamingMatch, type YearLookupCandidateDto,
   type CustomNamingProfile, type DevelopmentNamingProfile, type DevelopmentRenameHistoryEntry, type StoredNamingPreset,
 } from "./services/native";
 import NativeDrop from "./NativeDrop";
 import { readCountryFoldersEnabled, saveCountryFoldersEnabled,
   suggestedCountryCategory, type ArchiveCountryCategory } from "./archiveCountryFolders";
-import { choiceForDecision, manualProduction, productionChoices, productionEvidence, readRememberedProduction, rememberProduction, resolveProduction, type ProductionChoice, type ProductionDecision } from "./productionDetection";
+import { choiceForDecision, manualProduction, productionEvidence, productionPage, readRememberedProduction, rememberProduction, resolveProduction, type ProductionChoice, type ProductionDecision } from "./productionDetection";
 import NamingLookupCards from "./NamingLookupCards";
 import NamingProfileSidebar, { DEFAULT_SERIES_FIELDS } from "./NamingProfileSidebar";
+import { displayArchiveSource } from "./archiveSourceDisplay";
+import { extractAkaTitle, filenameTitleSlug, formatProductionTitle } from "./productionTitleStyle";
 
 const defaultCustomProfile: CustomNamingProfile = {
   kind: "Dizi",
   separator: ".",
   groupSeparator: "-",
   fields: DEFAULT_SERIES_FIELDS,
-  folder: "Kompakt Düzen",
+  folder: "Dizi Adı S01",
+  includeSeriesFolder: true,
+  includeRootYear: true,
+  includeRootResolution: false,
+  includeSeasonFolder: true,
+  includeSeasonYear: true,
+  titleStyle: "matched",
   yearParentheses: false,
 };
 
 function extractArchiveSeason(text: string) {
   const match = text.match(/(?:^|[^\p{L}\d])(?:S(\d{1,2})E\d{1,3}|(\d{1,2})x\d{1,3}|(?:S|Sezon[ ._-]+|Season[ ._-]+)(\d{1,2})(?![\p{L}\d])|(\d{1,2})\.\s+Sezon\b)/iu);
   const value = match?.[1] ?? match?.[2] ?? match?.[3] ?? match?.[4];
+  return value === undefined ? undefined : Number(value);
+}
+
+function extractArchiveEpisode(text: string) {
+  const match = text.match(/(?:^|[^\p{L}\d])(?:S\d{1,2}[ ._-]*E(\d{1,3})|\d{1,2}x(\d{1,3})|E(\d{1,3})(?![\p{L}\d]))/iu);
+  const value = match?.[1] ?? match?.[2] ?? match?.[3];
   return value === undefined ? undefined : Number(value);
 }
 
@@ -74,11 +89,16 @@ function asProduction(draft: CustomNamingProfile, kind: CustomNamingProfile["kin
   return {
     ...draft,
     kind,
-    folder: flat ? "Klasörleme yok" : kind === "Film" ? "Film Klasörü" : "Kompakt Düzen",
+    folder: flat ? "Klasörleme yok" : kind === "Film" ? "Film Klasörü" : "Dizi Adı S01",
     fields: undefined,
     yearParentheses: kind === "Film",
     includeSeriesFolder: !flat,
+    includeRootYear: !flat,
+    includeRootResolution: false,
     includeSeasonFolder: !flat && kind !== "Film",
+    includeSeasonYear: !flat && kind !== "Film",
+    titleStyle: draft.titleStyle ?? "matched",
+    titleOverride: undefined,
     rootTemplate: undefined,
     seasonTemplate: undefined,
     seriesFirstYear: "",
@@ -92,6 +112,7 @@ function asProduction(draft: CustomNamingProfile, kind: CustomNamingProfile["kin
 function withoutProductionYears(profile: CustomNamingProfile): CustomNamingProfile {
   return {
     ...profile,
+    titleOverride: undefined,
     seriesFirstYear: "",
     seriesLastYear: "",
     seasonFirstYear: "",
@@ -105,7 +126,7 @@ function readStoredNamingProfile(key: string, archive: boolean): CustomNamingPro
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const value: CustomNamingProfile = JSON.parse(raw);
-    if (value && (["Dizi", "Mini Dizi", "Belgesel", "Film"].includes(value.kind))
+    if (value && (["Dizi", "Mini Dizi", "Belgesel", "Animasyon", "Film"].includes(value.kind))
       && [".", " ", "_", "-", " - "].includes(value.separator)
       && ["Kompakt Düzen", "Sezon Klasörü", "Klasörleme yok", "Film Klasörü",
         "Türkçe Klasörleme", "Standart Sezon Düzeni", "Türkçe Sıralı", "Dizi Adı S01", "S01 - Yapım Adı",
@@ -180,7 +201,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
 }) {
   const [filename, setFilename] = useState("");
   const [profile, setProfile] = useState<"seriesCompact" | "movie">("seriesCompact");
-  const profileKey = archive ? "mediasist.archive.profile.v1" : "mediasist.naming.profile.v1";
+  const profileKey = archive ? "mediasist.archive.profile.v2" : "mediasist.naming.profile.v1";
   function storeProfile(profile: CustomNamingProfile) {
     localStorage.setItem(profileKey, JSON.stringify(archive ? withoutProductionYears(profile) : profile));
   }
@@ -205,24 +226,91 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   const [selectedPresetName, setSelectedPresetName] = useState<string | undefined>(undefined);
   const [imdbIdInput, setImdbIdInput] = useState("");
   const [yearCandidates, setYearCandidates] = useState<YearLookupCandidateDto[]>([]);
-  const [matchedShow, setMatchedShow] = useState<{
+  type MatchedShowInfo = {
     title: string;
+    originalTitle?: string;
+    turkishTitle?: string;
     years: string;
     countries?: string[];
     posterUrl?: string;
     detail: string;
     overview: string;
+    page?: ProductionPage;
     episodeMatch?: { provider: string; id: number; source: string };
-  }>();
+  };
+  const [matchedShow, setMatchedShow] = useState<MatchedShowInfo>();
+  const [matchedShowsByGroup, setMatchedShowsByGroup] = useState<Record<string, { show: MatchedShowInfo; imdbId: string }>>({});
+  const [railPosters, setRailPosters] = useState<Record<string, string>>({});
+  const railPostersInFlight = useRef<Set<string>>(new Set());
+  const [profilesByGroup, setProfilesByGroup] = useState<Record<string, CustomNamingProfile>>({});
+  const [activeProductionTab, setActiveProductionTab] = useState<string>("all");
+  function buildMatchedShow(res: ArchiveSeriesYearsDto, source: string | undefined, movie: boolean): { show: MatchedShowInfo; imdbId: string } {
+    const years = res.seriesFirstYear === res.seriesLastYear ? res.seriesFirstYear
+      : res.seriesLastYear === "–" ? `${res.seriesFirstYear} –`
+        : `${res.seriesFirstYear}–${res.seriesLastYear}`;
+    return {
+      show: {
+        title: res.matchedTitle,
+        originalTitle: res.originalTitle,
+        turkishTitle: res.turkishTitle,
+        years,
+        posterUrl: res.posterUrl,
+        countries: res.productionCountries ?? [],
+        detail: res.detail ?? "",
+        overview: res.overview ?? "",
+        page: productionPage(res),
+        episodeMatch: !movie && res.provider && res.providerId && source
+          ? { provider: res.provider, id: res.providerId, source } : undefined,
+      },
+      imdbId: res.imdbId ?? "",
+    };
+  }
   const [optionsOpen, setOptionsOpen] = useState(filePicker);
   const [archiveView, setArchiveView] = useState<"files" | "tree">("files");
   const [customDraft, setCustomDraft] = useState<CustomNamingProfile>(() =>
-    customProfile ?? { ...defaultCustomProfile, folder: archive ? "Kompakt Düzen" : "Klasörleme yok" },
+    customProfile ?? { ...defaultCustomProfile, folder: archive ? "Dizi Adı S01" : "Klasörleme yok" },
   );
   const [autoProduction, setAutoProduction] = useState(archive);
   const [productionDecisions, setProductionDecisions] = useState<Record<string, ProductionDecision>>({});
+  const [detectingProduction, setDetectingProduction] = useState(false);
   const [confirmedDrafts, setConfirmedDrafts] = useState(false);
+
+  useEffect(() => {
+    const urls = new Set<string>();
+    for (const entry of Object.values(matchedShowsByGroup)) {
+      if (entry.show.posterUrl) urls.add(entry.show.posterUrl);
+    }
+    for (const decision of Object.values(productionDecisions)) {
+      if (decision.result?.posterUrl) urls.add(decision.result.posterUrl);
+    }
+    for (const url of urls) {
+      if (railPosters[url] || railPostersInFlight.current.has(url)) continue;
+      railPostersInFlight.current.add(url);
+      void fetchCandidatePosterPreview(url)
+        .then((dataUrl) => setRailPosters((prev) => ({ ...prev, [url]: dataUrl })))
+        .catch(() => { /* fallback monogram */ })
+        .finally(() => railPostersInFlight.current.delete(url));
+    }
+  }, [matchedShowsByGroup, productionDecisions, railPosters]);
+  const detectSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!filePicker) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    Promise.resolve(
+      listen<string>("mediasist-naming-progress", ({ payload }) => {
+        if (!active || typeof payload !== "string" || !payload.trim()) return;
+        setPreview(payload, "progress");
+      }),
+    ).then((unsubscribe) => {
+      if (active) unlisten = unsubscribe;
+      else unsubscribe?.();
+    }).catch(() => { /* fallback generic status remains */ });
+    return () => { active = false; unlisten?.(); };
+  }, [filePicker]);
   const [syncInternalTitle, setSyncInternalTitle] = useState(false);
+  const [applyFolderPoster, setApplyFolderPoster] = useState(false);
   const [transferUsed, setTransferUsed] = useState(false);
   const [preview, setPreviewText] = useState("");
   const [previewTone, setPreviewTone] = useState<FeedbackTone>();
@@ -239,14 +327,21 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   const [history, setHistory] = useState<(DevelopmentRenameHistoryEntry & { transfer: boolean })[]>();
   const [historyError, setHistoryError] = useState("");
   const pending = action !== undefined;
-  const effectiveProfile: DevelopmentNamingProfile = customProfile ?? profile;
+  const effectiveProfile: DevelopmentNamingProfile =
+    customProfile ?? (archive && profile === "seriesCompact" ? defaultCustomProfile : profile);
 
   const namingPlanId = batchPlan?.id ?? (plan?.transfer ? undefined : plan?.id);
   useEffect(() => { setConfirmedDrafts(false); }, [namingPlanId]);
   useEffect(() => {
-    if (!namingPlanId) setMatchedShow(undefined);
+    if (!namingPlanId) {
+      setMatchedShow(undefined);
+      setMatchedShowsByGroup({});
+      setProfilesByGroup({});
+      setActiveProductionTab("all");
+      setImdbIdInput("");
+    }
   }, [namingPlanId]);
-  const [countryFoldersEnabled, setCountryFoldersEnabled] = useState(readCountryFoldersEnabled);
+  const [countryFoldersEnabled, setCountryFoldersEnabled] = useState(() => (archive ? false : readCountryFoldersEnabled()));
   const [countryCategory, setCountryCategory] = useState<ArchiveCountryCategory>();
   const [countryRoutes, setCountryRoutes] = useState<Record<string, ArchiveCountryCategory>>({});
   const [countryMatchSources, setCountryMatchSources] = useState<string[]>([]);
@@ -310,7 +405,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       }
       setAnalysis((current) => current?.id === activeEdit.id ? { ...current, id: revised.id } : current);
       setEdit(undefined);
-      setPreview("Hedef adı güncellendi. Plan onay bekliyor.");
+      setPreview("Hedef adı güncellendi.");
     } catch (error) {
       setPreview(errorMessage(error, "Hedef adı güncellenemedi."), "error");
     } finally {
@@ -325,7 +420,29 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     try {
       const batch = { id: namingPlanId, moves: plannedMoves };
       const collection = series && mayBeCollection(batch);
-      const rows = await inspectNamingPlan(namingPlanId, series, collection ? undefined : matchedShow?.episodeMatch);
+      const activeTitleStyle = customDraft.titleStyle ?? "matched";
+      const styleToEpLang = (style: string | undefined): "original" | "tr-TR" | undefined =>
+        style?.includes("original") ? "original" : style?.includes("turkish") ? "tr-TR" : undefined;
+      const episodeLanguage = styleToEpLang(activeTitleStyle);
+      const matchedShows = collection ? undefined : Object.entries(matchedShowsByGroup).flatMap(([groupKey, entry]) => {
+        const epMatch = entry.show.episodeMatch;
+        if (!epMatch) return [];
+        const groupStyle = profilesByGroup[groupKey]?.titleStyle ?? customDraft.titleStyle;
+        return [{
+          provider: epMatch.provider,
+          id: epMatch.id,
+          source: epMatch.source,
+          episodeLanguage: styleToEpLang(groupStyle),
+        }];
+      });
+      const rows = await inspectNamingPlan(
+        namingPlanId,
+        series,
+        collection ? undefined : matchedShow?.episodeMatch,
+        undefined,
+        episodeLanguage,
+        matchedShows && matchedShows.length > 0 ? matchedShows : undefined,
+      );
       const revised = collection ? await planCollection(batch, rows) : undefined;
       if (revised) {
         if (revised.moves.length === 1) {
@@ -350,15 +467,10 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   }
 
   const plannedMoves = batchPlan?.moves ?? (plan ? [plan] : []);
-  const unresolvedProduction = archive && autoProduction ? plannedMoves.filter(({ source }) => {
-    if (!productionEvidence(source)) return false;
-    const status = productionDecisions[source]?.status;
-    return status !== "matched" && status !== "manual";
-  }).length : 0;
-  const productionApprovalRequired = unresolvedProduction > 0 && !confirmedDrafts;
 
   const [appliedEpisodeTitles, setAppliedEpisodeTitles] = useState<Record<string, string>>({});
   const [collapsedSeasons, setCollapsedSeasons] = useState<string[]>([]);
+  const [collapsedProductions, setCollapsedProductions] = useState<string[]>([]);
   const fileListRef = useRef<HTMLDivElement>(null);
   const hasPlannedFiles = plannedMoves.length > 0;
   useLayoutEffect(() => {
@@ -396,14 +508,118 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     };
   }, [active, archive, archiveView, hasPlannedFiles]);
   const [selectedSource, setSelectedSource] = useState<string>();
-  const activeMove = plannedMoves.find((m) => m.source === selectedSource) ?? plannedMoves[0];
+  const activeMove = plannedMoves.find((m) => m.source === selectedSource)
+    ?? (archive && autoProduction ? plannedMoves.find(m => productionEvidence(m.source)) : undefined)
+    ?? plannedMoves[0];
+  const activeProductionSource = archive && autoProduction && activeMove && productionEvidence(activeMove.source)
+    ? activeMove.source : undefined;
+  const activeProductionDecision = activeProductionSource ? productionDecisions[activeProductionSource] : undefined;
+  const detectedKind = activeProductionDecision?.status === "matched" || activeProductionDecision?.status === "manual"
+    ? activeProductionDecision.kind : undefined;
+  const productionNeedsReview = Boolean(
+    activeProductionSource && !detectedKind && !(detectingProduction && !activeProductionDecision)
+  );
+
+  // Only the profile panel follows the selected file. Never replan or turn off
+  // automatic detection simply because the user selects a different file.
+  useEffect(() => {
+    if (!activeProductionSource || !activeProductionDecision) return;
+    const decision = activeProductionDecision;
+    const groupKey = productionEvidence(activeProductionSource)?.group;
+    const savedGroupProfile = groupKey ? profilesByGroup[groupKey] : undefined;
+    const cachedShow = groupKey ? matchedShowsByGroup[groupKey]?.show : undefined;
+    const adapt = (base: CustomNamingProfile) => {
+      const effectiveBase = savedGroupProfile ?? base;
+      return decision.kind && decision.format && decision.status !== "unknown" && decision.status !== "ambiguous"
+        ? decisionProfile(effectiveBase, decision, activeProductionSource, cachedShow)
+        : asProduction(withoutProductionYears(effectiveBase), productionEvidence(activeProductionSource)?.episode ? "Dizi" : "Film");
+    };
+    setCustomDraft(adapt);
+    if (!savedGroupProfile) {
+      setCustomProfile(previous => adapt(previous ?? defaultCustomProfile));
+    }
+    if (groupKey && matchedShowsByGroup[groupKey]) {
+      const cached = matchedShowsByGroup[groupKey];
+      setMatchedShow(cached.show);
+      setImdbIdInput(cached.imdbId);
+      const suggested = suggestedCountryCategory(cached.show.countries ?? []);
+      if (suggested) setCountryCategory(suggested);
+    } else if (decision.result?.matchedTitle && decision.result.seriesFirstYear) {
+      const built = buildMatchedShow(decision.result, activeProductionSource, decision.format === "movie");
+      setMatchedShow(built.show);
+      setImdbIdInput(built.imdbId);
+      const suggested = suggestedCountryCategory(built.show.countries ?? []);
+      if (suggested) setCountryCategory(suggested);
+      if (groupKey) setMatchedShowsByGroup(prev => ({ ...prev, [groupKey]: built }));
+    }
+  }, [activeProductionSource, activeProductionDecision]);
+
+  function selectNamingSource(source: string) {
+    const nextGroup = productionEvidence(source)?.group;
+    if (nextGroup !== productionEvidence(activeMove?.source ?? "")?.group) {
+      setYearCandidates([]);
+      if (nextGroup && profilesByGroup[nextGroup]) {
+        setCustomDraft(profilesByGroup[nextGroup]);
+      }
+      const cached = nextGroup ? matchedShowsByGroup[nextGroup] : undefined;
+      if (cached) {
+        setMatchedShow(cached.show);
+        setImdbIdInput(cached.imdbId);
+        const suggested = suggestedCountryCategory(cached.show.countries ?? []);
+        if (suggested) setCountryCategory(suggested);
+      } else {
+        const decision = productionDecisions[source];
+        if (decision?.result?.matchedTitle && decision.result.seriesFirstYear) {
+          const built = buildMatchedShow(decision.result, source, decision.format === "movie");
+          setMatchedShow(built.show);
+          setImdbIdInput(built.imdbId);
+          const suggested = suggestedCountryCategory(built.show.countries ?? []);
+          if (suggested) setCountryCategory(suggested);
+          if (nextGroup) setMatchedShowsByGroup(prev => ({ ...prev, [nextGroup]: built }));
+        } else {
+          setMatchedShow(undefined);
+          setImdbIdInput("");
+        }
+      }
+    }
+    setSelectedSource(source);
+  }
   const foundEpisodeName = activeMove
     ? (visibleOnline?.source === activeMove.source ? visibleOnline.result.episodeName : undefined)
       ?? visibleAnalysis?.find((row) => row.source === activeMove.source)?.filename.episode_title
     : undefined;
-  const [checkedRows, setCheckedRows] = useState<{ id: string; sources: string[] }>();
+  const [checkedRows, setCheckedRows] = useState<string[]>();
   const archiveBatchId = batchPlan?.id;
-  const checked = checkedRows && checkedRows.id === archiveBatchId ? checkedRows.sources : [];
+  const checked = archiveBatchId
+    ? (checkedRows
+      ? checkedRows.filter((source) => plannedMoves.some((m) => m.source === source))
+      : plannedMoves.map(({ source }) => source))
+    : [];
+  const normalizeRelPath = (value: string) => value.replace(/\\/g, "/").replace(/^\/+/, "").trim().toLowerCase();
+  const fileStemOf = (value: string) => (value.replace(/\\/g, "/").split("/").pop() ?? "").replace(/\.[^.]+$/, "");
+  const moveNeedsAction = (move: { source: string; target: string }): boolean => {
+    if (normalizeRelPath(move.source) !== normalizeRelPath(move.target)) return true;
+    if (!syncInternalTitle || !/\.mkv$/i.test(move.target)) return false;
+    const info = visibleAnalysis?.find((row) => row.source === move.source);
+    if (info && info.probeStatus === "Dosyadan okundu") {
+      return (info.internalTitle ?? "").trim() !== fileStemOf(move.target);
+    }
+    return true;
+  };
+  const actionableChecked = archiveBatchId
+    ? checked.filter((source) => {
+      const move = plannedMoves.find((m) => m.source === source);
+      return move ? moveNeedsAction(move) : false;
+    })
+    : plannedMoves.filter((move) => moveNeedsAction(move)).map((move) => move.source);
+  const uncheckedCount = archiveBatchId ? Math.max(0, plannedMoves.length - checked.length) : 0;
+  const unresolvedProduction = archive && autoProduction ? plannedMoves.filter(({ source }) => {
+    if ((archiveBatchId && !checked.includes(source)) || !productionEvidence(source)) return false;
+    const decision = productionDecisions[source];
+    if (!decision && detectingProduction) return false;
+    return decision?.status !== "matched" && decision?.status !== "manual";
+  }).length : 0;
+  const productionApprovalRequired = unresolvedProduction > 0 && !confirmedDrafts;
 
   const [collectionMapped, setCollectionMapped] = useState<string[]>([]);
 
@@ -474,11 +690,16 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     });
     const revised = await reviseNamingTargetsBatch(batch.id, revisions, true);
     setCollectionMapped(videos.map(({ source }) => source));
-    setPreview(`${archiveName} · Arşiv sezonları otomatik hazırlandı. Hedefleri kontrol edip onaylayın.`);
+    setPreview(`${archiveName} · Arşiv sezonları hazırlandı.`);
     return revised;
   }
 
-  function decisionProfile(base: CustomNamingProfile, decision: ProductionDecision): CustomNamingProfile {
+  function decisionProfile(
+    base: CustomNamingProfile,
+    decision: ProductionDecision,
+    sampleSource?: string,
+    cachedShow?: MatchedShowInfo,
+  ): CustomNamingProfile {
     const kind = decision.format === "movie" ? "Film" : decision.kind ?? "Dizi";
     const result = decision.result;
     const next = asProduction(withoutProductionYears(base), kind);
@@ -487,13 +708,40 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       next.includeSeriesFolder = true;
       next.includeSeasonFolder = Object.keys(result?.seasonYears ?? {}).length > 1;
     }
-    return { ...next, seriesFirstYear: result?.seriesFirstYear ?? "", seriesLastYear: result?.seriesLastYear ?? "",
+    let seasonFirstYear = "";
+    let seasonLastYear = "";
+    if (decision.format === "series" && result?.seasonYears) {
+      const m = sampleSource?.match(/(?:^|[^a-z0-9])(?:s(\d{1,2})[\s._-]*e\d{1,3}|(\d{1,2})x\d{1,3}|(?:season|sezon)[\s._-]*(\d{1,2}))(?:[^0-9]|$)/i);
+      const rawKey = m ? String(Number(m[1] ?? m[2] ?? m[3])) : undefined;
+      const key = (rawKey && result.seasonYears[rawKey] ? rawKey : undefined)
+        ?? Object.keys(result.seasonYears).sort((a, b) => Number(a) - Number(b))[0];
+      if (key && result.seasonYears[key]) {
+        [seasonFirstYear, seasonLastYear] = result.seasonYears[key];
+      }
+    }
+    const titleStyle = next.titleStyle ?? "matched";
+    const matchedTitle = cachedShow?.title ?? result?.matchedTitle;
+    const originalTitle = cachedShow?.originalTitle ?? result?.originalTitle ?? (sampleSource ? extractAkaTitle(sampleSource) : undefined);
+    const turkishTitle = cachedShow?.turkishTitle ?? result?.turkishTitle;
+    const titleOverride = matchedTitle && (originalTitle || turkishTitle || titleStyle !== "matched")
+      ? formatProductionTitle(matchedTitle, originalTitle, titleStyle, turkishTitle)
+      : base.titleOverride;
+    return { ...next, titleStyle, titleOverride, seriesFirstYear: result?.seriesFirstYear ?? "", seriesLastYear: result?.seriesLastYear ?? "",
+      seasonFirstYear, seasonLastYear,
       seasonYearMap: decision.format === "series" ? result?.seasonYears : undefined };
   }
 
-  function profilesForMoves(moves: { source: string }[], decisions: Record<string, ProductionDecision>, base: CustomNamingProfile) {
+  function profilesForMoves(
+    moves: { source: string }[],
+    decisions: Record<string, ProductionDecision>,
+    base: CustomNamingProfile,
+    overrides: Record<string, CustomNamingProfile> = profilesByGroup,
+  ) {
     const profiles: Record<string, CustomNamingProfile> = {};
     for (const { source } of moves) {
+      const groupKey = productionEvidence(source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"))?.group;
+      const moveBase = (groupKey ? overrides[groupKey] : undefined) ?? base;
+      const cachedShow = groupKey ? matchedShowsByGroup[groupKey]?.show : undefined;
       let decision = decisions[source];
       if (!decision && /\.(srt|ass|ssa|sub|vtt)$/i.test(source)) {
         const stem = source.replace(/\.[^.]+$/, "").toLowerCase();
@@ -504,15 +752,152 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         if (matches.length === 1) decision = decisions[matches[0].source];
       }
       if (decision?.kind && decision.format && (decision.status === "matched" || decision.status === "manual" || decision.status === "suggested")) {
-        profiles[source] = decisionProfile(base, decision);
+        profiles[source] = decisionProfile(moveBase, decision, source, cachedShow);
+      } else if (groupKey && overrides[groupKey]) {
+        profiles[source] = overrides[groupKey];
       }
     }
     return profiles;
   }
 
-  async function detectSelectedProduction(batch: NonNullable<typeof batchPlan>, selectedProfile: DevelopmentNamingProfile, force = false, reuse = false) {
+  function snapshotGroupOverrides(updatedForActive: CustomNamingProfile): Record<string, CustomNamingProfile> | undefined {
+    if (!archive || collectionMapped.length > 0 || !activeMove) return undefined;
+    const groups = new Set(
+      plannedMoves
+        .map((m) => productionEvidence(m.source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"))?.group)
+        .filter((g): g is string => Boolean(g)),
+    );
+    const activeGroup = productionEvidence(activeMove.source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"))?.group;
+    if (groups.size <= 1 || !activeGroup) return undefined;
+    const next: Record<string, CustomNamingProfile> = { ...profilesByGroup };
+    const fallbackBase = customProfile ?? customDraft;
+    for (const group of groups) {
+      if (group === activeGroup) continue;
+      if (!next[group]) {
+        const sampleMove = plannedMoves.find((m) => productionEvidence(m.source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"))?.group === group);
+        const decision = sampleMove ? productionDecisions[sampleMove.source] : undefined;
+        next[group] = decision?.kind && decision.format
+          ? decisionProfile(fallbackBase, decision, sampleMove?.source)
+          : fallbackBase;
+      }
+    }
+    next[activeGroup] = updatedForActive;
+    return next;
+  }
+
+  function applyBatchToView(batch: NonNullable<typeof batchPlan>) {
+    if (batch.moves.length === 1) {
+      setBatchPlan(undefined);
+      setPlan({ ...batch.moves[0], id: batch.id, transfer: false });
+    } else {
+      setPlan(undefined);
+      setBatchPlan(batch);
+    }
+  }
+
+  async function fetchManualMetadataInBackground(
+    batch: NonNullable<typeof batchPlan>,
+    selectedProfile: DevelopmentNamingProfile,
+    runSeq: number,
+  ) {
+    const movie = selectedProfile === "movie" || (typeof selectedProfile !== "string" && selectedProfile.kind === "Film");
+    const groups = new Map<string, string[]>();
+    for (const { source } of batch.moves) {
+      const evidence = productionEvidence(source);
+      if (!evidence) continue;
+      groups.set(evidence.group, [...(groups.get(evidence.group) ?? []), source]);
+    }
+    const entries = [...groups.entries()];
+    if (!entries.length) return;
+    const fetched: Record<string, { show: MatchedShowInfo; imdbId: string; res: ArchiveSeriesYearsDto; source: string }> = {};
+    for (let index = 0; index < entries.length; index += 3) {
+      if (detectSeqRef.current !== runSeq) return;
+      await Promise.all(entries.slice(index, index + 3).map(async ([groupKey, sources]) => {
+        if (matchedShowsByGroup[groupKey]) return;
+        const source = sources[0];
+        const res = await lookupArchiveSeriesYears(batch.id, {
+          automatic: true,
+          movie,
+          sourceFile: source,
+        }).catch(() => undefined);
+        if (!res || !res.matchedTitle || !res.seriesFirstYear || res.candidates?.length) return;
+        const built = buildMatchedShow(res, source, movie);
+        fetched[groupKey] = { ...built, res, source };
+      }));
+    }
+    if (detectSeqRef.current !== runSeq || Object.keys(fetched).length === 0) return;
+    setMatchedShowsByGroup((prev) => {
+      const next = { ...prev };
+      for (const [key, item] of Object.entries(fetched)) {
+        next[key] = { show: item.show, imdbId: item.imdbId };
+      }
+      return next;
+    });
+    const activeGroup = productionEvidence(activeMove?.source ?? batch.moves[0]?.source ?? "")?.group;
+    const firstMatch = (activeGroup && fetched[activeGroup]) || Object.values(fetched)[0];
+    if (firstMatch) {
+      setMatchedShow(firstMatch.show);
+      setImdbIdInput(firstMatch.imdbId);
+      const suggested = suggestedCountryCategory(firstMatch.show.countries ?? []);
+      if (suggested) setCountryCategory(suggested);
+      if (entries.length === 1 && typeof selectedProfile !== "string") {
+        const res = firstMatch.res;
+        const seasonKey = batch.moves
+          .flatMap(({ source }) => {
+            const m = source.match(/(?:^|[^a-z0-9])(?:s(\d{1,2})[\s._-]*e\d{1,3}|(\d{1,2})x\d{1,3}|(?:season|sezon)[\s._-]*(\d{1,2}))(?:[^0-9]|$)/i);
+            return m ? [String(Number(m[1] ?? m[2] ?? m[3]))] : [];
+          })
+          .find((key) => Boolean(res.seasonYears[key]));
+        const defaultSeason = seasonKey ?? Object.keys(res.seasonYears).sort((a, b) => Number(a) - Number(b))[0];
+        const seasonYears = res.seasonYears[defaultSeason] ?? [res.seriesFirstYear, res.seriesFirstYear];
+        const nextProfile: CustomNamingProfile = {
+          ...selectedProfile,
+          seriesFirstYear: res.seriesFirstYear,
+          seriesLastYear: res.seriesLastYear,
+          seasonFirstYear: movie ? "" : seasonYears[0],
+          seasonLastYear: movie ? "" : seasonYears[1],
+          seasonYearMap: movie ? undefined : res.seasonYears,
+        };
+        setCustomDraft(nextProfile);
+        setCustomProfile(nextProfile);
+        const revised = await replanNamingProfile(batch.id, nextProfile).catch(() => undefined);
+        if (revised && detectSeqRef.current === runSeq) {
+          applyBatchToView(revised);
+        }
+      }
+    }
+  }
+
+  function scheduleBackgroundDetection(
+    batch: NonNullable<typeof batchPlan>,
+    selectedProfile: DevelopmentNamingProfile,
+    force = false,
+    reuse = false,
+  ) {
+    if (!archive) return;
+    if (!autoProduction && !force) {
+      const runSeq = ++detectSeqRef.current;
+      void fetchManualMetadataInBackground(batch, selectedProfile, runSeq);
+      return;
+    }
+    const runSeq = ++detectSeqRef.current;
+    void detectSelectedProduction(batch, selectedProfile, force, reuse, runSeq).then((revised) => {
+      if (detectSeqRef.current !== runSeq || revised === batch) return;
+      applyBatchToView(revised);
+    });
+  }
+
+  async function detectSelectedProduction(
+    batch: NonNullable<typeof batchPlan>,
+    selectedProfile: DevelopmentNamingProfile,
+    force = false,
+    reuse = false,
+    runSeq = ++detectSeqRef.current,
+  ) {
     if (!archive || (!autoProduction && !force)) return batch;
+    setDetectingProduction(true);
     setConfirmedDrafts(false);
+    try {
     const base = withoutProductionYears(typeof selectedProfile === "string" ? defaultCustomProfile : selectedProfile);
     const groups = new Map<string, string[]>();
     for (const { source } of batch.moves) {
@@ -520,27 +905,67 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       if (!evidence) continue;
       groups.set(evidence.group, [...(groups.get(evidence.group) ?? []), source]);
     }
+    const priorByGroup = new Map<string, ProductionDecision>();
+    if (reuse) {
+      for (const [oldSource, oldDecision] of Object.entries(productionDecisions)) {
+        if (oldDecision?.status !== "manual" && oldDecision?.status !== "matched") continue;
+        const oldGroup = productionEvidence(oldSource)?.group;
+        if (oldGroup && !priorByGroup.has(oldGroup)) priorByGroup.set(oldGroup, oldDecision);
+      }
+    }
     const decisions: Record<string, ProductionDecision> = {};
-    setPreview("Yapım türleri sağlayıcılardan kontrol ediliyor…", "progress");
-    // Bound concurrent provider lookups; episodes of the same production share a lookup.
+    if (groups.size > 0) setPreview("Yapım türleri arka planda kontrol ediliyor…", "progress");
+    // Bound concurrent provider lookups; episodes of the same production share a single TV lookup.
     const entries = [...groups.values()];
     for (let index = 0; index < entries.length; index += 3) {
+      if (detectSeqRef.current !== runSeq) return batch;
       await Promise.all(entries.slice(index, index + 3).map(async sources => {
         const source = sources[0];
-        const remembered = (reuse ? sources.map(name => productionDecisions[name]).find(decision => decision?.status === "manual") : undefined) ?? sources.map(readRememberedProduction).find(Boolean);
-        const [tv, film] = remembered ? [undefined, undefined] : await Promise.all([
-          lookupArchiveSeriesYears(batch.id, { automatic: true, sourceFile: source }).catch(() => undefined),
-          lookupArchiveSeriesYears(batch.id, { automatic: true, movie: true, sourceFile: source }).catch(() => undefined),
-        ]);
+        const evidence = productionEvidence(source);
+        let remembered = (reuse
+          ? (sources.map(name => productionDecisions[name]).find(decision => decision?.status === "manual" || decision?.status === "matched")
+            ?? (evidence?.group ? priorByGroup.get(evidence.group) : undefined))
+          : undefined)
+          ?? sources.map(readRememberedProduction).find(Boolean);
+        let tv: ArchiveSeriesYearsDto | undefined;
+        let film: ArchiveSeriesYearsDto | undefined;
+        if (remembered && !remembered.result) {
+          const meta = await lookupArchiveSeriesYears(batch.id, {
+            automatic: true,
+            movie: remembered.format === "movie",
+            sourceFile: source,
+          }).catch(() => undefined);
+          if (meta?.matchedTitle && !meta.candidates?.length) {
+            remembered = { ...remembered, result: meta };
+          }
+        } else if (!remembered) {
+          if (evidence?.episode) {
+            tv = await lookupArchiveSeriesYears(batch.id, { automatic: true, sourceFile: source }).catch(() => undefined);
+          } else {
+            const emptyResult: ArchiveSeriesYearsDto = {
+              matchedTitle: "",
+              seriesFirstYear: "",
+              seriesLastYear: "",
+              seasonYears: {},
+            };
+            [tv, film] = await Promise.all([
+              lookupArchiveSeriesYears(batch.id, { automatic: true, sourceFile: source }).catch(() => emptyResult),
+              lookupArchiveSeriesYears(batch.id, { automatic: true, movie: true, sourceFile: source }).catch(() => undefined),
+            ]);
+          }
+        }
         const decision = remembered ?? resolveProduction(source, tv, film);
         sources.forEach(name => { decisions[name] = decision; });
       }));
     }
+    if (detectSeqRef.current !== runSeq) return batch;
     setProductionDecisions(decisions);
     if (mayBeCollection(batch)) {
       try {
         const rows = await inspectNamingPlan(batch.id, true);
+        if (detectSeqRef.current !== runSeq) return batch;
         const revised = await planCollection(batch, rows);
+        if (detectSeqRef.current !== runSeq) return batch;
         setAnalysis({ id: revised?.id ?? batch.id, series: rows });
         if (revised) {
           // Existing verified collection mapping is retained; film conflicts must be reviewed.
@@ -550,12 +975,24 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         }
       } catch { /* preserve the original preview */ }
     }
-    const profiles = profilesForMoves(batch.moves, decisions, base);
+    const autoRoutes: Record<string, ArchiveCountryCategory> = countryFoldersEnabled
+      ? Object.fromEntries(
+          Object.entries(decisions).flatMap(([source, decision]) => {
+            const cat = suggestedCountryCategory(decision.result?.productionCountries ?? []);
+            return cat ? [[source, cat]] : [];
+          }),
+        )
+      : {};
+    const replanBase = Object.keys(autoRoutes).length ? { ...base, countryFolders: autoRoutes } : base;
+    const profiles = profilesForMoves(batch.moves, decisions, replanBase);
     let result = batch;
     if (Object.keys(profiles).length) {
       try {
-        result = await replanNamingProfile(batch.id, base, profiles);
+        result = await replanNamingProfile(batch.id, replanBase, profiles);
+        if (detectSeqRef.current !== runSeq) return batch;
+        if (Object.keys(autoRoutes).length) setCountryRoutes((prev) => ({ ...prev, ...autoRoutes }));
       } catch {
+        if (detectSeqRef.current !== runSeq) return batch;
         // The previous target is not evidence that classification was applied successfully.
         for (const source of Object.keys(decisions)) {
           decisions[source] = { ...decisions[source], status: "unknown", detail: "Tür profili uygulanamadı; hedefi kontrol edin." };
@@ -567,7 +1004,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     }
     const unique = new Set(Object.values(decisions).map(decision => decision.kind && `${decision.kind}|${decision.format}`));
     if (unique.size === 1 && Object.values(decisions)[0]?.kind) {
-      const next = decisionProfile(base, Object.values(decisions)[0]);
+      const next = decisionProfile(base, Object.values(decisions)[0], entries[0]?.[0]);
       setCustomDraft(next); setCustomProfile(next);
     } else if (unique.size === 1 && entries.length === 1) {
       // Display a provisional layout only, never a confirmed classification.
@@ -576,21 +1013,25 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       if (next.kind !== base.kind) setCustomProfile(next);
     }
     const unresolved = Object.values(decisions).filter(decision => !["matched", "manual"].includes(decision.status)).length;
-    if (entries.length) setPreview(unresolved ? `${unresolved} dosyanın yapım türü doğrulama bekliyor. Taslak hedefleri ve türleri kontrol edin.`
-      : "Yapım türleri doğrulandı. Hedefleri kontrol edip onaylayın.", unresolved ? "warning" : "success");
+    if (entries.length) setPreview(unresolved ? `${unresolved} dosyanın yapım türü doğrulama bekliyor.`
+      : "Yapım türleri doğrulandı.", unresolved ? "warning" : "success");
     return result;
+    } finally {
+      if (detectSeqRef.current === runSeq) setDetectingProduction(false);
+    }
   }
 
   async function chooseProduction(source: string, choice: ProductionChoice) {
     if (!namingPlanId || pending) return;
     const decision = manualProduction(choice);
     const prior = productionDecisions[source];
-    if (prior?.kind === decision.kind && prior.format === decision.format) decision.result = prior.result;
+    if (prior?.format === decision.format && prior?.result) decision.result = prior.result;
     const evidence = productionEvidence(source);
     const sources = plannedMoves.filter(move => productionEvidence(move.source)?.group === evidence?.group && productionEvidence(move.source));
     const next = { ...productionDecisions };
     sources.forEach(move => { next[move.source] = decision; });
     setAction("prepare");
+    setPreview(`${sources.length} dosya için ${choice} profili uygulanıyor…`, "progress");
     try {
       const base = { ...withoutProductionYears(customDraft), countryFolders: countryFoldersEnabled ? countryRoutes : {}, episodeTitles: appliedEpisodeTitles };
       const revised = await replanNamingProfile(namingPlanId, base, profilesForMoves(plannedMoves, next, base));
@@ -604,25 +1045,86 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     finally { setAction(undefined); }
   }
 
-  async function removeCheckedRows() {
-    if (!archiveBatchId || !checked.length || pending) return;
-    const remaining = plannedMoves.filter((move) => !checked.includes(move.source));
+  async function removeProductionGroup(groupKey: string, groupMoves: typeof plannedMoves) {
+    if (!namingPlanId || pending) return;
+    const removeSet = new Set(groupMoves.map((m) => m.source));
+    const remaining = plannedMoves.filter((m) => !removeSet.has(m.source)).map((m) => m.source);
     if (remaining.length === 0) {
+      detectSeqRef.current += 1;
+      setPlan(undefined);
+      setBatchPlan(undefined);
+      setCollectionMapped([]);
+      setEdit(undefined);
+      setOnline(undefined);
+      setTmdb(undefined);
+      setAnalysis(undefined);
+      clearLookupInfo();
+      setPreview("Plan temizlendi.");
+      return;
+    }
+    setAction("prepare");
+    setPreview(`${groupMoves.length} dosya listeden çıkarılıyor…`, "progress");
+    try {
+      const revised = await retainNamingPlanSources(namingPlanId, remaining);
+      if (revised.moves.length === 1) {
+        setBatchPlan(undefined);
+        setPlan({ ...revised.moves[0], id: revised.id, transfer: false });
+      } else {
+        setPlan(undefined);
+        setBatchPlan(revised);
+      }
+      setCheckedRows((prev) => prev ? prev.filter((s) => !removeSet.has(s)) : undefined);
+      setProductionDecisions((prev) => {
+        const next = { ...prev };
+        for (const s of removeSet) delete next[s];
+        return next;
+      });
+      setMatchedShowsByGroup((prev) => {
+        const next = { ...prev };
+        delete next[groupKey];
+        return next;
+      });
+      setProfilesByGroup((prev) => {
+        const next = { ...prev };
+        delete next[groupKey];
+        return next;
+      });
+      if (activeProductionTab === groupKey) setActiveProductionTab("all");
+      if (activeMove && removeSet.has(activeMove.source)) {
+        const nextFirst = revised.moves[0]?.source;
+        if (nextFirst) selectNamingSource(nextFirst);
+        else setSelectedSource(undefined);
+      }
+      setAnalysis(undefined);
+      setEdit(undefined);
+      setPreview(`${groupMoves.length} dosya listeden çıkarıldı.`);
+    } catch (error) {
+      setPreview(errorMessage(error, "Yapım listeden çıkarılamadı."), "error");
+    } finally {
+      setAction(undefined);
+    }
+  }
+
+  async function removeUncheckedRows() {
+    if (!archiveBatchId || uncheckedCount === 0 || pending) return;
+    if (checked.length === 0) {
       setBatchPlan(undefined);
       clearLookupInfo();
       setPreview("Plan temizlendi.");
       return;
     }
     setAction("prepare");
+    setPreview(`Seçilmeyen ${uncheckedCount} dosya listeden çıkarılıyor…`, "progress");
     try {
-      const revised = await retainNamingPlanSources(archiveBatchId, remaining.map(({ source }) => source));
+      const revised = await retainNamingPlanSources(archiveBatchId, checked);
       if (revised.moves.length === 1) {
         setBatchPlan(undefined);
         setPlan({ ...revised.moves[0], id: revised.id, transfer: false });
       } else {
         setBatchPlan(revised);
+        setCheckedRows(undefined);
       }
-      setPreview("Plan güncellendi. Kalan dosyalar onay bekliyor.");
+      setPreview("Plan güncellendi.");
     } catch (error) {
       setPreview(errorMessage(error, "Dosyalar plandan çıkarılamadı."), "error");
     } finally {
@@ -636,7 +1138,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     const title = episodeName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
     if (!title) return undefined;
     const separator = typeof effectiveProfile === "string" ? "." : effectiveProfile.separator;
-    const formattedEpisode = separator === " " ? title : title.split(" ").join(separator);
+    const formattedEpisode = filenameTitleSlug(title, separator);
     const extension = target.lastIndexOf(".");
     const stem = extension > 0 ? target.slice(0, extension) : target;
     const suffix = extension > 0 ? target.slice(extension) : "";
@@ -660,24 +1162,13 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     const nextTarget = buildEpisodeFilename(move.target, episodeName);
     if (!nextTarget) return;
     setEdit({ id: namingPlanId, source, target: nextTarget });
-    setPreview("Bölüm adı hedef düzenleyicisine aktarıldı. Onaylamak için Hedefi doğrula’ya basın.");
+    setPreview("Bölüm adı hedef düzenleyicisine aktarıldı.");
   }
 
-  async function applyAllFoundEpisodes() {
-    if (!namingPlanId || !visibleAnalysis || pending) return;
-    const revisions: { source: string; target: string }[] = [];
-    const titles: Record<string, string> = {};
-    for (const row of visibleAnalysis) {
-      if (!row.filename.episode_title) continue;
-      const move = plannedMoves.find((m) => m.source === row.source);
-      if (!move) continue;
-      const nextName = buildEpisodeFilename(move.target, row.filename.episode_title);
-      if (nextName) {
-        revisions.push({ source: row.source, target: nextName });
-        titles[row.source] = row.filename.episode_title;
-      }
-    }
-    if (revisions.length === 0) return;
+  async function applyFoundEpisodes() {
+    if (!namingPlanId || pending || pendingEpisodeRevisions.length === 0) return;
+    const revisions = pendingEpisodeRevisions.map(({ source, target }) => ({ source, target }));
+    const titles = Object.fromEntries(pendingEpisodeRevisions.map(({ source, title }) => [source, title]));
     setAction("revise");
     try {
       const revised = await reviseNamingTargetsBatch(namingPlanId, revisions);
@@ -690,7 +1181,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         setBatchPlan(revised);
       }
       setEdit(undefined);
-      setPreview(`${revisions.length} bölüm adı tüm hedeflere uygulandı. Taşımayı uygula ile kaydedebilirsiniz.`);
+      setPreview(`${revisions.length} dosyanın hedef adı güncellendi. Onayla ve Uygula ile kaydedebilirsiniz.`);
     } catch (error) {
       setPreview(errorMessage(error, "Bölüm adları toplu olarak uygulanamadı."), "error");
     } finally {
@@ -702,17 +1193,23 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     nextProfile: DevelopmentNamingProfile,
     routes = countryFoldersEnabled ? countryRoutes : {},
     automatic = autoProduction,
+    groupOverrides?: Record<string, CustomNamingProfile>,
+    episodeTitlesOverride?: Record<string, string>,
   ) {
     if (!filePicker || !namingPlanId || pending || collectionMapped.length > 0) return;
     setAction("prepare");
     try {
       const baseProfile = typeof nextProfile === "string" ? customDraft : nextProfile;
+      const effectiveEpisodeTitles = episodeTitlesOverride ?? appliedEpisodeTitles;
       const episodeTitles = Object.fromEntries(plannedMoves.flatMap(({ source }) => (
-        appliedEpisodeTitles[source] ? [[source, appliedEpisodeTitles[source]]] : []
+        effectiveEpisodeTitles[source] ? [[source, effectiveEpisodeTitles[source]]] : []
       )));
       const payload = Object.keys(routes).length || Object.keys(episodeTitles).length
         ? { ...baseProfile, countryFolders: routes, episodeTitles } : nextProfile;
-      const sourceProfiles = archive && automatic ? profilesForMoves(plannedMoves, productionDecisions, baseProfile) : undefined;
+      const effectiveOverrides = groupOverrides ?? profilesByGroup;
+      const sourceProfiles = archive && (automatic || Object.keys(effectiveOverrides).length > 0)
+        ? profilesForMoves(plannedMoves, productionDecisions, baseProfile, effectiveOverrides)
+        : undefined;
       const replanned = await replanNamingProfile(namingPlanId, payload, sourceProfiles);
       const files = new Set(replanned.moves.map(({ source }) => source));
       if (files.size === plannedMoves.length && plannedMoves.every(({ source }) => files.has(source))) {
@@ -727,8 +1224,11 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       setEdit(undefined);
       setPreview("Yeni profil yüklü dosyalara canlı olarak uygulandı.");
       return true;
-    } catch {
-      // Keep current list intact if replan is unsupported in test mocks or all files already match.
+    } catch (error) {
+      const msg = errorMessage(error, "");
+      if (msg && msg !== "replan_naming_profile") {
+        setPreview(msg, "warning");
+      }
     } finally {
       setAction(undefined);
     }
@@ -742,7 +1242,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         const currentName = move.target.split(/[\\/]/).pop() ?? move.target;
         const nextName = buildEpisodeFilename(move.target, row.filename.episode_title);
         if (!nextName || nextName.toLowerCase() === currentName.toLowerCase()) return [];
-        return [{ source: row.source, target: nextName }];
+        return [{ source: row.source, target: nextName, title: row.filename.episode_title }];
       })
     : [];
   const foundEpisodesCount = pendingEpisodeRevisions.length;
@@ -838,23 +1338,44 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
 
   function clearLookupInfo(commit = true): CustomNamingProfile | undefined {
     setCollapsedSeasons([]);
+    setCollapsedProductions([]);
     if (commit) {
+      setCheckedRows(undefined);
       setProductionDecisions({});
+      setDetectingProduction(false);
       setConfirmedDrafts(false);
       setMatchedShow(undefined);
+      setMatchedShowsByGroup({});
+      setProfilesByGroup({});
+      setActiveProductionTab("all");
       setYearCandidates([]);
       setImdbIdInput("");
       setCountryCategory(undefined);
       setCountryMatchSources([]);
       setCountryRoutes({});
       setAppliedEpisodeTitles({});
+      if (archive) setCountryFoldersEnabled(false);
+    }
+    if (archive && namingPlanId) {
+      const fresh: CustomNamingProfile = {
+        ...defaultCustomProfile,
+        separator: customDraft.separator,
+        groupSeparator: customDraft.groupSeparator,
+        fields: customDraft.fields,
+      };
+      if (commit) {
+        setCustomDraft(fresh);
+        setCustomProfile(undefined);
+      }
+      return fresh;
     }
     const hasYears = Boolean(
       customDraft.seasonYearMap
       || customDraft.seriesFirstYear?.trim()
       || customDraft.seriesLastYear?.trim()
       || customDraft.seasonFirstYear?.trim()
-      || customDraft.seasonLastYear?.trim(),
+      || customDraft.seasonLastYear?.trim()
+      || customDraft.titleOverride,
     );
     if (!hasYears) {
       if (commit) setCustomProfile((previous) => previous && withoutProductionYears(previous));
@@ -883,38 +1404,54 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       else if (cleared && customProfile) planProfile = cleared;
     }
     setAction(choice === "batch" || choice === "append" ? "batchPrepare" : prepare ? "prepare" : "preview");
-    setPreview("");
+    setPreview(
+      choice === "append" ? "Yeni dosyalar listeye ekleniyor…"
+        : choice === "folder" ? "Klasördeki medya dosyaları taranıyor…"
+        : choice === "transfer" ? "Hedef klasöre taşıma planı hazırlanıyor…"
+        : choice === "batch" ? "Seçilen dosyalar ve arşivler taranıyor…"
+        : "",
+      "progress",
+    );
     if (!appendTo && !replacesBatch) {
       setPlan(undefined);
       setBatchPlan(undefined);
     }
     try {
       if (filePicker && choice === "folder") {
-        const batch = await detectSelectedProduction(await prepareSelectedFolder(planProfile, archive && autoProduction), planProfile);
+        const batch = await prepareSelectedFolder(planProfile, archive && autoProduction);
         setCollectionMapped([]);
-        if (batch.moves.length === 1) {
-          setBatchPlan(undefined);
-          setPlan({ ...batch.moves[0], id: batch.id, transfer: false });
-        } else {
-          setPlan(undefined);
-          setBatchPlan(batch);
-        }
+        applyBatchToView(batch);
+        scheduleBackgroundDetection(batch, planProfile);
       } else if (filePicker && (choice === "batch" || choice === "append")) {
-        let batch = await prepareSelectedBatch(planProfile, appendTo, archive && autoProduction);
+        const batch = await prepareSelectedBatch(planProfile, appendTo, archive && autoProduction);
         if (replacesBatch) {
           clearLookupInfo();
           setSelectedSource(undefined);
           setCollectionMapped([]);
-          batch = await detectSelectedProduction(batch, planProfile);
-        } else if (appendTo && autoProduction) {
-          batch = await detectSelectedProduction(batch, planProfile, false, true);
-        }
-        if (batch.moves.length === 1) {
-          setBatchPlan(undefined);
-          setPlan({ ...batch.moves[0], id: batch.id, transfer: false });
+          applyBatchToView(batch);
+          scheduleBackgroundDetection(batch, planProfile);
         } else {
-          setPlan(undefined);
-          setBatchPlan(batch);
+          const prevSet = new Set(plannedMoves.map((m) => m.source));
+          const newlyAdded = appendTo
+            ? batch.moves.filter(
+                (m) =>
+                  !prevSet.has(m.source)
+                  && !plannedMoves.some((old) => m.source.endsWith(`/${old.source}`) || m.source.endsWith(`\\${old.source}`)),
+              )
+            : [];
+          setCheckedRows(undefined);
+          applyBatchToView(batch);
+          if (appendTo) {
+            const focusMove = newlyAdded.find((m) => productionEvidence(m.source)) ?? newlyAdded[0];
+            if (focusMove) {
+              selectNamingSource(focusMove.source);
+              const newGroup = productionEvidence(focusMove.source)?.group;
+              if (newGroup && activeProductionTab !== "all" && activeProductionTab !== newGroup) {
+                setActiveProductionTab(newGroup);
+              }
+            }
+            scheduleBackgroundDetection(batch, planProfile, false, true);
+          }
         }
       } else if (filePicker && choice === "transfer") {
         const prepared = await prepareSelectedTransfer(planProfile);
@@ -922,8 +1459,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         setPlan({ ...prepared, transfer: true });
       } else if (filePicker) {
         const selected = await prepareSelectedRename(planProfile, archive && autoProduction);
-        const batch = await detectSelectedProduction({ id: selected.id, moves: [selected] }, planProfile);
-        setPlan({ ...batch.moves[0], id: batch.id, transfer: false });
+        const batch = { id: selected.id, moves: [selected] };
+        setPlan({ ...selected, transfer: false });
+        scheduleBackgroundDetection(batch, planProfile);
       } else if (prepare) {
         const transfer = choice === "transfer";
         const prepared = await (transfer
@@ -934,33 +1472,54 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         setPreview(await previewDevelopmentName(filename, effectiveProfile));
       }
     } catch (error) {
-      setPreview(errorMessage(error, prepare || choice === "batch" || choice === "append" ? "Taşıma planı hazırlanamadı." : "Hedef ad oluşturulamadı."), "error");
+      const msg = errorMessage(error, prepare || choice === "batch" || choice === "append" ? "Taşıma planı hazırlanamadı." : "Hedef ad oluşturulamadı.");
+      setPreview(msg, msg.startsWith("Uyarı:") ? "warning" : "error");
     } finally {
       setAction(undefined);
     }
   }
 
   async function previewDropped(id: number) {
+    const appendTo = archive && !plan?.transfer ? namingPlanId : undefined;
+    ++detectSeqRef.current;
     setAction("prepare");
-    setPreview("");
-    const clearedDrop = clearLookupInfo(false);
+    setPreview("Bırakılan dosya veya klasör taranıyor…", "progress");
+    const clearedDrop = appendTo ? undefined : clearLookupInfo(false);
     const dropProfile: DevelopmentNamingProfile = archive ? clearedDrop ?? customDraft : clearedDrop && customProfile ? clearedDrop : effectiveProfile;
     try {
-      const result = await prepareDroppedRename(id, dropProfile, undefined, archive && autoProduction);
-      clearLookupInfo();
-      setSelectedSource(undefined);
-      setCollectionMapped([]);
-      const batch = await detectSelectedProduction(result.kind === "single"
-        ? { id: result.plan.id, moves: [result.plan] } : result.plan, dropProfile);
-      if (batch.moves.length === 1) {
-        setBatchPlan(undefined);
-        setPlan({ ...batch.moves[0], id: batch.id, transfer: false });
+      const result = await prepareDroppedRename(id, dropProfile, appendTo, archive && autoProduction);
+      const batch = result.kind === "single"
+        ? { id: result.plan.id, moves: [result.plan] } : result.plan;
+      const appended = Boolean(appendTo && plannedMoves.every(old => batch.moves.some(move =>
+        move.source === old.source || move.source.endsWith(`/${old.source}`) || move.source.endsWith(`\\${old.source}`)
+      )));
+      if (appended) {
+        const prevSet = new Set(plannedMoves.map((m) => m.source));
+        const newlyAdded = batch.moves.filter(
+          (m) =>
+            !prevSet.has(m.source)
+            && !plannedMoves.some((old) => m.source.endsWith(`/${old.source}`) || m.source.endsWith(`\\${old.source}`)),
+        );
+        setCheckedRows(undefined);
+        setAnalysis(current => current?.id === appendTo && current ? { ...current, id: batch.id } : undefined);
+        const focusMove = newlyAdded.find((m) => productionEvidence(m.source)) ?? newlyAdded[0];
+        if (focusMove) {
+          selectNamingSource(focusMove.source);
+          const newGroup = productionEvidence(focusMove.source)?.group;
+          if (newGroup && activeProductionTab !== "all" && activeProductionTab !== newGroup) {
+            setActiveProductionTab(newGroup);
+          }
+        }
       } else {
-        setPlan(undefined);
-        setBatchPlan(batch);
+        clearLookupInfo();
+        setSelectedSource(undefined);
+        setCollectionMapped([]);
       }
+      applyBatchToView(batch);
+      scheduleBackgroundDetection(batch, dropProfile, false, appended);
     } catch (error) {
-      setPreview(errorMessage(error, "Bırakılan dosyalar önizlenemedi."), "error");
+      const msg = errorMessage(error, "Bırakılan dosyalar önizlenemedi.");
+      setPreview(msg, msg.startsWith("Uyarı:") ? "warning" : "error");
     } finally {
       setAction(undefined);
     }
@@ -1016,14 +1575,15 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
 
   async function changeCountryFolder(enabled: boolean, category: ArchiveCountryCategory | undefined) {
     if (pending) return;
+    const resolvedCategory = category || suggestedCountryCategory(matchedShow?.countries ?? []);
     const sources = activeMove && countryMatchSources.includes(activeMove.source) ? countryMatchSources
       : productionSources(activeMove?.source, !series);
-    const routes = enabled ? routesForCategory(category, sources) : {};
+    const routes = enabled ? routesForCategory(resolvedCategory, sources) : {};
     setAction("lookup");
     try {
       await routeCountryPlan(routes);
       setCountryFoldersEnabled(enabled);
-      setCountryCategory(category);
+      setCountryCategory(resolvedCategory);
       saveCountryFoldersEnabled(enabled);
     } catch (error) {
       setPreview(errorMessage(error, "Ülke klasörü plana uygulanamadı."), "error");
@@ -1032,36 +1592,48 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
 
   async function lookupProductionYears(candidate?: YearLookupCandidateDto) {
     if (!namingPlanId || pending) return;
-    const source = selectedSource ?? plannedMoves[0]?.source;
+    const imdbId = candidate ? undefined : imdbIdInput.trim().toLowerCase() || undefined;
+    if (imdbId && (!/^tt\d{7,14}$/.test(imdbId) || !/[1-9]/.test(imdbId))) {
+      setPreview("IMDb ID, tt ile başlayıp 7–14 rakam içermeli. Örnek tt4406178", "warning");
+      return;
+    }
+    const source = activeMove?.source;
     const types = new Set(plannedMoves.map((move) => plannedProduction(move.source)).filter(Boolean));
     const sourceDecision = source ? productionDecisions[source] : undefined;
     const movie = candidate ? candidate.source === "tmdbMovie" : autoProduction && sourceDecision?.format ? sourceDecision.format === "movie" : types.size > 1 && source ? plannedProduction(source) === "Film" : !series;
     setAction("lookup");
     setYearCandidates([]);
     setMatchedShow(undefined);
-    setPreview("Yapım bilgileri alınıyor…");
+    setPreview(movie ? "Film bilgileri TMDB / OMDb üzerinden aranıyor…" : "Yapım bilgileri TVmaze / TMDB üzerinden aranıyor…", "progress");
     try {
       const res: ArchiveSeriesYearsDto = await lookupArchiveSeriesYears(namingPlanId, {
         movie,
         sourceFile: autoProduction || movie || types.size > 1 ? source : undefined,
         selectedSource: candidate?.source,
         selectedId: candidate?.id,
-        imdbId: candidate ? undefined : imdbIdInput.trim() || undefined,
+        imdbId,
       });
       if (!res.seriesFirstYear && res.candidates?.length) {
         setYearCandidates(res.candidates);
         setPreview(`${res.matchedTitle} için ${res.candidates.length} aday bulundu. Doğru yapımı seçin.`);
         return;
       }
+      const nextImdbId = res.imdbId || imdbId || "";
+      setImdbIdInput(nextImdbId);
       const years = res.seriesFirstYear === res.seriesLastYear ? res.seriesFirstYear
         : res.seriesLastYear === "–" ? `${res.seriesFirstYear} –`
           : `${res.seriesFirstYear}–${res.seriesLastYear}`;
-      setMatchedShow({
-        title: res.matchedTitle, years, posterUrl: res.posterUrl, countries: res.productionCountries ?? [],
-        detail: res.detail ?? "", overview: res.overview ?? "",
+      const builtShow: MatchedShowInfo = {
+        title: res.matchedTitle, originalTitle: res.originalTitle, turkishTitle: res.turkishTitle, years, posterUrl: res.posterUrl, countries: res.productionCountries ?? [],
+        detail: res.detail ?? "", overview: res.overview ?? "", page: productionPage(res),
         episodeMatch: !movie && res.provider && res.providerId && source
           ? { provider: res.provider, id: res.providerId, source } : undefined,
-      });
+      };
+      setMatchedShow(builtShow);
+      const lookupGroup = source ? productionEvidence(source)?.group : undefined;
+      if (lookupGroup) {
+        setMatchedShowsByGroup(prev => ({ ...prev, [lookupGroup]: { show: builtShow, imdbId: nextImdbId } }));
+      }
       const matchedSources = productionSources(source, movie);
       const category = (source && countryMatchSources.includes(source) && countryRoutes[source])
         || suggestedCountryCategory(res.productionCountries ?? []);
@@ -1069,30 +1641,36 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       setCountryMatchSources(matchedSources);
       setCountryCategory(category);
       if (archive && autoProduction && source && res.productionKind && res.provider && res.providerId && res.seriesFirstYear) {
-        const decision: ProductionDecision = candidate || imdbIdInput.trim() ? {
-          kind: res.productionKind, format: movie ? "movie" : "series", status: res.classificationEvidence ? "manual" : "suggested", detail: `Seçilen yapım: ${res.matchedTitle} (${res.seriesFirstYear})`, result: res,
-        } : resolveProduction(source, movie ? undefined : res, movie ? res : undefined);
+        const explicitSelection = Boolean(candidate || imdbId);
+        const noMatch: ArchiveSeriesYearsDto = { matchedTitle: "", seriesFirstYear: "", seriesLastYear: "", seasonYears: {} };
+        const decision: ProductionDecision = explicitSelection ? {
+          kind: res.productionKind, format: movie ? "movie" : "series", status: "manual", detail: `Seçilen yapım: ${res.matchedTitle} (${res.seriesFirstYear})`, result: res,
+        } : resolveProduction(
+          source,
+          movie ? (sourceDecision?.status === "ambiguous" ? undefined : noMatch) : res,
+          movie ? res : undefined,
+        );
         // Explicit identity selection may resolve an ambiguous provider result; a mere lookup cannot.
-        if (decision.kind && (candidate || imdbIdInput.trim() || sourceDecision?.status !== "ambiguous")) {
+        if (decision.kind && (explicitSelection || sourceDecision?.status !== "ambiguous")) {
           const next = { ...productionDecisions };
           const group = productionEvidence(source)?.group;
           plannedMoves.filter(move => group && productionEvidence(move.source)?.group === group).forEach(move => { next[move.source] = decision; });
           const base = { ...withoutProductionYears(customDraft), countryFolders: routes, episodeTitles: appliedEpisodeTitles };
           const revised = await replanNamingProfile(namingPlanId, base, profilesForMoves(plannedMoves, next, base));
-          setProductionDecisions(next); setCountryRoutes(routes); setCollectionMapped([]);
+          setProductionDecisions(next); setConfirmedDrafts(false); setCountryRoutes(routes); setCollectionMapped([]);
           if (revised.moves.length === 1) { setBatchPlan(undefined); setPlan({ ...revised.moves[0], id: revised.id, transfer: false }); }
           else { setPlan(undefined); setBatchPlan(revised); }
           if (decision.status === "manual") {
             const choice = choiceForDecision(decision); if (choice) rememberProduction(source, choice);
           }
           if (plannedMoves.filter(move => productionEvidence(move.source)).every(move => productionEvidence(move.source)?.group === group)) {
-            const selected = decisionProfile(base, decision); setCustomDraft(selected); setCustomProfile(selected);
+            const selected = decisionProfile(base, decision, source); setCustomDraft(selected); setCustomProfile(selected);
           }
           setPreview(`${res.matchedTitle} (${years}) bilgileri alındı.`, "success");
           return;
         }
         await routeCountryPlan(routes);
-        setPreview("Yapım bilgileri alındı; çelişkili türü karttan doğrulayın.", "warning");
+        setPreview("Yapım bilgileri alındı; çelişkili türü doğrulayın.", "warning");
         return;
       }
       if (!res.seriesFirstYear || types.size > 1 || (movie && plannedMoves.length > 1)) {
@@ -1131,11 +1709,12 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   async function previewSidecars() {
     if (!namingPlanId || pending) return;
     setAction("prepare");
+    setPreview("Eş altyazılar aranıp plana ekleniyor…", "progress");
     try {
       const revised = await addNamingSidecars(namingPlanId);
       setPlan(undefined);
       setBatchPlan(revised);
-      setPreview("Eş altyazılar plana eklendi. Kaynak ve hedefleri kontrol edip onayla.");
+      setPreview("Eş altyazılar plana eklendi.");
     } catch (error) {
       setPreview(errorMessage(error, "Eş altyazılar plana eklenemedi."), "error");
     } finally {
@@ -1143,8 +1722,65 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     }
   }
 
+  async function renderPosterIconPng(dataUrl: string): Promise<number[] | undefined> {
+    if (typeof document === "undefined" || typeof Image === "undefined") return undefined;
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("img"));
+        el.src = dataUrl;
+      });
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return undefined;
+      const scale = Math.min(size / img.naturalWidth, size / img.naturalHeight);
+      const w = Math.round(img.naturalWidth * scale);
+      const h = Math.round(img.naturalHeight * scale);
+      const x = Math.round((size - w) / 2);
+      const y = Math.round((size - h) / 2);
+      ctx.drawImage(img, x, y, w, h);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) return undefined;
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function applyAutoFolderPosters(moves: { source: string; target: string }[]): Promise<number> {
+    if (!applyFolderPoster) return 0;
+    const byFolder = new Map<string, { posterUrl: string; title: string }>();
+    for (const move of moves) {
+      const slash = move.target.indexOf("/");
+      if (slash <= 0) continue;
+      const rootFolder = move.target.slice(0, slash);
+      if (byFolder.has(rootFolder)) continue;
+      const groupKey = productionEvidence(move.source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"))?.group;
+      const show = (groupKey ? matchedShowsByGroup[groupKey]?.show : undefined) ?? matchedShow;
+      if (show?.posterUrl) {
+        byFolder.set(rootFolder, { posterUrl: show.posterUrl, title: show.title || rootFolder });
+      }
+    }
+    if (byFolder.size === 0) return 0;
+    const payload: Array<{ folder: string; pngBytes: number[]; title: string }> = [];
+    for (const [folder, info] of byFolder.entries()) {
+      const dataUrl = railPosters[info.posterUrl] ?? await fetchCandidatePosterPreview(info.posterUrl).catch(() => undefined);
+      if (!dataUrl) continue;
+      const pngBytes = await renderPosterIconPng(dataUrl);
+      if (pngBytes && pngBytes.length > 0) {
+        payload.push({ folder, pngBytes, title: info.title });
+      }
+    }
+    if (payload.length === 0) return 0;
+    return applyNamingFolderPosters(payload).catch(() => 0);
+  }
+
   async function apply() {
-    if (!plan || pending || productionApprovalRequired) return;
+    if (!plan || pending || activeEdit || productionApprovalRequired || (filePicker && blockingMissingLabels.length > 0)) return;
     setAction("apply");
     setPreview("");
     try {
@@ -1153,8 +1789,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         : applyDevelopmentRename(plan.id, syncInternalTitle));
       setLastMove({ ...applied, warnings: "warnings" in applied && Array.isArray(applied.warnings) ? applied.warnings : [], transfer: plan.transfer });
       setHasOutputFolder(true);
+      const posterCount = !plan.transfer ? await applyAutoFolderPosters([{ source: plan.source, target: applied.target }]) : 0;
       const warnings = "warnings" in applied && Array.isArray(applied.warnings) ? applied.warnings : [];
-      setPreview([`Dosya taşındı · ${applied.target}`, ...warnings].join(" · "), warnings.length ? "warning" : "success");
+      setPreview([`Dosya taşındı · ${applied.target}`, ...(posterCount > 0 ? [`${posterCount} klasöre poster uygulandı`] : []), ...warnings].join(" · "), warnings.length ? "warning" : "success");
       clearLookupInfo();
       if (history) await readHistory();
     } catch (error) {
@@ -1206,21 +1843,48 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   }
 
   async function applyBatch() {
-    if (!batchPlan || pending || productionApprovalRequired) return;
+    if (!batchPlan || pending || activeEdit || productionApprovalRequired || (filePicker && blockingMissingLabels.length > 0)) return;
+    if (checked.length === 0) {
+      setPreview("Uygulanacak en az bir dosya seçin.", "warning");
+      return;
+    }
+    if (actionableChecked.length === 0) {
+      setPreview("Seçili dosyaların tümü zaten hedef ad ve MKV başlığı ile eşleşiyor.", "info");
+      return;
+    }
     setAction("batchApply");
     setPreview("");
     try {
-      const { count, warnings } = await applyDevelopmentBatch(batchPlan.id, syncInternalTitle);
-      setPreview([`${count} dosya taşındı.`, ...warnings].join(" · "), warnings.length ? "warning" : "success");
+      const targetSources = actionableChecked;
+      const appliedMoves = targetSources.length < plannedMoves.length
+        ? plannedMoves.filter((m) => targetSources.includes(m.source))
+        : plannedMoves;
+      const { count, warnings, remaining } = await applyDevelopmentBatch(
+        batchPlan.id, syncInternalTitle, targetSources.length < plannedMoves.length ? targetSources : undefined,
+      );
+      const posterCount = await applyAutoFolderPosters(appliedMoves);
+      setPreview([`${count} dosya işlendi.`, ...(posterCount > 0 ? [`${posterCount} klasöre poster uygulandı.`] : []), ...warnings].join(" · "), warnings.length ? "warning" : "success");
       setLastMove(undefined);
-      clearLookupInfo();
+      if (remaining) {
+        setCheckedRows(undefined);
+        selectNamingSource(remaining.moves[0].source);
+        applyBatchToView(remaining);
+        setAnalysis(current => current?.id === batchPlan.id ? {
+          id: remaining.id,
+          series: current.series?.filter(row => !targetSources.includes(row.source)),
+          film: current.film?.filter(row => !targetSources.includes(row.source)),
+        } : undefined);
+      } else {
+        setBatchPlan(undefined);
+        clearLookupInfo();
+      }
       setHasOutputFolder(true);
       if (history) await readHistory();
     } catch (error) {
       setPreview(errorMessage(error, "Toplu taşıma tamamlanamadı."), "error");
+      setBatchPlan(undefined);
       if (history) await readHistory();
     } finally {
-      setBatchPlan(undefined);
       setAction(undefined);
     }
   }
@@ -1316,7 +1980,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       aria-label={filePicker ? (archive ? "Arşiv taşıma planı" : "İsimlendirme tasarımcısı") : undefined}
     >
       {!filePicker && <h2 id="naming-preview-title">Adlandırma önizlemesi</h2>}
-      <form onSubmit={submit} className={filePicker ? "release-naming-form" : undefined}>
+      <form id="archive-naming-form" onSubmit={submit} className={filePicker ? "release-naming-form" : undefined}>
         {!filePicker && <label>
           Dosya adı
           <input
@@ -1340,6 +2004,16 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
           customProfile={customProfile}
           customDraft={customDraft}
           autoProduction={archive ? autoProduction : undefined}
+          detectedKind={detectedKind}
+          productionReview={productionNeedsReview && activeProductionSource ? {
+            source: activeProductionSource,
+            decision: activeProductionDecision ?? { status: "unknown", detail: "Yapım türü doğrulanmadı." },
+            onChoose: choice => void chooseProduction(activeProductionSource, choice),
+            onShowCandidates: () => {
+              setYearCandidates(activeProductionDecision?.candidates ?? []);
+              setMatchedShow(undefined);
+            },
+          } : undefined}
           onAutoProduction={archive ? () => {
             setAutoProduction(true); setConfirmedDrafts(false);
             if (namingPlanId && !pending) {
@@ -1403,6 +2077,12 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
           onChangeDraft={setCustomDraft}
           onReorderOrToggleFields={(updated, explicitKind) => {
             setCustomDraft(updated);
+            const scoped = !explicitKind ? snapshotGroupOverrides(updated) : undefined;
+            if (scoped) {
+              setProfilesByGroup(scoped);
+              void liveReplan(updated, undefined, autoProduction, scoped);
+              return;
+            }
             setCustomProfile(updated);
             if (archive && explicitKind) {
               if (!namingPlanId) { setAutoProduction(false); return; }
@@ -1422,6 +2102,15 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                 setPreview("Etkin klasör katmanlarının başlangıç yılını ve varsa bitiş yılını kontrol edin.", "warning");
                 return;
               }
+            }
+            const scoped = snapshotGroupOverrides(customDraft);
+            if (scoped) {
+              setProfilesByGroup(scoped);
+              setPreview(`Seçili yapımın profili güncellendi: ${customDraft.kind} · ${customDraft.folder}`);
+              if (namingPlanId) {
+                void liveReplan(customDraft, undefined, autoProduction, scoped);
+              }
+              return;
             }
             setCustomProfile(customDraft);
             try {
@@ -1445,6 +2134,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
             visibleAnalysis?.find((row) => row.source === activeMove.source)?.filename.title ||
             archiveTitleFromSource(activeMove.source)
           )}
+          originalProductionTitle={activeMove ? extractAkaTitle(activeMove.source) : undefined}
           previewSeason={activeMove && (extractArchiveSeason(activeMove.target) ?? extractArchiveSeason(activeMove.source))}
           countryFoldersEnabled={countryFoldersEnabled}
           countryCategory={countryCategory}
@@ -1490,6 +2180,12 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                     <Sparkles size={13} aria-hidden="true" /> Bilgi Bul
                   </button>
                 )}
+                {(!archive || unified) && foundEpisodesCount > 0 && namingPlanId && (
+                  <button className="release-primary" type="button" disabled={pending}
+                    onClick={() => void applyFoundEpisodes()}>
+                    <Check size={13} aria-hidden="true" /> Bölüm adlarını uygula ({foundEpisodesCount})
+                  </button>
+                )}
                 <details className="mkv-tools-menu archive-tools-menu">
                   <summary><Settings2 size={14} aria-hidden="true" /> Araçlar ▾</summary>
                   <div className="mkv-tools-popover archive-tools-popover">
@@ -1525,6 +2221,19 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                     )}
                   </div>
                 </details>
+                {!plan && !batchPlan && hasOutputFolder && (
+                  <button type="button" className="naming-result-folder"
+                    disabled={pending} onClick={() => void openNamingResultFolder().catch(() => { /* ignore */ })}>
+                    <FolderOpen size={13} aria-hidden="true" /> Klasörü aç
+                  </button>
+                )}
+                {!plan && !batchPlan && lastMove && (
+                  <button type="button" className="naming-last-move-undo"
+                    title={`Son taşıma: ${lastMove.target}`}
+                    disabled={pending} onClick={() => void undo(lastMove.id, lastMove.transfer)}>
+                    <RotateCcw size={13} aria-hidden="true" /> Son taşımayı geri al
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -1559,10 +2268,172 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
           <button type="button" disabled={pending} onClick={applyBatch}>Toplu taşımayı uygula</button>
         </div>
       )}
-      {filePicker && <div className={archive ? "archive-move-grid" : "naming-move-grid"}>
+      {filePicker && (() => {
+        const productions = new Map<string, { title: string; moves: typeof plannedMoves }>();
+        for (const move of plannedMoves) {
+          const info = productionEvidence(move.source.replace(/\.(srt|ass|ssa|sub|vtt)$/i, ".mkv"));
+          const key = info?.group ?? "other";
+          const cachedYears = matchedShowsByGroup[key]?.show.years;
+          const decisionRes = productionDecisions[move.source]?.result;
+          const resolvedYears = cachedYears || (() => {
+            if (!decisionRes?.seriesFirstYear) return "";
+            if (!decisionRes.seriesLastYear || decisionRes.seriesFirstYear === decisionRes.seriesLastYear) return decisionRes.seriesFirstYear;
+            return decisionRes.seriesLastYear === "–"
+              ? `${decisionRes.seriesFirstYear} –`
+              : `${decisionRes.seriesFirstYear}–${decisionRes.seriesLastYear}`;
+          })();
+          const yearLabel = info?.year || resolvedYears;
+          const baseTitle = info?.title || "Diğer dosyalar";
+          const title = yearLabel && !baseTitle.includes(yearLabel) ? `${baseTitle} (${yearLabel})` : baseTitle;
+          if (!productions.has(key)) productions.set(key, { title, moves: [] });
+          productions.get(key)!.moves.push(move);
+        }
+        const productionEntries = [...productions.entries()];
+        const hasProductionRail = Boolean(archive && productionEntries.length >= 1 && !collectionMapped.length);
+        const hasMultiProductions = Boolean(archive && productionEntries.length > 1 && !collectionMapped.length);
+        const effectiveTab = hasMultiProductions && activeProductionTab !== "all" && productions.has(activeProductionTab)
+          ? activeProductionTab
+          : "all";
+        const visibleEntries = effectiveTab === "all"
+          ? productionEntries
+          : productionEntries.filter(([key]) => key === effectiveTab);
+        const separate = Boolean(archiveBatchId && archive && visibleEntries.length > 1 && !collectionMapped.length);
+        const showProductionHeader = Boolean(archive && visibleEntries.length >= 1 && !collectionMapped.length);
+        const seasonCounts = new Map<string, number>();
+        const movesWithSeason = visibleEntries.flatMap(([key, production], prodOrder) => production.moves.map((move) => {
+          const seasonNum = extractArchiveSeason(move.target) ?? extractArchiveSeason(move.source);
+          const episodeNum = extractArchiveEpisode(move.target) ?? extractArchiveEpisode(move.source);
+          const s = seasonNum === undefined ? undefined : String(seasonNum).padStart(2, "0");
+          const season = separate ? `${key}:${s ?? ""}` : s;
+          if (season) seasonCounts.set(season, (seasonCounts.get(season) ?? 0) + 1);
+          return { move, season, seasonNum, episodeNum, number: s, production, prodOrder };
+        }));
+        const groups = new Map<string | undefined, typeof movesWithSeason>();
+        for (const entry of movesWithSeason) {
+          const existing = groups.get(entry.season);
+          if (existing) existing.push(entry);
+          else groups.set(entry.season, [entry]);
+        }
+        const sortedGroups = [...groups.values()].sort((a, b) => {
+          const prodDiff = a[0].prodOrder - b[0].prodOrder;
+          if (prodDiff !== 0) return prodDiff;
+          const sA = a[0].seasonNum ?? Number.MAX_SAFE_INTEGER;
+          const sB = b[0].seasonNum ?? Number.MAX_SAFE_INTEGER;
+          return sA - sB;
+        });
+        for (const groupEntries of sortedGroups) {
+          groupEntries.sort((a, b) => {
+            const epA = a.episodeNum ?? Number.MAX_SAFE_INTEGER;
+            const epB = b.episodeNum ?? Number.MAX_SAFE_INTEGER;
+            if (epA !== epB) return epA - epB;
+            return displayArchiveSource(a.move.source).localeCompare(
+              displayArchiveSource(b.move.source),
+              undefined,
+              { numeric: true, sensitivity: "base" },
+            );
+          });
+        }
+        const sortedMoves = sortedGroups.flat();
+        const railMonogram = (name: string) => {
+          const words = name.replace(/[^\p{L}\p{N}\s]+/gu, " ").trim().split(/\s+/).filter(Boolean);
+          if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+          return name.slice(0, 2).toUpperCase() || "YP";
+        };
+        return (
+      <div className={archive ? `archive-move-grid${hasProductionRail && archiveView === "files" ? " has-production-rail" : ""}` : "naming-move-grid"}>
+        {hasProductionRail && archiveView === "files" && (
+          <aside className="release-data-panel naming-production-rail" aria-label="Yapım seçimi">
+            <div className={`naming-rail-head${hasMultiProductions ? "" : " is-single"}`}>
+              <h2 className="naming-rail-heading">Yapımlar</h2>
+              {hasMultiProductions && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveTab === "all"}
+                  className={`naming-rail-all-btn${effectiveTab === "all" ? " is-active" : ""}`}
+                  disabled={pending || Boolean(activeEdit)}
+                  onClick={() => setActiveProductionTab("all")}
+                >
+                  Tümü <span>{plannedMoves.length}</span>
+                </button>
+              )}
+            </div>
+            <div className="naming-rail-list" role="tablist" aria-label="Yapımlar">
+              {productionEntries.map(([key, prod]) => {
+                const firstSrc = prod.moves[0]?.source;
+                const decision = firstSrc ? productionDecisions[firstSrc] : undefined;
+                const cachedShow = matchedShowsByGroup[key]?.show;
+                const posterUrl = cachedShow?.posterUrl ?? decision?.result?.posterUrl;
+                const posterSrc = posterUrl ? railPosters[posterUrl] : undefined;
+                const kindLabel = decision?.kind ?? profilesByGroup[key]?.kind ?? (productionEvidence(firstSrc ?? "")?.episode ? "Dizi" : "Film");
+                const countryLabel = suggestedCountryCategory(cachedShow?.countries ?? decision?.result?.productionCountries ?? []);
+                const needsReview = autoProduction && !detectingProduction && prod.moves.some((m) => {
+                  if (!productionEvidence(m.source)) return false;
+                  const st = productionDecisions[m.source]?.status;
+                  return st !== "matched" && st !== "manual";
+                });
+                const isTabActive = hasMultiProductions ? effectiveTab === key : true;
+                return (
+                  <div
+                    key={key}
+                    className={`naming-rail-card${isTabActive ? " is-active" : ""}${needsReview ? " is-warning" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isTabActive}
+                      className="naming-rail-card-main"
+                      title={`${cachedShow?.title || prod.title} · ${[kindLabel, countryLabel, `${prod.moves.length} dosya`].filter(Boolean).join(" · ")}`}
+                      disabled={pending || Boolean(activeEdit)}
+                      onClick={() => {
+                        setActiveProductionTab(key);
+                        if (firstSrc) selectNamingSource(firstSrc);
+                      }}
+                    >
+                      {posterSrc ? (
+                        <img className="naming-rail-poster" src={posterSrc} alt="" />
+                      ) : (
+                        <span className="naming-rail-monogram" aria-hidden="true">{railMonogram(prod.title)}</span>
+                      )}
+                      <span className="naming-rail-info">
+                        <span className="naming-rail-title" title={cachedShow?.title || prod.title}>
+                          {needsReview && <span aria-hidden="true">⚠ </span>}
+                          {cachedShow?.title || prod.title}
+                        </span>
+                        <span className="naming-rail-meta">
+                          {kindLabel}
+                          {countryLabel && <span className="naming-rail-meta-country"> · {countryLabel}</span>}
+                          {` · ${prod.moves.length} dosya`}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="naming-rail-close"
+                      aria-label={`${prod.title} yapımını kaldır`}
+                      title={`${prod.title} yapımını listeden kaldır`}
+                      disabled={pending || Boolean(activeEdit)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void removeProductionGroup(key, prod.moves);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {archive && namingPlanId && !plan?.transfer && (
+              <button type="submit" form="archive-naming-form" value="append" className="naming-rail-add-btn" disabled={pending}>
+                <FilePlus2 size={13} aria-hidden="true" /> Yapım / Dosya Ekle
+              </button>
+            )}
+          </aside>
+        )}
         {(!archive || archiveView === "files") && <section className="release-data-panel naming-file-panel" aria-label={archive ? "Taşınacak dosyalar" : "Dosyalarınız"}>
           <div className="naming-panel-head">
-            <h2>Dosya Planı <span className="naming-count-pill">{plannedMoves.length} dosya</span></h2>
+            <h2>Dosya Planı <span className="naming-count-pill">{effectiveTab === "all" ? `${plannedMoves.length} dosya` : `${sortedMoves.length} / ${plannedMoves.length} dosya`}</span></h2>
             {archive && (
               <nav className="mkv-filter-seg" aria-label="Arşiv görünümü">
                 <button type="button" className={archiveView === "files" ? "is-active" : undefined} aria-pressed={archiveView === "files"} onClick={() => setArchiveView("files")}>
@@ -1580,42 +2451,67 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
             onChoose={(drop) => void previewDropped(drop.id)} />}
           {(!archive || unified) && foundEpisodesCount >= 2 && (
             <FeedbackNotice as="div" tone="success">
-              <span>✓ {foundEpisodesCount} dosya için yeni bölüm adı bulundu. Tek tıkla tüm hedeflere uygulayabilirsiniz.</span>
-              <button className="release-primary" type="button" disabled={pending}
-                onClick={() => void applyAllFoundEpisodes()}>
-                Tüm bölüm adlarını uygula ({foundEpisodesCount})
-              </button>
+              <span>✓ {foundEpisodesCount} dosya için yeni bölüm adı bulundu.</span>
             </FeedbackNotice>
           )}
           <div className="naming-table-scroll" ref={fileListRef}>
           <table className="naming-card-table">
             <thead className="sr-only"><tr>{archiveBatchId && <th>Seç</th>}<th>Mevcut dosya</th><th>Yeni konum / hedef</th><th>İşlemler</th></tr></thead>
-            <tbody>{(() => {
-              const seasonCounts = new Map<string, number>();
-              const movesWithSeason = plannedMoves.map((move) => {
-                const number = extractArchiveSeason(move.target) ?? extractArchiveSeason(move.source);
-                const s = number === undefined ? undefined : String(number).padStart(2, "0");
-                if (s) seasonCounts.set(s, (seasonCounts.get(s) ?? 0) + 1);
-                return { move, season: s };
-              });
-              const groups = new Map<string | undefined, typeof movesWithSeason>();
-              for (const entry of movesWithSeason) {
-                const existing = groups.get(entry.season);
-                if (existing) existing.push(entry);
-                else groups.set(entry.season, [entry]);
-              }
-              const sortedMoves = [...groups.values()].flat();
-              return sortedMoves.flatMap(({ move, season }, index) => {
+            <tbody>{sortedMoves.flatMap(({ move, season, number, production }, index) => {
               const rows: ReactNode[] = [];
-              const collapsed = Boolean(season && collapsedSeasons.includes(season));
-              if (season && sortedMoves[index - 1]?.season !== season) {
+              const prodKey = production.title;
+              const targetParts = move.target.split("/").filter(Boolean);
+              const prodDisplayTitle = targetParts.length >= 2 ? targetParts[0] : production.title;
+              const prodCollapsed = showProductionHeader && collapsedProductions.includes(prodKey);
+              if (showProductionHeader && sortedMoves[index - 1]?.production !== production) {
+                rows.push(<tr key={`production-${move.source}`} className="naming-season-divider naming-production-divider">
+                  <td colSpan={archiveBatchId ? 4 : 3}>
+                    <div className="naming-production-divider-row">
+                      <button
+                        type="button"
+                        className="naming-production-toggle-btn"
+                        aria-expanded={!prodCollapsed}
+                        disabled={Boolean(activeEdit && production.moves.some(item => item.source === activeEdit.source))}
+                        onClick={() => setCollapsedProductions((current) =>
+                          prodCollapsed ? current.filter((value) => value !== prodKey) : [...current, prodKey],
+                        )}
+                      >
+                        {prodCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                        <strong>{prodDisplayTitle}</strong>
+                        <span className="naming-count-pill">{production.moves.length} dosya</span>
+                      </button>
+                      {separate && (
+                        <button
+                          type="button"
+                          className="naming-select-only-tag"
+                          aria-label={`Yalnız bu yapımı seç · ${production.title}`}
+                          disabled={pending || Boolean(activeEdit)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            selectNamingSource(move.source);
+                            setConfirmedDrafts(false);
+                            setCheckedRows(production.moves.map(item => item.source));
+                          }}
+                        >
+                          Bunu seç
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>);
+              }
+              if (prodCollapsed) return rows;
+              const showSeasonDivider = Boolean(number && season && targetParts.length >= 3);
+              const collapsed = Boolean(showSeasonDivider && season && collapsedSeasons.includes(season));
+              if (showSeasonDivider && season && sortedMoves[index - 1]?.season !== season) {
+                const seasonDisplayLabel = targetParts[targetParts.length - 2] ?? `Sezon ${number}`;
                 rows.push(
                   <tr key={`season-header-${season}`} className="naming-season-divider">
                     <td colSpan={archiveBatchId ? 4 : 3}>
                       <button type="button" aria-expanded={!collapsed} disabled={Boolean(activeEdit && groups.get(season)?.some(({ move }) => move.source === activeEdit.source))} onClick={() => setCollapsedSeasons((current) =>
                         collapsed ? current.filter((value) => value !== season) : [...current, season])}>
                         {collapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                        Sezon {season} <span className="naming-count-pill">{seasonCounts.get(season)} dosya</span>
+                        {seasonDisplayLabel} <span className="naming-count-pill">{seasonCounts.get(season)} dosya</span>
                       </button>
                     </td>
                   </tr>,
@@ -1632,6 +2528,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                 : move.target;
               const isSelected = (!archive || unified) && activeMove?.source === move.source;
               const infoRow = visibleAnalysis?.find((r) => r.source === move.source);
+              const displayedSource = displayArchiveSource(move.source);
               const infoSummary = infoRow
                 ? [infoRow.filename.title, infoRow.filename.season && infoRow.filename.number
                     ? `S${infoRow.filename.season}E${infoRow.filename.number}` : infoRow.filename.year,
@@ -1643,43 +2540,66 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                 ? ([infoRow.dimensions || infoRow.filename.resolution, infoRow.video || infoRow.filename.codec,
                     extraBit, infoRow.audio || infoRow.filename.channels].filter(Boolean).join(" · ") || infoRow.probeStatus)
                 : "";
-              const production = archive && autoProduction && productionEvidence(move.source) ? productionDecisions[move.source] ?? { status: "unknown", detail: "Yapım türü doğrulanmadı." } as ProductionDecision : undefined;
               rows.push(<tr
               key={move.source}
-              className={`naming-card-row${isSelected ? " naming-row-selected" : ""}${archiveBatchId ? " has-check" : ""}${infoRow || production ? " has-meta" : ""}`}
-              onClick={() => (!archive || unified) && setSelectedSource(move.source)}
+              className={`naming-card-row${isSelected ? " naming-row-selected" : ""}${archiveBatchId ? " has-check" : ""}${infoRow ? " has-meta" : ""}`}
+              onClick={() => (!archive || unified) && selectNamingSource(move.source)}
             >
               {archiveBatchId && <td className="naming-cell-check"><input type="checkbox" aria-label={`Seç: ${move.source}`}
                 checked={checked.includes(move.source)} disabled={pending} onChange={(event) =>
-                  setCheckedRows({ id: archiveBatchId, sources: event.target.checked
-                    ? [...checked, move.source] : checked.filter((source) => source !== move.source) })} /></td>}
-              <td className="naming-cell-source" title={move.source}>{(!archive || unified) ? <button type="button" className="naming-row-source"
-                aria-pressed={isSelected} onClick={() => setSelectedSource(move.source)}>
-                {move.source}
-              </button> : move.source}</td>
+                  setCheckedRows(event.target.checked
+                    ? [...checked, move.source] : checked.filter((source) => source !== move.source))} /></td>}
+              <td className="naming-cell-source" title={move.source}>
+                {(!archive || unified) ? <button type="button" className="naming-row-source"
+                  aria-pressed={isSelected} onClick={(event) => { event.stopPropagation(); selectNamingSource(move.source); }}>
+                  {displayedSource}
+                </button> : <span className="naming-source-label">{displayedSource}</span>}
+              </td>
               <td className="naming-cell-target naming-target-cell" title={displayedTarget}>{displayedTarget}</td>
-              {(infoRow || production) && (
+              {infoRow && (
                 <td className="naming-cell-meta">
-                  {production && <>
-                    <span className={`naming-meta-pill production-${production.status}`} title={production.detail}>
-                      {production.kind ? `${choiceForDecision(production)} · ` : ""}{({ matched: "Sağlayıcı eşleşmesi", suggested: "Öneri", ambiguous: "Çelişkili", unknown: "Belirsiz", manual: "Elle doğrulandı" })[production.status]}
+                  {infoSummary && (
+                    <span className="naming-meta-pill">
+                      {infoRow.filename.episode_title && infoRow.episodeLanguage && (
+                        <span
+                          className="naming-ep-lang-badge"
+                          title={`Bölüm adı dili: ${
+                            ({
+                              TR: "Türkçe",
+                              EN: "İngilizce",
+                              DE: "Almanca",
+                              FR: "Fransızca",
+                              ES: "İspanyolca",
+                              IT: "İtalyanca",
+                              JA: "Japonca",
+                              KO: "Korece",
+                              RU: "Rusça",
+                              PT: "Portekizce",
+                              NL: "Felemenkçe",
+                              SV: "İsveççe",
+                              DA: "Danca",
+                              NO: "Norveççe",
+                              PL: "Lehçe",
+                              ZH: "Çince",
+                              AR: "Arapça",
+                              HI: "Hintçe",
+                              EL: "Yunanca",
+                              CS: "Çekçe",
+                              HU: "Macarca",
+                              FI: "Fince",
+                              RO: "Rumence",
+                              UK: "Ukraynaca",
+                              HE: "İbranice",
+                              TH: "Tayca",
+                            } as Record<string, string>)[infoRow.episodeLanguage.toUpperCase()] ?? infoRow.episodeLanguage
+                          }`}
+                        >
+                          {infoRow.episodeLanguage}
+                        </span>
+                      )}
+                      {infoSummary}
                     </span>
-                    <select aria-label={`Yapım türü seç: ${move.source}`} className="production-choice" value={choiceForDecision(production)} disabled={pending}
-                      onClick={event => event.stopPropagation()} onChange={event => {
-                        if (event.target.value) void chooseProduction(move.source, event.target.value as ProductionChoice);
-                      }}>
-                      <option value="">Türü seç…</option>
-                      {productionChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-                    </select>
-                    {Boolean(production.candidates?.length) && <button type="button" className="production-confirm" disabled={pending} onClick={event => {
-                      event.stopPropagation(); setSelectedSource(move.source); setYearCandidates(production.candidates ?? []); setMatchedShow(undefined);
-                    }}>Adayları göster ({production.candidates?.length})</button>}
-                    {production.status === "suggested" && production.kind && <button type="button" className="production-confirm" disabled={pending} onClick={event => {
-                      event.stopPropagation(); const choice = choiceForDecision(production); if (choice) void chooseProduction(move.source, choice);
-                    }}>Türü doğrula</button>}
-                  </>}
-
-                  {infoSummary && <span className="naming-meta-pill">{infoSummary}</span>}
+                  )}
                   {techSummary && <span className="naming-meta-pill is-tech" title={infoRow?.probeStatus}>{techSummary}</span>}
                 </td>
               )}
@@ -1693,7 +2613,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                     aria-label={`Hedef adını düzenle: ${move.source}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedSource(move.source);
+                      selectNamingSource(move.source);
                       setEdit({
                         id: namingPlanId,
                         source: move.source,
@@ -1720,8 +2640,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
               </td>
             </tr>);
               return rows;
-            });
-            })()}
+            })}
             {plannedMoves.length === 0 && !active && <tr className="naming-empty-row"><td colSpan={3}>Adlandırma planı boş.</td></tr>}
             </tbody>
           </table>
@@ -1744,7 +2663,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
             onSelectTmdbCandidate={(source, row) => proposeTmdbTitle(source, row)}
           />
           {blockingMissingLabels.length > 0 && (
-            <FeedbackNotice role="alert" className="archive-preview-warning" persistent>
+            <FeedbackNotice tone="warning" className="archive-preview-warning" persistent>
               Eksik bileşenler var ({blockingMissingLabels.join(", ")}). İşlem yapabilmek için sağ panelden elle doldurup “Seçili profili güncelle”ye basın veya ilgili bileşenin işaretini kaldırın.
             </FeedbackNotice>
           )}
@@ -1765,6 +2684,12 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                           : "Kompakt Düzen";
                         const updated: CustomNamingProfile = { ...customDraft, folder: nextFolder };
                         setCustomDraft(updated);
+                        const scoped = snapshotGroupOverrides(updated);
+                        if (scoped) {
+                          setProfilesByGroup(scoped);
+                          void liveReplan(updated, undefined, autoProduction, scoped);
+                          return;
+                        }
                         setCustomProfile(updated);
                         try { storeProfile(updated); } catch { /* ignore */ }
                         void liveReplan(updated);
@@ -1781,6 +2706,15 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                     />
                     {" "}MKV iç başlığı eşitle
                   </label>
+                  <label title="Taşıma tamamlandığında oluşturulan dizi/film klasörüne Windows klasör posteri uygular">
+                    <input
+                      type="checkbox"
+                      disabled={pending}
+                      checked={applyFolderPoster}
+                      onChange={(e) => setApplyFolderPoster(e.target.checked)}
+                    />
+                    {" "}Klasör posteri uygula
+                  </label>
                 </>
               )}
             </div>
@@ -1791,24 +2725,19 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                     type="button"
                     aria-label="Tümünü seç / kaldır"
                     disabled={pending || plannedMoves.length === 0}
-                    onClick={() =>
-                      setCheckedRows({
-                        id: archiveBatchId,
-                        sources: checked.length === plannedMoves.length
-                          ? []
-                          : plannedMoves.map(({ source }) => source),
-                      })}
+                    onClick={() => setCheckedRows(checked.length === plannedMoves.length ? [] : undefined)}
                   >
                     <CheckSquare size={13} aria-hidden="true" /> {checked.length === plannedMoves.length && plannedMoves.length > 0 ? "Seçimi kaldır" : "Tümünü seç"}
                   </button>
-                  {checked.length > 0 && (
+                  {uncheckedCount > 0 && (
                     <button
                       type="button"
-                      aria-label="İşaretlileri listeden çıkar"
+                      aria-label="İşaretsizleri listeden çıkar"
+                      title={`Seçilmeyen ${uncheckedCount} dosyayı listeden çıkar`}
                       disabled={pending}
-                      onClick={() => void removeCheckedRows()}
+                      onClick={() => void removeUncheckedRows()}
                     >
-                      <Trash2 size={13} aria-hidden="true" /> Çıkar ({checked.length})
+                      <Trash2 size={13} aria-hidden="true" /> Çıkar ({uncheckedCount})
                     </button>
                   )}
                 </>
@@ -1820,10 +2749,13 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                   setOnline(undefined);
                   setTmdb(undefined);
                   setAnalysis(undefined);
+                  setAppliedEpisodeTitles({});
+                  void liveReplan(customDraft, undefined, autoProduction, profilesByGroup, {});
                   setPreview("Hedef düzenlemeleri ve inceleme sonuçları sıfırlandı; seçili dosyalar listede korundu.");
                 }}><RotateCcw size={13} aria-hidden="true" /> Planı temizle</button>
               <button type="button" aria-label="Listeyi temizle" title="Tüm dosyaları listeden kaldır" disabled={pending || plannedMoves.length === 0}
                 onClick={() => {
+                  detectSeqRef.current += 1;
                   setPlan(undefined);
                   setBatchPlan(undefined);
                   setCollectionMapped([]);
@@ -1840,10 +2772,11 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
               </label>}
               <button className="release-primary" type="button"
                 aria-label={archive ? "Onayla ve uygula" : batchPlan ? "Toplu taşımayı uygula" : "Taşımayı uygula"}
-                disabled={pending || Boolean(activeEdit) || plannedMoves.length === 0 || blockingMissingLabels.length > 0 || productionApprovalRequired}
+                title={plannedMoves.length > 0 && actionableChecked.length === 0 ? "Seçili dosyaların tümü zaten güncel." : undefined}
+                disabled={pending || detectingProduction || Boolean(activeEdit) || plannedMoves.length === 0 || (Boolean(archiveBatchId) && checked.length === 0) || actionableChecked.length === 0 || blockingMissingLabels.length > 0 || productionApprovalRequired}
                 onClick={() => void (batchPlan ? applyBatch() : apply())}>
                 <Check size={14} aria-hidden="true" /> {archive
-                  ? (plannedMoves.length > 0 ? `Onayla ve Uygula (${plannedMoves.length})` : "Onayla ve Uygula")
+                  ? (plannedMoves.length > 0 ? `Onayla ve Uygula (${actionableChecked.length})` : "Onayla ve Uygula")
                   : batchPlan ? "Toplu taşımayı uygula" : "Taşımayı uygula"}
               </button>
             </div>
@@ -1863,41 +2796,54 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
           </div>
           {targetFolders.size === 0 ? <FeedbackNotice tone="info">Klasör ağacını görmek için dosya ekleyin.</FeedbackNotice> :
             <div className="naming-folder-tree">
-              {Array.from(targetFolders, ([folder, seasons]) => (
+              {Array.from(targetFolders)
+                .sort(([folderA, seasonsA], [folderB, seasonsB]) => {
+                  const rootA = folderA.split("/")[0] ?? "";
+                  const rootB = folderB.split("/")[0] ?? "";
+                  const rootCmp = rootA.localeCompare(rootB, "tr", { numeric: true, sensitivity: "base" });
+                  if (rootCmp !== 0) return rootCmp;
+                  const minSeasonA = Math.min(...Array.from(seasonsA.keys()).map((s) => s ?? 9999));
+                  const minSeasonB = Math.min(...Array.from(seasonsB.keys()).map((s) => s ?? 9999));
+                  if (minSeasonA !== minSeasonB) return minSeasonA - minSeasonB;
+                  return folderA.localeCompare(folderB, "tr", { numeric: true, sensitivity: "base" });
+                })
+                .map(([folder, seasons]) => (
                 <section key={folder}>
                   <h3>{folder || "Hedef kök klasör"}</h3>
-                  {Array.from(seasons, ([season, files]) => (
+                  {Array.from(seasons)
+                    .sort(([seasonA], [seasonB]) => (seasonA ?? 9999) - (seasonB ?? 9999))
+                    .map(([season, files]) => (
                     <details className="naming-tree-season" key={season ?? "other"}>
                       <summary>
                         {season === undefined ? "Dosyalar" : `Sezon ${String(season).padStart(2, "0")}`}
                         <span className="naming-count-pill">{files.length} dosya</span>
                       </summary>
-                      <ul>{files.map(({ name, source }) => <li key={source}>{name}</li>)}</ul>
+                      <ul>
+                        {[...files]
+                          .sort((a, b) => a.name.localeCompare(b.name, "tr", { numeric: true, sensitivity: "base" }))
+                          .map(({ name, source }) => <li key={source}>{name}</li>)}
+                      </ul>
                     </details>
                   ))}
                 </section>
               ))}
             </div>}
         </section>}
-      </div>}
+      </div>
+        );
+      })()}
         <FeedbackNotice as="div"
           role="status"
           tone={pending ? "progress" : previewTone}
         >
           <span>{pending && preview.endsWith("…")
             ? preview
-            : action === "lookup" ? "Çevrimiçi bilgiler aranıyor…" : action === "revise" ? "Hedef adı doğrulanıyor…" : action === "inspect" ? "Bölüm ve teknik bilgiler okunuyor…" : action === "batchApply" ? "Dosyalar hedef klasörlere taşınıyor…" :
-              action === "history" ? "Taşıma geçmişi okunuyor…" : action === "undo" ? "Dosya geri taşınıyor…" :
-              action === "apply" ? "Dosya taşınıyor…" : action === "batchPrepare" ? "Dosyalar taranıyor ve plan hazırlanıyor…" :
-              pending ? "Taşıma planı güncelleniyor…" : preview}</span>
-          {!plan && !batchPlan && filePicker && hasOutputFolder && (
-            <button type="button" className="naming-result-folder"
-              disabled={pending} onClick={() => void openNamingResultFolder().catch(() => { /* ignore */ })}>
-              <FolderOpen size={13} aria-hidden="true" /> Klasörü aç
-            </button>
-          )}
+            : action === "lookup" ? "Çevrimiçi yapım bilgileri aranıyor…" : action === "revise" ? "Hedef dosya adı doğrulanıyor…" : action === "inspect" ? `${plannedMoves.length} dosya için bölüm ve teknik bilgiler okunuyor…` : action === "batchApply" ? "Dosyalar hedef klasörlere taşınıyor…" :
+              action === "history" ? "Taşıma geçmişi okunuyor…" : action === "undo" ? "Taşıma işlemi geri alınıyor…" :
+              action === "apply" ? "Dosya hedef klasöre taşınıyor…" : action === "batchPrepare" ? "Seçilen dosyalar taranıyor ve plan hazırlanıyor…" :
+              pending ? "Profil hedeflere uygulanıyor…" : preview}</span>
         </FeedbackNotice>
-      {!plan && !batchPlan && lastMove && (
+      {!filePicker && !plan && !batchPlan && lastMove && (
         <div className="rename-plan action-row">
           <p className="naming-last-move">Son taşıma · {lastMove.target}</p>
           <button type="button" disabled={pending} onClick={() => void undo(lastMove.id, lastMove.transfer)}>

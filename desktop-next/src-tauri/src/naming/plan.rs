@@ -7,7 +7,7 @@ pub struct RenameEntry {
     pub target: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanIssue {
     UnsafeSource,
     UnsafeTarget,
@@ -81,7 +81,8 @@ pub fn check_rename_plan(root: &Path, entries: &[RenameEntry]) -> Vec<Vec<PlanIs
                 Err(_) => issues.push(PlanIssue::UnsafeTarget),
             },
         }
-        if root.join(&target).as_os_str().to_string_lossy().chars().count() > 250 {
+        let component_too_long = target.components().any(|c| c.as_os_str().to_string_lossy().chars().count() > 240);
+        if component_too_long || root.join(&target).as_os_str().to_string_lossy().chars().count() > 1000 {
             issues.push(PlanIssue::TargetTooLong);
         }
         issues

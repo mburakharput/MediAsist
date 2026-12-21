@@ -66,6 +66,8 @@ export default function SubtitleAuditPanel({
   const previewDialog = useRef<HTMLDialogElement>(null);
   const [reviewItems, setReviewItems] = useState<AuditItem[]>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [listHeight, setListHeight] = useState<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
   const [uncheckedIds, setUncheckedIds] = useState<Set<string>>(() => new Set());
   const [checkedManualIds, setCheckedManualIds] = useState<Set<string>>(() => new Set());
@@ -165,7 +167,7 @@ export default function SubtitleAuditPanel({
               : `${items.length} bulgu · ${counts.auto} otomatik düzeltilebilir`}
           </span>
         </div>
-        <div className="action-row">
+        <div className="action-row audit-head-actions">
           {selectedVisible.length > 0 && (
             <button
               type="button"
@@ -179,14 +181,20 @@ export default function SubtitleAuditPanel({
               <Check size={13} aria-hidden="true" /> Seçilileri Düzelt ({selectedVisible.length})
             </button>
           )}
-          <button type="button" disabled={busy || !items.some((item) => item.fix)}
-            aria-haspopup="dialog" onClick={() => {
+          <button
+            type="button"
+            disabled={busy || !items.some((item) => item.fix)}
+            aria-label="Toplu Düzeltme Önizlemesi"
+            title="Toplu Düzeltme Önizlemesi"
+            aria-haspopup="dialog"
+            onClick={() => {
               setIncludeOptional(false);
               setExcludedPreviewIds(new Set());
               setReviewItems(undefined);
               onPreviewOpenChange(true);
-            }}>
-            <Eye size={13} aria-hidden="true" /> Toplu Düzeltme Önizlemesi
+            }}
+          >
+            <Eye size={13} aria-hidden="true" /> <span className="audit-label-full">Toplu Düzeltme Önizlemesi</span><span className="audit-label-short">Önizleme</span>
           </button>
           <button
             type="button"
@@ -197,20 +205,34 @@ export default function SubtitleAuditPanel({
             <Settings2 size={13} aria-hidden="true" /> Eşik Ayarları
           </button>
           {visible.length > PAGE_SIZE && (
-            <>
-              <button type="button" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
-                Önceki bulgular
+            <span className="audit-pager">
+              <button
+                type="button"
+                className="audit-page-btn"
+                aria-label="Önceki bulgular"
+                title="Önceki bulgular"
+                disabled={safePage === 0}
+                onClick={() => setPage(safePage - 1)}
+              >
+                ‹
               </button>
               <span className="naming-count-pill">
                 {start + 1}–{Math.min(visible.length, start + PAGE_SIZE)} / {visible.length}
               </span>
-              <button type="button" disabled={safePage >= maxPage} onClick={() => setPage(safePage + 1)}>
-                Sonraki bulgular
+              <button
+                type="button"
+                className="audit-page-btn"
+                aria-label="Sonraki bulgular"
+                title="Sonraki bulgular"
+                disabled={safePage >= maxPage}
+                onClick={() => setPage(safePage + 1)}
+              >
+                ›
               </button>
-            </>
+            </span>
           )}
-          <button type="button" aria-label="Denetim panelini kapat" onClick={onClose}>
-            <X size={13} aria-hidden="true" /> Kapat
+          <button type="button" className="audit-close-btn" aria-label="Denetim panelini kapat" title="Kapat" onClick={onClose}>
+            <X size={13} aria-hidden="true" /> <span className="audit-label-full">Kapat</span>
           </button>
         </div>
       </div>
@@ -334,7 +356,11 @@ export default function SubtitleAuditPanel({
         ))}
       </div>
 
-      <div className="audit-finding-list">
+      <div
+        ref={listRef}
+        className="audit-finding-list"
+        style={listHeight !== null ? { height: `${listHeight}px`, maxHeight: `${listHeight}px` } : undefined}
+      >
         {pageItems.length === 0 ? (
           <p className="audit-empty-msg">Bu kategoride bekleyen hata bulunamadı.</p>
         ) : (
@@ -353,13 +379,17 @@ export default function SubtitleAuditPanel({
                 <span>{item.timeText}</span>
               </div>
               <div className="audit-detail-col">
-                <div className="audit-desc">{item.desc}</div>
-                {item.evidence && <div className="audit-evidence">{item.evidence}</div>}
-                <div className={`audit-diff${isWhitespaceFinding(item) ? " audit-whitespace-diff" : ""}`}>
-                  <span className="audit-old" title={item.oldPreview}>{isWhitespaceFinding(item) ? auditTextPreview(item.oldPreview) : item.oldPreview}</span>
+                <div
+                  className={`audit-diff${isWhitespaceFinding(item) ? " audit-whitespace-diff" : ""}`}
+                  title={isWhitespaceFinding(item) ? (item.id.startsWith("r-brk-") ? "· boşluk / ⇥ sekme / ↵ satır sonu" : "· boşluk / ⇥ sekme") : undefined}
+                >
+                  <span className="audit-old" title={item.oldPreview}>{isWhitespaceFinding(item) ? auditTextPreview(item.oldPreview, item.id.startsWith("r-brk-")) : item.oldPreview}</span>
                   <span>→</span>
-                  <span className="audit-new" title={item.nextPreview}>{isWhitespaceFinding(item) && item.fix ? auditTextPreview(item.nextPreview) : item.nextPreview}</span>
-                  {isWhitespaceFinding(item) && <span className="audit-whitespace-legend">· boşluk / ⇥ sekme / ↵ satır sonu</span>}
+                  <span className="audit-new" title={item.nextPreview}>{isWhitespaceFinding(item) && item.fix ? auditTextPreview(item.nextPreview, item.id.startsWith("r-brk-")) : item.nextPreview}</span>
+                </div>
+                <div className="audit-meta-col">
+                  <div className="audit-desc" title={item.desc}>{item.desc}</div>
+                  {item.evidence && <div className="audit-evidence" title={item.evidence}>{item.evidence}</div>}
                 </div>
               </div>
               <div className="audit-row-btns">
@@ -385,6 +415,31 @@ export default function SubtitleAuditPanel({
           ))
         )}
       </div>
+      <div
+        className="studio-vertical-splitter audit-panel-splitter"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Denetim listesi yüksekliğini ayarla"
+        title="Sürükleyerek denetim paneli yüksekliğini ayarlayın (çift tık: sıfırla)"
+        onDoubleClick={() => setListHeight(null)}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          const el = listRef.current;
+          if (!el) return;
+          const startY = e.clientY;
+          const startH = el.getBoundingClientRect().height;
+          const onMove = (ev: MouseEvent) => {
+            const next = Math.max(84, Math.min(620, Math.round(startH + (ev.clientY - startY))));
+            setListHeight(next);
+          };
+          const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        }}
+      />
       {previewOpen && reviewItems && (
         <SubtitleFixReview title="Toplu Düzeltme Önizlemesi" cues={cues} items={reviewItems}
           busy={busy} onApplyFixes={onApplyFixes} onClose={closePreview} />
@@ -393,15 +448,21 @@ export default function SubtitleAuditPanel({
         <dialog ref={previewDialog} className="audit-batch-dialog" aria-labelledby="audit-batch-title"
           onCancel={(event) => { event.preventDefault(); closePreview(); }}>
           <header className="audit-batch-head">
-            <h3 id="audit-batch-title">Toplu Düzeltme Önizlemesi</h3>
-            <button type="button" aria-label="Önizlemeyi kapat" onClick={closePreview}>
+            <div className="audit-batch-title-wrap">
+              <Eye size={16} className="audit-batch-head-icon" aria-hidden="true" />
+              <h3 id="audit-batch-title">Toplu Düzeltme Önizlemesi</h3>
+            </div>
+            <button type="button" className="audit-batch-close" aria-label="Önizlemeyi kapat" onClick={closePreview}>
               <X size={15} aria-hidden="true" />
             </button>
           </header>
           <div className="audit-batch-options">
             <label><input type="checkbox" checked={includeOptional} disabled={busy}
               onChange={(event) => setIncludeOptional(event.target.checked)} /> Düzeltme önerisi olan tüm bulguları dahil et</label>
-            <span role="status">{batchPreview.changes.length} satır değişecek · {items.filter((item) => !item.fix).length} bulgu elle incelenmeli</span>
+            <span role="status" className="audit-batch-stats">
+              <span className="audit-batch-pill is-change">{batchPreview.changes.length} satır değişecek</span>
+              <span className="audit-batch-pill is-manual">{items.filter((item) => !item.fix).length} bulgu elle incelenmeli</span>
+            </span>
           </div>
           <div className="audit-batch-table">
             {previewItemsByCue.size ? (
@@ -414,7 +475,7 @@ export default function SubtitleAuditPanel({
                   return (
                     <tr key={cueIndex}>
                       <th scope="row">
-                        <strong>Satır {cueIndex + 1}</strong>
+                        <strong className="audit-batch-line-badge">Satır {cueIndex + 1}</strong>
                         {suggestions.map((item) => (
                           <label key={item.id} className="audit-batch-suggestion">
                             <input type="checkbox" checked={!excludedPreviewIds.has(item.id)} disabled={busy}
@@ -427,28 +488,36 @@ export default function SubtitleAuditPanel({
                                   return next;
                                 });
                               }} />
-                            {item.desc}
+                            <span>{item.desc}</span>
                           </label>
                         ))}
                       </th>
-                      <td><time>{formatTimestampMs(before.start)} – {formatTimestampMs(before.end)}</time><div>{suggestions.some(isWhitespaceFinding) ? auditTextPreview(before.text) : before.text || "(Boş satır)"}</div></td>
+                      <td>
+                        <time>{formatTimestampMs(before.start)} – {formatTimestampMs(before.end)}</time>
+                        <div className="audit-batch-cell-text">{suggestions.some(isWhitespaceFinding) ? auditTextPreview(before.text) : before.text || "(Boş satır)"}</div>
+                      </td>
                       <td>{after ? <>
                         <time>{formatTimestampMs(after.start)} – {formatTimestampMs(after.end)}</time>
-                        <div>{suggestions.some(isWhitespaceFinding) ? auditTextPreview(after.text) : after.text || "(Boş satır)"}</div>
+                        <div className="audit-batch-cell-text">{suggestions.some(isWhitespaceFinding) ? auditTextPreview(after.text) : after.text || "(Boş satır)"}</div>
                         {!change && <span className="audit-batch-unchanged">Değişiklik yok</span>}
-                      </> : <strong>Satır silinecek</strong>}</td>
+                      </> : <span className="audit-batch-delete-badge">Satır silinecek</span>}</td>
                     </tr>
                   );
                 })}</tbody>
               </table>
-            ) : <p>Önizlenecek düzeltme önerisi yok.</p>}
+            ) : <p className="audit-batch-empty">Önizlenecek düzeltme önerisi yok.</p>}
           </div>
           <footer className="audit-batch-footer">
-            <button type="button" onClick={closePreview}>Vazgeç</button>
-            <button type="button" className="release-primary" disabled={busy || batchPreview.changes.length === 0}
-              onClick={() => setReviewItems(batchItems)}>
-              <Check size={13} aria-hidden="true" /> Tek Tek İncele
-            </button>
+            <span className="audit-batch-footer-hint">
+              {batchPreview.changes.length > 0 ? `${batchPreview.changes.length} satır incelemeye hazır` : "Uygulanacak değişiklik seçilmedi"}
+            </span>
+            <div className="audit-batch-footer-actions">
+              <button type="button" onClick={closePreview}>Vazgeç</button>
+              <button type="button" className="release-primary" disabled={busy || batchPreview.changes.length === 0}
+                onClick={() => setReviewItems(batchItems)}>
+                <Check size={13} aria-hidden="true" /> Tek Tek İncele
+              </button>
+            </div>
           </footer>
         </dialog>
       )}

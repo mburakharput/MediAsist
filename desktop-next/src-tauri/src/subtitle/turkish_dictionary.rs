@@ -380,7 +380,7 @@ pub fn inspect_cues_turkish_dictionary(
             }
             let token = m.as_str();
             let norm = lower_tr(token);
-            if matches!(norm.as_str(), "ama" | "ee" | "aa" | "eh" | "vah") {
+            if matches!(norm.as_str(), "ama" | "ee" | "aa" | "eh" | "vah" | "tabii") {
                 continue;
             }
             if protected_names.contains(&norm)

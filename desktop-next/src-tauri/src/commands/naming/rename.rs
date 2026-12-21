@@ -15,7 +15,7 @@ use std::{
     sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{Manager, Runtime, State, WebviewWindow};
+use tauri::{Emitter, Manager, Runtime, State, WebviewWindow};
 
 static NEXT_PLAN: AtomicU64 = AtomicU64::new(1);
 const MAX_BATCH: usize = 500;
@@ -329,11 +329,28 @@ fn is_archive_path(p: &Path) -> bool {
 }
 
 #[cfg(not(debug_assertions))]
+fn emit_archive_extract_progress<R: Runtime>(app: &tauri::AppHandle<R>, arch_abs: &Path) {
+    let ext = arch_abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let label = match ext.as_str() {
+        "rar" => "RAR",
+        "zip" => "ZIP",
+        "7z" => "7Z",
+        _ => "arşiv",
+    };
+    let _ = app.emit("mediasist-naming-progress", format!("Dosyalar {label} arşivinden ayıklanıyor…"));
+}
+
+#[cfg(not(debug_assertions))]
 fn extract_single_archive_to_temp<R: Runtime>(
     app: &tauri::AppHandle<R>,
     arch_abs: &Path,
     rar_tools: Option<&Path>,
 ) -> Option<PathBuf> {
+    emit_archive_extract_progress(app, arch_abs);
     let ext = arch_abs
         .extension()
         .and_then(|e| e.to_str())
@@ -519,7 +536,7 @@ pub async fn prepare_dropped_rename<R: Runtime>(
 ) -> Result<DroppedRenamePlan, AppError> {
     let paths = dropped.take(id).ok_or_else(|| invalid("Dosya seçiminin süresi doldu. Yeniden bırakın."))?;
 
-    if let Some(id) = append_to {
+    if let Some(id) = append_to.as_ref().filter(|_| !paths.is_empty() && paths.iter().all(|p| !is_archive_path(p))).cloned() {
         let plan = append_selected_files(&state, id, &paths, profile, automatic_kind.unwrap_or(false)).await?;
         return Ok(if plan.moves.len() == 1 {
             DroppedRenamePlan::Single { plan: single_preview(plan) }
@@ -561,6 +578,7 @@ pub async fn prepare_dropped_rename<R: Runtime>(
                     ))
             };
             let (folder, all_entries): (PathBuf, Vec<String>) = if let Some(ref first) = rar_first {
+                emit_archive_extract_progress(&app_clone, first);
                 let tools = rar_tools.as_ref().expect("rar tools checked");
                 let extracted = crate::commands::archive::import_rar_at(&app_clone, first, tools)?.folder;
                 let inv = crate::archive::inventory(&extracted, &AtomicBool::new(false))
@@ -621,31 +639,107 @@ pub async fn prepare_dropped_rename<R: Runtime>(
             let mut files = if !videos.is_empty() {
                 videos
             } else {
-                let mut all = all_combined;
+                let mut all: Vec<String> = all_combined
+                    .into_iter()
+                    .filter(|rel| !is_subtitle_path(Path::new(rel)))
+                    .collect();
                 all.sort();
                 all
             };
             files.truncate(500);
             if files.is_empty() {
-                return Err(invalid("Bırakılan klasör veya arşivde işlenebilir dosya bulunamadı."));
+                return Err(invalid("Arşiv Yöneticisi'ne altyazı dosyaları eklenemez; yalnızca medya dosyalarını seçin."));
             }
             Ok::<_, AppError>((folder, files))
         })
         .await
         .map_err(|_| invalid("Bırakılan kaynak çözümlenemedi."))??;
 
-        let plan = prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?;
+        let plan = if let Some(existing_id) = append_to.as_deref() {
+            let new_fulls: Vec<PathBuf> = relative_files.iter().map(|rel| folder.join(rel)).collect();
+            let existing_info = {
+                let stored = state.prepared.lock().map_err(|_| invalid("Taşıma planı okunamadı."))?;
+                stored.as_ref().filter(|p| p.id == existing_id).map(|p| {
+                    let fulls: Vec<PathBuf> = p.items.iter().map(|item| p.root.join(&item.rename.source)).collect();
+                    (p.root.clone(), p.archive_origin.clone(), fulls)
+                })
+            };
+            if let Some((existing_root, existing_origin, existing_fulls)) = existing_info {
+                let merged_origin = existing_origin
+                    .or_else(|| archive_origin.clone())
+                    .or_else(|| Some(existing_root.clone()));
+                let mut existing_names: std::collections::HashSet<String> = existing_fulls
+                    .iter()
+                    .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase()))
+                    .collect();
+                let mut existing_paths: std::collections::HashSet<String> = existing_fulls
+                    .iter()
+                    .map(|p| p.to_string_lossy().to_ascii_lowercase())
+                    .collect();
+                let mut unique_new: Vec<PathBuf> = Vec::new();
+                for p in new_fulls {
+                    let path_key = p.to_string_lossy().to_ascii_lowercase();
+                    let name_key = p.file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase());
+                    if existing_paths.contains(&path_key)
+                        || name_key.as_ref().is_some_and(|n| existing_names.contains(n))
+                    {
+                        continue;
+                    }
+                    existing_paths.insert(path_key);
+                    if let Some(n) = name_key {
+                        existing_names.insert(n);
+                    }
+                    unique_new.push(p);
+                }
+                if unique_new.is_empty() {
+                    return Err(invalid(if relative_files.len() == 1 {
+                        "Uyarı: Bu dosya zaten listede ekli."
+                    } else {
+                        "Uyarı: Seçilen dosyalar zaten listede ekli."
+                    }));
+                }
+                let mut merged_root = existing_root.clone();
+                for p in &unique_new {
+                    let parent = p.parent().unwrap_or(p);
+                    merged_root = common_ancestor_dir(&merged_root, parent)
+                        .ok_or_else(|| invalid("Farklı disk sürücülerindeki arşiv ve klasör dosyaları aynı planda birleştirilemez."))?;
+                }
+                let mut combined: Vec<String> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for p in existing_fulls.into_iter().chain(unique_new.into_iter()) {
+                    let rel = p
+                        .strip_prefix(&merged_root)
+                        .ok()
+                        .and_then(Path::to_str)
+                        .map(|s| s.replace('\\', "/"))
+                        .ok_or_else(|| invalid("Ortak klasör yolu çözümlenemedi."))?;
+                    if seen.insert(rel.to_ascii_lowercase()) {
+                        combined.push(rel);
+                    }
+                }
+                combined.truncate(500);
+                prepare_plan_with_options(merged_root, &state, combined, profile, true, merged_origin, None, automatic_kind.unwrap_or(false)).await?
+            } else {
+                prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?
+            }
+        } else {
+            prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?
+        };
         if plan.moves.len() == 1 {
             return Ok(DroppedRenamePlan::Single { plan: single_preview(plan) });
         }
         return Ok(DroppedRenamePlan::Batch { plan });
     }
 
-    if let [path] = paths.as_slice() {
+    let media_paths: Vec<PathBuf> = paths.into_iter().filter(|p| !is_subtitle_path(p)).collect();
+    if media_paths.is_empty() {
+        return Err(invalid("Arşiv Yöneticisi'ne altyazı dosyaları eklenemez; yalnızca medya dosyalarını seçin."));
+    }
+    if let [path] = media_paths.as_slice() {
         let plan = prepare_single_selection(path, &state, profile, automatic_kind.unwrap_or(false)).await?;
         return Ok(DroppedRenamePlan::Single { plan });
     }
-    let (root, filenames) = batch_selection(&paths)?;
+    let (root, filenames) = batch_selection(&media_paths)?;
     let plan = prepare_plan_with_options(root, &state, filenames, profile, false, None, None, automatic_kind.unwrap_or(false)).await?;
     Ok(DroppedRenamePlan::Batch { plan })
 }
@@ -712,6 +806,7 @@ pub async fn prepare_selected_batch<R: Runtime>(
         let app_clone = app.clone();
         let (folder, relative_files) = tauri::async_runtime::spawn_blocking(move || {
             let folder = if let Some(first) = rar_first {
+                emit_archive_extract_progress(&app_clone, &first);
                 let tools = rar_tools.expect("rar tools checked");
                 crate::commands::archive::import_rar_at(&app_clone, &first, &tools)?.folder
             } else if is_zip {
@@ -774,6 +869,20 @@ pub async fn save_naming_presets<R: Runtime>(
     .map_err(|_| error(ErrorCode::Internal, "Profiller kaydedilemedi.", false))?
 }
 
+fn common_ancestor_dir(a: &Path, b: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    let mut matched = false;
+    for (ca, cb) in a.components().zip(b.components()) {
+        if ca.as_os_str().eq_ignore_ascii_case(cb.as_os_str()) {
+            out.push(ca.as_os_str());
+            matched = true;
+        } else {
+            break;
+        }
+    }
+    if matched && out.is_dir() { Some(out) } else { None }
+}
+
 async fn append_selected_files(
     state: &DevelopmentRenameState,
     id: String,
@@ -781,32 +890,173 @@ async fn append_selected_files(
     profile: DevelopmentProfile,
     automatic_kind: bool,
 ) -> Result<BatchRenamePreview, AppError> {
-    let root = {
+    let (existing_root, existing_archive_origin, existing_full_paths) = {
         let stored = state.prepared.lock().map_err(|_| invalid("Taşıma planı okunamadı."))?;
         let plan = stored.as_ref().filter(|plan| plan.id == id)
             .ok_or_else(|| invalid("Plan değişti. Dosyaları yeniden seçin."))?;
-        if plan.archive_origin.is_some() {
-            return Err(invalid("Arşivden çıkarılan dosyaların planına dışarıdan dosya eklenemez."));
-        }
-        plan.root.clone()
+        let fulls: Vec<PathBuf> = plan
+            .items
+            .iter()
+            .map(|item| plan.root.join(&item.rename.source))
+            .filter(|p| p.is_file())
+            .collect();
+        (plan.root.clone(), plan.archive_origin.clone(), fulls)
     };
-    let names = selected.iter().map(|path| {
-        if !path.is_file() {
-            return Err(invalid("Mevcut plana yalnızca dosya ekleyin."));
+
+    let selected_owned = selected.to_vec();
+    let expanded_new: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || {
+        let is_video = |p: &Path| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "mkv" | "mp4" | "avi" | "mov" | "m4v" | "wmv" | "ts" | "webm" | "flv" | "mpg" | "mpeg"
+                ))
+        };
+        let mut out = Vec::new();
+        for p in selected_owned {
+            if p.is_dir() {
+                let inv = crate::archive::inventory(&p, &AtomicBool::new(false))
+                    .map_err(|_| invalid("Bırakılan klasör taranamadı."))?;
+                let all_dir: Vec<PathBuf> = inv
+                    .entries
+                    .into_iter()
+                    .map(|e| p.join(&e.relative))
+                    .filter(|f| !is_subtitle_path(f))
+                    .collect();
+                let vids: Vec<PathBuf> = all_dir.iter().filter(|f| is_video(f)).cloned().collect();
+                if !vids.is_empty() {
+                    out.extend(vids);
+                } else {
+                    out.extend(all_dir);
+                }
+            } else if p.is_file() && !is_subtitle_path(&p) {
+                out.push(p);
+            }
         }
-        path.strip_prefix(&root).ok().and_then(Path::to_str).map(str::to_owned)
-            .ok_or_else(|| invalid("Mevcut plana kaynak klasöründen veya alt klasörlerinden dosya seçin."))
-    }).collect::<Result<Vec<_>, _>>()?;
-    prepare_plan_with_options(root, state, names, profile, false, None, Some(id), automatic_kind).await
+        Ok::<_, AppError>(out)
+    })
+    .await
+    .map_err(|_| invalid("Eklenen dosyalar çözümlenemedi."))??;
+
+    if expanded_new.is_empty() {
+        return Err(invalid("Arşiv Yöneticisi'ne altyazı dosyaları eklenemez; yalnızca medya dosyalarını seçin."));
+    }
+
+    let total_requested = expanded_new.len();
+    let mut existing_names: std::collections::HashSet<String> = existing_full_paths
+        .iter()
+        .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase()))
+        .collect();
+    let mut existing_paths: std::collections::HashSet<String> = existing_full_paths
+        .iter()
+        .map(|p| p.to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let mut unique_new: Vec<PathBuf> = Vec::new();
+    for p in expanded_new {
+        let path_key = p.to_string_lossy().to_ascii_lowercase();
+        let name_key = p.file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase());
+        if existing_paths.contains(&path_key)
+            || name_key.as_ref().is_some_and(|n| existing_names.contains(n))
+        {
+            continue;
+        }
+        existing_paths.insert(path_key);
+        if let Some(n) = name_key {
+            existing_names.insert(n);
+        }
+        unique_new.push(p);
+    }
+    if unique_new.is_empty() {
+        return Err(invalid(if total_requested == 1 {
+            "Uyarı: Bu dosya zaten listede ekli."
+        } else {
+            "Uyarı: Seçilen dosyalar zaten listede ekli."
+        }));
+    }
+
+    // If all previous files were moved/renamed/deleted on disk, start cleanly from the newly dropped files.
+    if existing_full_paths.is_empty() {
+        let mut new_root = unique_new[0].parent().unwrap_or(&unique_new[0]).to_path_buf();
+        for p in unique_new.iter().skip(1) {
+            let parent = p.parent().unwrap_or(p);
+            new_root = common_ancestor_dir(&new_root, parent)
+                .ok_or_else(|| invalid("Farklı disk sürücülerindeki dosyalar aynı planda birleştirilemez."))?;
+        }
+        let rels = unique_new
+            .into_iter()
+            .map(|p| {
+                p.strip_prefix(&new_root)
+                    .ok()
+                    .and_then(Path::to_str)
+                    .map(|s| s.replace('\\', "/"))
+                    .ok_or_else(|| invalid("Dosya yolu çözümlenemedi."))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return prepare_plan_with_options(new_root, state, rels, profile, true, None, None, automatic_kind).await;
+    }
+
+    // Check if all new files already reside inside existing_root
+    let all_within_existing = unique_new.iter().all(|p| p.strip_prefix(&existing_root).is_ok());
+    if all_within_existing {
+        let names = unique_new
+            .into_iter()
+            .map(|path| {
+                path.strip_prefix(&existing_root)
+                    .ok()
+                    .and_then(Path::to_str)
+                    .map(|s| s.replace('\\', "/"))
+                    .ok_or_else(|| invalid("Dosya yolu çözümlenemedi."))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return prepare_plan_with_options(existing_root, state, names, profile, true, existing_archive_origin, Some(id), automatic_kind).await;
+    }
+
+    // Widen root to common ancestor directory so sibling/other folders on the same drive merge cleanly
+    let mut merged_root = existing_root.clone();
+    for p in &unique_new {
+        let parent = p.parent().unwrap_or(p);
+        merged_root = common_ancestor_dir(&merged_root, parent)
+            .ok_or_else(|| invalid("Farklı disk sürücülerindeki dosyalar aynı planda birleştirilemez."))?;
+    }
+
+    let mut combined: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for p in existing_full_paths.into_iter().chain(unique_new.into_iter()) {
+        let rel = p
+            .strip_prefix(&merged_root)
+            .ok()
+            .and_then(Path::to_str)
+            .map(|s| s.replace('\\', "/"))
+            .ok_or_else(|| invalid("Ortak klasör yolu çözümlenemedi."))?;
+        if seen.insert(rel.to_ascii_lowercase()) {
+            combined.push(rel);
+        }
+    }
+    combined.truncate(500);
+    prepare_plan_with_options(merged_root, state, combined, profile, true, existing_archive_origin, None, automatic_kind).await
+}
+
+fn is_subtitle_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(
+            e.to_ascii_lowercase().as_str(),
+            "srt" | "sub" | "ass" | "ssa" | "vtt" | "idx" | "sup"
+        ))
 }
 
 fn batch_selection(selected: &[PathBuf]) -> Result<(PathBuf, Vec<String>), AppError> {
-    if !(1..=MAX_BATCH).contains(&selected.len()) {
+    let media: Vec<&PathBuf> = selected.iter().filter(|p| !is_subtitle_path(p)).collect();
+    if media.is_empty() {
+        return Err(invalid("Arşiv Yöneticisi'ne altyazı dosyaları eklenemez; yalnızca medya dosyalarını seçin."));
+    }
+    if !(1..=MAX_BATCH).contains(&media.len()) {
         return Err(invalid("Aynı klasörden 1–20 dosya seçin."));
     }
-    let root = selected[0].parent().filter(|root| root.is_absolute())
+    let root = media[0].parent().filter(|root| root.is_absolute())
         .ok_or_else(|| invalid("Dosya klasörü okunamadı."))?;
-    let names = selected.iter().map(|path| {
+    let names = media.into_iter().map(|path| {
         if path.parent() != Some(root) {
             return Err(invalid("Toplu adlandırma için aynı klasörden dosya seçin."));
         }
@@ -1039,12 +1289,14 @@ async fn prepare_plan_with_profiles(
         let stored = state.prepared.lock().map_err(|_| invalid("Taşıma planı okunamadı."))?;
         let plan = stored.as_ref().filter(|plan| &plan.id == id)
             .ok_or_else(|| invalid("Plan değişti. Dosyaları yeniden seçin."))?;
-        plan.items.iter().map(|item| BatchItem {
-            rename: RenameEntry { source: item.rename.source.clone(), target: item.rename.target.clone() },
-            expected: item.expected,
-            journal: item.journal.clone(),
-            rollback_journal: item.rollback_journal.clone(),
-        }).collect::<Vec<_>>()
+        plan.items.iter()
+            .filter(|item| plan.root.join(&item.rename.source).is_file())
+            .map(|item| BatchItem {
+                rename: RenameEntry { source: item.rename.source.clone(), target: item.rename.target.clone() },
+                expected: item.expected,
+                journal: item.journal.clone(),
+                rollback_journal: item.rollback_journal.clone(),
+            }).collect::<Vec<_>>()
     } else {
         Vec::new()
     };
@@ -1139,8 +1391,64 @@ async fn prepare_plan_with_profiles(
             }
         }
 
+        let episode_dedup_key = |source: &str| -> Option<((String, String), bool)> {
+            let p = Path::new(source);
+            let is_video = p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "mkv" | "mp4" | "avi" | "mov" | "wmv" | "m4v" | "ts" | "webm"
+                )
+            });
+            if !is_video {
+                return None;
+            }
+            let meta = crate::naming::filename_metadata(p, crate::naming::NamingKind::Dizi).ok()?;
+            let ep = meta.get("episode").map(|s| s.trim()).filter(|s| !s.is_empty())?.to_ascii_uppercase();
+            let title = meta.get("title").map(|s| s.trim()).filter(|s| !s.is_empty())?;
+            let norm_title: String = title
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(|c| c.to_lowercase())
+                .collect();
+            if norm_title.is_empty() {
+                return None;
+            }
+            let has_ep_title = meta.get("episode_title").is_some_and(|s| !s.trim().is_empty());
+            Some(((norm_title, ep), has_ep_title))
+        };
+        let existing_episodes: HashSet<(String, String)> = previous
+            .iter()
+            .filter_map(|item| episode_dedup_key(&item.rename.source).map(|(k, _)| k))
+            .collect();
+        let mut best_new_episode_idx: std::collections::HashMap<(String, String), (usize, bool)> =
+            std::collections::HashMap::new();
+        for (idx, src) in filenames.iter().enumerate() {
+            if let Some((key, has_ep_title)) = episode_dedup_key(src) {
+                if existing_episodes.contains(&key) {
+                    continue;
+                }
+                match best_new_episode_idx.get(&key) {
+                    None => {
+                        best_new_episode_idx.insert(key, (idx, has_ep_title));
+                    }
+                    Some(&(_, prev_has_title)) if !prev_has_title && has_ep_title => {
+                        best_new_episode_idx.insert(key, (idx, true));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         let mut raw_targets: Vec<(String, String, bool)> = Vec::with_capacity(filenames.len());
-        for (source, mut probed) in filenames.into_iter().zip(probed_tech) {
+        for (idx, (source, mut probed)) in filenames.into_iter().zip(probed_tech).enumerate() {
+            if let Some((key, _)) = episode_dedup_key(&source) {
+                if existing_episodes.contains(&key) {
+                    continue;
+                }
+                if best_new_episode_idx.get(&key).is_some_and(|&(winner, _)| winner != idx) {
+                    continue;
+                }
+            }
             let basename = Path::new(&source)
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -1180,6 +1488,7 @@ async fn prepare_plan_with_profiles(
 
         for (source, mut target, keep_in_source_dir) in raw_targets {
             if keep_in_source_dir
+                && archive_origin.is_none()
                 && let Some(parent) = Path::new(&source).parent().filter(|p| !p.as_os_str().is_empty())
             {
                 target = parent.join(&target).to_string_lossy().replace('\\', "/");
@@ -1204,10 +1513,42 @@ async fn prepare_plan_with_profiles(
             .chain(&entries).map(|entry| RenameEntry {
                 source: entry.source.clone(), target: entry.target.clone(),
             }).collect();
-        if check_rename_plan(&root, &all_entries)
-            .iter().any(|issues| !issues.is_empty())
+        let plan_issues = check_rename_plan(&root, &all_entries);
+        let dest_root = archive_origin.as_deref().unwrap_or(&root);
+        let effective_issues = |entry: &RenameEntry, issues: &[crate::naming::PlanIssue]| -> Vec<crate::naming::PlanIssue> {
+            use crate::naming::PlanIssue;
+            let mut filtered: Vec<PlanIssue> = issues
+                .iter()
+                .filter(|issue| **issue != PlanIssue::TargetTooLong)
+                .cloned()
+                .collect();
+            if dest_root.join(&entry.target).as_os_str().to_string_lossy().chars().count() > 1000 {
+                filtered.push(PlanIssue::TargetTooLong);
+            }
+            filtered
+        };
+        if let Some((entry, issues)) = all_entries
+            .iter()
+            .zip(plan_issues.iter())
+            .map(|(entry, issues)| (entry, effective_issues(entry, issues)))
+            .find(|(_, issues)| !issues.is_empty())
         {
-            return Err(error(ErrorCode::Conflict, "Kaynak veya hedef taşıma için uygun değil.", false));
+            use crate::naming::PlanIssue;
+            let message = if issues.contains(&PlanIssue::TargetTooLong) {
+                let len = dest_root.join(&entry.target).as_os_str().to_string_lossy().chars().count();
+                format!("Hedef yol çok uzun ({len} krk). Sezon stilini 'S01' gibi daha kısa bir biçim yapın veya üst klasörü kısaltın.")
+            } else if issues.contains(&PlanIssue::ExistingTarget) {
+                "Hedef konumda aynı adda bir dosya zaten var.".to_owned()
+            } else if issues.contains(&PlanIssue::DuplicateTarget) {
+                "Birden fazla dosya aynı hedef adına denk geliyor.".to_owned()
+            } else if issues.contains(&PlanIssue::MissingSource) {
+                "Kaynak dosyalardan biri artık bulunamıyor.".to_owned()
+            } else if issues.contains(&PlanIssue::BlockedParent) {
+                "Hedef klasör adıyla aynı adda bir dosya bulunuyor.".to_owned()
+            } else {
+                "Kaynak veya hedef taşıma için uygun değil.".to_owned()
+            };
+            return Err(error(ErrorCode::Conflict, &message, false));
         }
         if let Some(origin) = &archive_origin {
             for entry in &entries { check_archive_destination(origin, &entry.target, false)?; }
@@ -1430,8 +1771,14 @@ pub async fn fetch_candidate_poster_preview(poster_url: String) -> Result<String
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveSeriesYearsDto {
     pub matched_title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turkish_title: Option<String>,
     pub provider: Option<String>,
     pub provider_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imdb_id: Option<String>,
     pub production_kind: Option<&'static str>,
     pub classification_evidence: Option<String>,
     pub identity_matched: bool,
@@ -1470,9 +1817,26 @@ fn documentary_genre(show: &serde_json::Value) -> bool {
 }
 
 #[cfg(any(test, not(debug_assertions)))]
+fn animation_genre(show: &serde_json::Value) -> bool {
+    show["genres"].as_array().is_some_and(|genres| genres.iter().any(|genre| {
+        genre.as_str().or_else(|| genre["name"].as_str())
+            .is_some_and(|name| {
+                name.eq_ignore_ascii_case("animation")
+                    || name.eq_ignore_ascii_case("anime")
+                    || name.eq_ignore_ascii_case("animasyon")
+            })
+            || genre["id"].as_u64() == Some(16)
+    })) || show["Genre"].as_str().is_some_and(|genres| genres.split(',').any(|name| {
+        let t = name.trim();
+        t.eq_ignore_ascii_case("animation") || t.eq_ignore_ascii_case("anime")
+    }))
+}
+
+#[cfg(any(test, not(debug_assertions)))]
 fn classify_production(show: &serde_json::Value) -> &'static str {
     let kind = show["type"].as_str().unwrap_or("").to_ascii_lowercase();
     if kind == "documentary" || documentary_genre(show) { "Belgesel" }
+    else if kind == "animation" || animation_genre(show) { "Animasyon" }
     else if matches!(kind.as_str(), "miniseries" | "mini-series" | "mini series" | "limited series") { "Mini Dizi" }
     else { "Dizi" }
 }
@@ -1494,10 +1858,108 @@ fn classification_evidence(show: &serde_json::Value, provider: &str) -> Option<S
     } else { None }
 }
 
-#[cfg(not(debug_assertions))]
+#[allow(dead_code)]
+fn normalized_title_key(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars().flat_map(char::to_lowercase) {
+        match ch {
+            'æ' => out.push_str("ae"),
+            'œ' => out.push_str("oe"),
+            'ß' => out.push_str("ss"),
+            'þ' => out.push_str("th"),
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
+            'í' | 'ì' | 'î' | 'ï' | 'ı' | 'ī' | 'ĭ' | 'į' => out.push('i'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => out.push('o'),
+            'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => out.push('u'),
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
+            'ğ' | 'ĝ' | 'ġ' | 'ģ' => out.push('g'),
+            'ş' | 'ś' | 'ŝ' | 'š' => out.push('s'),
+            'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
+            'ý' | 'ÿ' | 'ŷ' => out.push('y'),
+            'ð' | 'đ' | 'ď' => out.push('d'),
+            'ł' | 'ĺ' | 'ļ' | 'ľ' => out.push('l'),
+            'ž' | 'ź' | 'ż' => out.push('z'),
+            'ř' | 'ŕ' | 'ŗ' => out.push('r'),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn core_title_key(text: &str) -> String {
+    let head = text
+        .split(" - ")
+        .next()
+        .and_then(|s| s.split(" – ").next())
+        .and_then(|s| s.split(" — ").next())
+        .and_then(|s| s.split(": ").next())
+        .unwrap_or(text);
+    normalized_title_key(head)
+}
+
+#[allow(dead_code)]
 fn same_production_title(value: &str, title: &str) -> bool {
-    let normalized = |text: &str| text.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
-    !title.is_empty() && normalized(value) == normalized(title)
+    !title.is_empty() && normalized_title_key(value) == normalized_title_key(title)
+}
+
+#[allow(dead_code)]
+fn titles_refer_to_same_show(a: &str, b: &str) -> bool {
+    let norm_a = normalized_title_key(a);
+    let norm_b = normalized_title_key(b);
+    if norm_a.is_empty() || norm_b.is_empty() {
+        return false;
+    }
+    if norm_a == norm_b {
+        return true;
+    }
+    let core_a = core_title_key(a);
+    let core_b = core_title_key(b);
+    if core_a.len() >= 4 && core_a == core_b {
+        return true;
+    }
+    if (core_a.len() >= 5 && norm_b.starts_with(&core_a))
+        || (core_b.len() >= 5 && norm_a.starts_with(&core_b))
+    {
+        return true;
+    }
+    if (norm_a.starts_with(&norm_b) && norm_b.len() >= 5)
+        || (norm_b.starts_with(&norm_a) && norm_a.len() >= 5)
+    {
+        return true;
+    }
+    if (norm_a.ends_with(&norm_b) && norm_b.len() >= 6)
+        || (norm_b.ends_with(&norm_a) && norm_a.len() >= 6)
+    {
+        return true;
+    }
+    false
+}
+
+#[allow(dead_code)]
+fn is_same_cross_provider_candidate(
+    a_title: &str,
+    a_orig: Option<&str>,
+    a_year: &str,
+    b_title: &str,
+    b_orig: Option<&str>,
+    b_year: &str,
+) -> bool {
+    if a_year.is_empty() || b_year.is_empty() || a_year != b_year {
+        return false;
+    }
+    let a_names = [Some(a_title), a_orig];
+    let b_names = [Some(b_title), b_orig];
+    for na in a_names.into_iter().flatten() {
+        for nb in b_names.into_iter().flatten() {
+            if titles_refer_to_same_show(na, nb) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -1509,6 +1971,35 @@ fn production_classifier_does_not_infer_miniseries_from_one_season() {
     assert_eq!(classify_production(&serde_json::json!({"type":"Miniseries"})), "Mini Dizi");
     assert_eq!(classify_production(&serde_json::json!({"genres":[{"id":99}],"type":"Miniseries"})), "Belgesel");
     assert!(documentary_genre(&serde_json::json!({"Genre":"Drama, Documentary"})));
+}
+
+#[cfg(test)]
+#[test]
+fn cross_provider_dedup_merges_localized_same_year_show_and_keeps_distinct_remakes() {
+    assert!(is_same_cross_provider_candidate(
+        "Maxton Hall - Aramızdaki Dünya",
+        Some("Maxton Hall - Die Welt zwischen uns"),
+        "2024",
+        "Maxton Hall",
+        None,
+        "2024",
+    ));
+    assert!(titles_refer_to_same_show(
+        "Maxton Hall - Die Welt zwischen uns",
+        "Maxton Hall The World Between Us",
+    ));
+    assert!(titles_refer_to_same_show(
+        "Maxton Hall - Die Welt zwischen uns",
+        "Die Welt zwischen uns",
+    ));
+    assert!(!is_same_cross_provider_candidate(
+        "The Office",
+        None,
+        "2001",
+        "The Office",
+        None,
+        "2005",
+    ));
 }
 
 #[cfg(not(debug_assertions))]
@@ -1580,8 +2071,11 @@ fn parse_tvmaze_show_years(show: &serde_json::Value, fallback_title: &str) -> Ar
         .collect();
     ArchiveSeriesYearsDto {
         matched_title: show["name"].as_str().unwrap_or(fallback_title).to_owned(),
+        original_title: None,
+        turkish_title: None,
         provider: Some("tvmaze".into()),
         provider_id: show["id"].as_u64(),
+        imdb_id: show.pointer("/externals/imdb").and_then(|v| v.as_str()).filter(|id| valid_imdb_id(id)).map(str::to_owned),
         production_kind: Some(classify_production(show)),
         classification_evidence: classification_evidence(show, "TVmaze"),
         identity_matched: show["name"].as_str().is_some_and(|name| same_production_title(name, fallback_title)),
@@ -1671,6 +2165,16 @@ fn add_verified_series_countries(
         && let Some(show) = found["tv_results"].as_array().and_then(|rows| rows.first())
     {
         result.production_countries = country_values(show, "origin_country", None);
+        if (result.production_kind == Some("Dizi") || result.classification_evidence.is_none())
+            && let Some(tmdb_id) = show["id"].as_u64()
+            && let Ok(details) = tmdb_get_json(&format!("/tv/{tmdb_id}"), token)
+        {
+            let tmdb_kind = classify_production(&details);
+            if tmdb_kind != "Dizi" || result.classification_evidence.is_none() {
+                result.production_kind = Some(tmdb_kind);
+                result.classification_evidence = classification_evidence(&details, "TMDB");
+            }
+        }
     }
     if result.production_countries.is_empty()
         && let Some((imdb, key)) = imdb_id.zip(omdb_key)
@@ -1695,9 +2199,37 @@ fn omdb_countries(production: &serde_json::Value) -> Vec<String> {
 }
 
 #[cfg(not(debug_assertions))]
+fn tmdb_english_title(val: &serde_json::Value, orig_field: &str, trans_field: &str) -> Option<String> {
+    if val["original_language"].as_str() == Some("en")
+        && let Some(orig) = val[orig_field].as_str().map(str::trim).filter(|s| !s.is_empty())
+    {
+        return Some(orig.to_owned());
+    }
+    let rows = val.pointer("/translations/translations")?.as_array()?;
+    let pick = |country: Option<&str>| {
+        rows.iter().find_map(|row| {
+            if row["iso_639_1"].as_str() != Some("en") {
+                return None;
+            }
+            if let Some(cc) = country
+                && row["iso_3166_1"].as_str() != Some(cc)
+            {
+                return None;
+            }
+            row.pointer(&format!("/data/{trans_field}"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+    };
+    pick(Some("US")).or_else(|| pick(None))
+}
+
+#[cfg(not(debug_assertions))]
 fn fetch_tmdb_by_id(tv_id: u64, token: &str, fallback_title: &str) -> Result<ArchiveSeriesYearsDto, AppError> {
     use std::collections::HashMap;
-    let show = tmdb_get_json(&format!("/tv/{tv_id}?language=tr-TR"), token)?;
+    let show = tmdb_get_json(&format!("/tv/{tv_id}?language=tr-TR&append_to_response=external_ids,translations"), token)?;
     let first: String = show["first_air_date"].as_str().unwrap_or("").chars().take(4).collect();
     let last: String = show["last_air_date"].as_str().unwrap_or("").chars().take(4).collect();
     let mut season_years: HashMap<String, [String; 2]> = HashMap::new();
@@ -1723,10 +2255,27 @@ fn fetch_tmdb_by_id(tv_id: u64, token: &str, fallback_title: &str) -> Result<Arc
     } else {
         series_first.clone()
     };
-    Ok(ArchiveSeriesYearsDto {
-        matched_title: show["name"].as_str().or_else(|| show["original_name"].as_str()).unwrap_or(fallback_title).to_owned(),
+    let tr_name = show["name"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let orig_name = show["original_name"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let en_name = tmdb_english_title(&show, "original_name", "name");
+    let matched_title = en_name
+        .or_else(|| orig_name.map(str::to_owned))
+        .or_else(|| tr_name.map(str::to_owned))
+        .unwrap_or_else(|| fallback_title.to_owned());
+    let original_title = orig_name
+        .filter(|s| !same_production_title(s, &matched_title))
+        .map(str::to_owned);
+    let turkish_title = tr_name
+        .filter(|s| !same_production_title(s, &matched_title))
+        .map(str::to_owned);
+    let mut result = ArchiveSeriesYearsDto {
+        matched_title,
+        original_title,
+        turkish_title,
         provider: Some("tmdb".into()),
         provider_id: Some(tv_id),
+        imdb_id: show.pointer("/external_ids/imdb_id").and_then(|v| v.as_str())
+            .filter(|id| valid_imdb_id(id)).map(str::to_owned),
         production_kind: Some(classify_production(&show)),
         classification_evidence: classification_evidence(&show, "TMDB"),
         identity_matched: ["name", "original_name"].iter().any(|field| show[*field].as_str().is_some_and(|name| same_production_title(name, fallback_title))),
@@ -1738,7 +2287,7 @@ fn fetch_tmdb_by_id(tv_id: u64, token: &str, fallback_title: &str) -> Result<Arc
         poster_url: show["poster_path"]
             .as_str()
             .filter(|p| p.starts_with('/'))
-            .map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
+            .map(|p| format!("https://image.tmdb.org/t/p/w500{p}")),
         detail: {
             let genres = show["genres"]
                 .as_array()
@@ -1761,13 +2310,56 @@ fn fetch_tmdb_by_id(tv_id: u64, token: &str, fallback_title: &str) -> Result<Arc
                 .join(" · ")
         },
         overview: plain_show_overview(show["overview"].as_str().unwrap_or("")),
-    })
+    };
+    maybe_promote_miniseries_from_imdb(&mut result);
+    Ok(result)
+}
+
+#[cfg(not(debug_assertions))]
+fn maybe_promote_miniseries_from_imdb(result: &mut ArchiveSeriesYearsDto) {
+    if result.production_kind != Some("Dizi") || result.season_years.len() > 1 {
+        return;
+    }
+    let Some(imdb_id) = result.imdb_id.as_deref().filter(|id| valid_imdb_id(id)) else {
+        return;
+    };
+    let url = format!("https://v3.sg.media-imdb.com/suggestion/t/{imdb_id}.json");
+    let Ok(resp) = crate::winhttp::https_get(
+        &url,
+        &["v3.sg.media-imdb.com"],
+        &[("Accept", "application/json")],
+        3_500,
+        256 * 1024,
+    ) else {
+        return;
+    };
+    if resp.status != 200 {
+        return;
+    }
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&resp.body) else {
+        return;
+    };
+    let Some(items) = json["d"].as_array() else {
+        return;
+    };
+    let is_mini = items.iter().any(|item| {
+        if item["id"].as_str() != Some(imdb_id) {
+            return false;
+        }
+        let qid = item["qid"].as_str().unwrap_or("").to_ascii_lowercase();
+        let q = item["q"].as_str().unwrap_or("").to_ascii_lowercase();
+        qid == "tvminiseries" || q.contains("mini-series") || q.contains("mini series")
+    });
+    if is_mini {
+        result.production_kind = Some("Mini Dizi");
+        result.classification_evidence = Some("IMDb: Mini Dizi".to_owned());
+    }
 }
 
 #[cfg(not(debug_assertions))]
 fn film_result(title: String, year: String) -> ArchiveSeriesYearsDto {
     ArchiveSeriesYearsDto {
-        matched_title: title, provider: None, provider_id: None, production_kind: Some("Film"),
+        matched_title: title, original_title: None, turkish_title: None, provider: None, provider_id: None, imdb_id: None, production_kind: Some("Film"),
         classification_evidence: None, identity_matched: false,
         production_countries: Vec::new(),
         series_first_year: year.clone(), series_last_year: year, season_years: Default::default(),
@@ -1783,21 +2375,36 @@ fn film_year(value: &str) -> String {
 
 #[cfg(not(debug_assertions))]
 fn fetch_tmdb_film(id: u64, token: &str, title: &str) -> Result<ArchiveSeriesYearsDto, AppError> {
-    let movie = tmdb_get_json(&format!("/movie/{id}?language=tr-TR"), token)?;
+    let movie = tmdb_get_json(&format!("/movie/{id}?language=tr-TR&append_to_response=translations"), token)?;
+    let tr_title = movie["title"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let orig_title = movie["original_title"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let en_title = tmdb_english_title(&movie, "original_title", "title");
+    let matched = en_title
+        .or_else(|| orig_title.map(str::to_owned))
+        .or_else(|| tr_title.map(str::to_owned))
+        .unwrap_or_else(|| title.to_owned());
     let mut result = film_result(
-        movie["title"].as_str().filter(|text| !text.is_empty()).unwrap_or(title).into(),
+        matched,
         film_year(movie["release_date"].as_str().unwrap_or("")),
     );
     result.production_countries = country_values(&movie, "production_countries", Some("iso_3166_1"));
     result.provider = Some("tmdbMovie".into());
     result.provider_id = Some(id);
+    result.original_title = orig_title
+        .filter(|s| !same_production_title(s, &result.matched_title))
+        .map(str::to_owned);
+    result.turkish_title = tr_title
+        .filter(|s| !same_production_title(s, &result.matched_title))
+        .map(str::to_owned);
+    result.imdb_id = movie["imdb_id"].as_str().filter(|id| valid_imdb_id(id)).map(str::to_owned);
     result.identity_matched = ["title", "original_title"].iter().any(|field| movie[*field].as_str().is_some_and(|name| same_production_title(name, title)));
     if documentary_genre(&movie) { result.production_kind = Some("Belgesel"); }
+    else if animation_genre(&movie) { result.production_kind = Some("Animasyon"); }
     if movie["genres"].as_array().is_some_and(|genres| !genres.is_empty()) {
         result.classification_evidence = Some(format!("TMDB: {}", result.production_kind.unwrap_or("Film")));
     }
     result.poster_url = movie["poster_path"].as_str().filter(|path| path.starts_with('/'))
-        .map(|path| format!("https://image.tmdb.org/t/p/w342{path}"));
+        .map(|path| format!("https://image.tmdb.org/t/p/w500{path}"));
     let genres = movie["genres"].as_array().into_iter().flatten()
         .filter_map(|genre| genre["name"].as_str()).collect::<Vec<_>>().join(", ");
     let rating = movie["vote_average"].as_f64().filter(|rating| *rating > 0.0)
@@ -1828,18 +2435,26 @@ fn lookup_archive_film(
             let filter = if year.is_empty() { String::new() } else { format!("&year={}", url_encode_component(year)) };
             let query = format!("/search/movie?query={}&language=tr-TR{filter}", url_encode_component(title));
             if let Ok(found) = tmdb_get_json(&query, token) {
-                let normalized = |name: &str| name.chars().filter(|ch| ch.is_alphanumeric())
-                    .flat_map(char::to_lowercase).collect::<String>();
-                let key = normalized(title);
+                let key = normalized_title_key(title);
                 let movies: Vec<_> = found["results"].as_array().into_iter().flatten().take(16).collect();
                 let exact: Vec<_> = movies.iter().copied().filter(|movie| {
                     ["title", "original_title"].into_iter().any(|field| movie[field].as_str()
-                        .is_some_and(|name| normalized(name) == key))
+                        .is_some_and(|name| normalized_title_key(name) == key))
                 }).collect();
                 if let [movie] = exact.as_slice()
                     && let Some(id) = movie["id"].as_u64()
                     && let Ok(result) = fetch_tmdb_film(id, token, title)
                 { return Ok(result); }
+                if exact.is_empty()
+                    && let [movie] = movies.as_slice()
+                    && !year.is_empty()
+                    && film_year(movie["release_date"].as_str().unwrap_or("")) == year
+                    && let Some(id) = movie["id"].as_u64()
+                    && let Ok(mut result) = fetch_tmdb_film(id, token, title)
+                {
+                    result.identity_matched = true;
+                    return Ok(result);
+                }
                 let mut result = film_result(title.into(), String::new());
                 result.candidates = (if exact.is_empty() { movies } else { exact }).into_iter().filter_map(|movie| {
                     Some(YearLookupCandidateDto {
@@ -1871,9 +2486,11 @@ fn lookup_archive_film(
                 movie[field].as_str().filter(|value| !value.is_empty() && *value != "N/A"))
                 .chain(std::iter::once("OMDb")).collect::<Vec<_>>().join(" · ");
             result.provider = Some("omdbMovie".into());
+            result.imdb_id = movie["imdbID"].as_str().filter(|id| valid_imdb_id(id)).map(str::to_owned);
             result.provider_id = movie["imdbID"].as_str().and_then(|id| id.strip_prefix("tt")).and_then(|id| id.parse().ok());
             result.identity_matched = movie["Title"].as_str().is_some_and(|name| same_production_title(name, title));
             if documentary_genre(&movie) { result.production_kind = Some("Belgesel"); }
+            else if animation_genre(&movie) { result.production_kind = Some("Animasyon"); }
             if movie["Genre"].as_str().is_some_and(|genre| !genre.is_empty() && genre != "N/A") {
                 result.classification_evidence = Some(format!("OMDb: {}", result.production_kind.unwrap_or("Film")));
             }
@@ -1881,6 +2498,92 @@ fn lookup_archive_film(
             result.overview = movie["Plot"].as_str().filter(|plot| *plot != "N/A").unwrap_or("").to_owned();
             result.poster_url = movie["Poster"].as_str().filter(|url| url.starts_with("https://m.media-amazon.com/images/")).map(str::to_owned);
             return Ok(result);
+        }
+    }
+    if imdb.is_none() && !title.is_empty() {
+        let queries: Vec<String> = if year.is_empty() {
+            vec![title.to_owned()]
+        } else {
+            vec![format!("{title} {year}"), title.to_owned()]
+        };
+        let normalized = |name: &str| {
+            name.chars()
+                .filter(|ch| ch.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        };
+        let key = normalized(title);
+        let is_movie_item = |item: &serde_json::Value| {
+            let qid = item["qid"].as_str().unwrap_or("");
+            let q_label = item["q"].as_str().unwrap_or("");
+            matches!(qid, "movie" | "tvMovie" | "short" | "video")
+                || q_label.eq_ignore_ascii_case("feature")
+                || q_label.eq_ignore_ascii_case("TV movie")
+        };
+        let target_year: Option<i64> = year.parse().ok();
+        for q in queries {
+            let url = format!(
+                "https://v3.sg.media-imdb.com/suggestion/x/{}.json",
+                url_encode_component(&q)
+            );
+            if let Ok(response) = https_get(
+                &url,
+                &["v3.sg.media-imdb.com"],
+                &[("Accept", "application/json")],
+                6_000,
+                512 * 1024,
+            ) && response.status == 200
+                && let Ok(json) = serde_json::from_slice::<serde_json::Value>(&response.body)
+                && let Some(items) = json["d"].as_array()
+            {
+                let movie_matches: Vec<&serde_json::Value> = items
+                    .iter()
+                    .filter(|item| {
+                        is_movie_item(item)
+                            && item["id"].as_str().is_some_and(valid_imdb_id)
+                            && item["l"].as_str().is_some_and(|name| normalized(name) == key)
+                    })
+                    .collect();
+                let matched = movie_matches
+                    .iter()
+                    .copied()
+                    .find(|item| {
+                        year.is_empty()
+                            || item["y"].as_u64().map(|y| y.to_string()).as_deref() == Some(year)
+                    })
+                    .or_else(|| {
+                        target_year.and_then(|ty| {
+                            movie_matches.iter().copied().find(|item| {
+                                item["y"].as_u64().map_or(true, |y| (y as i64 - ty).abs() <= 1)
+                            })
+                        })
+                    });
+                if let Some(movie) = matched {
+                    let matched_title = movie["l"].as_str().unwrap_or(title).to_owned();
+                    let matched_year = movie["y"]
+                        .as_u64()
+                        .map(|y| y.to_string())
+                        .unwrap_or_else(|| year.to_owned());
+                    let imdb_str = movie["id"].as_str().unwrap_or("");
+                    let mut result = film_result(matched_title, matched_year);
+                    result.provider = Some("imdbMovie".into());
+                    result.imdb_id = Some(imdb_str.to_owned());
+                    result.provider_id = imdb_str.strip_prefix("tt").and_then(|s| s.parse().ok());
+                    result.identity_matched = true;
+                    result.classification_evidence = Some("IMDb: Film".into());
+                    let cast = movie["s"].as_str().unwrap_or("").trim();
+                    result.detail = if cast.is_empty() {
+                        "Film · IMDb".into()
+                    } else {
+                        format!("{cast} · IMDb")
+                    };
+                    result.poster_url = movie["i"]["imageUrl"]
+                        .as_str()
+                        .filter(|u| u.starts_with("https://m.media-amazon.com/images/"))
+                        .map(|u| u.replace("._V1_.jpg", "._V1_UX360_.jpg"));
+                    return Ok(result);
+                }
+            }
         }
     }
     if imdb.is_none() && !year.is_empty() {
@@ -1910,7 +2613,7 @@ pub async fn lookup_archive_series_years<R: Runtime>(
 
     let movie = movie.unwrap_or(false);
     let failure = || error(ErrorCode::Io, "Yapım bilgileri alınamadı.", true);
-    let (title, file_year) = if let Some(id) = id {
+    let (title, alt_title, file_year) = if let Some(id) = id {
         let source = {
             let store = state.prepared.lock().map_err(|_| failure())?;
             let plan = store.as_ref().filter(|plan| plan.id == id)
@@ -1932,15 +2635,20 @@ pub async fn lookup_archive_series_years<R: Runtime>(
                 .ok_or_else(|| invalid("Planlanan dosya bulunamadı."))?
         };
         let metadata = naming_lookup_metadata(&state, &id, &source, !movie)?;
-        (metadata["title"].trim().to_owned(), metadata["year"].trim().to_owned())
+        let alt = metadata
+            .get("alt_title")
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        (metadata["title"].trim().to_owned(), alt, metadata["year"].trim().to_owned())
     } else {
-        let title = title.as_deref().unwrap_or("").trim();
-        if title.is_empty() || title.len() > 256 || title.chars().any(char::is_control) {
+        let raw_title = title.as_deref().unwrap_or("").trim();
+        if raw_title.is_empty() || raw_title.len() > 256 || raw_title.chars().any(char::is_control) {
             return Err(invalid("Arama için geçerli bir dizi adı girin."));
         }
+        let (primary, alt) = crate::naming::metadata::split_aka_title(raw_title);
         let year = year.as_deref().unwrap_or("").trim();
         let year = if year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit()) { year } else { "" };
-        (title.to_owned(), year.to_owned())
+        (primary, alt, year.to_owned())
     };
     let tmdb_token = crate::commands::release_preferences::settings_path(&app, "tmdb.dpapi")
         .ok()
@@ -1955,7 +2663,18 @@ pub async fn lookup_archive_series_years<R: Runtime>(
     let omdb_key = crate::commands::archive::load_stored_omdb_key(&app);
     tauri::async_runtime::spawn_blocking(move || {
         if movie {
-            return lookup_archive_film(&title, &file_year, clean_imdb.as_deref(), selected_id, tmdb_token.as_deref(), omdb_key.as_deref());
+            let primary = lookup_archive_film(&title, &file_year, clean_imdb.as_deref(), selected_id, tmdb_token.as_deref(), omdb_key.as_deref());
+            if selected_id.is_none()
+                && clean_imdb.is_none()
+                && let Some(alt) = alt_title.as_deref()
+                && (primary.is_err() || primary.as_ref().is_ok_and(|r| r.provider.is_none()))
+            {
+                let fallback = lookup_archive_film(alt, &file_year, None, None, tmdb_token.as_deref(), omdb_key.as_deref());
+                if fallback.as_ref().is_ok_and(|r| r.provider.is_some() || !r.candidates.is_empty()) {
+                    return fallback;
+                }
+            }
+            return primary;
         }
         // 1. Explicit candidate chosen by the user
         if let (Some(src), Some(cid)) = (selected_source.as_deref(), selected_id) {
@@ -1992,84 +2711,144 @@ pub async fn lookup_archive_series_years<R: Runtime>(
             return Err(invalid("Dosya adından yapım adı çıkarılamadı."));
         }
 
-        // 3. Stage 1: TVmaze search
-        let mut candidates: Vec<YearLookupCandidateDto> = Vec::new();
-        let mut tvmaze_search_ok = false;
-        let mut tmdb_search_ok = false;
-        let mut seen_keys: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-        let tv_url = format!("https://api.tvmaze.com/search/shows?q={}", url_encode_component(&title));
-        if let Ok(resp) = https_get(&tv_url, &["api.tvmaze.com"], &[], 8_000, 512 * 1024)
-            && resp.status == 200
-            && let Ok(arr) = serde_json::from_slice::<Vec<serde_json::Value>>(&resp.body)
-        {
-            tvmaze_search_ok = true;
-            for item in arr.into_iter().take(8) {
-                let show = &item["show"];
-                let Some(sid) = show["id"].as_u64() else { continue };
-                let Some(name) = show["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { continue };
-                let yr: String = show["premiered"].as_str().unwrap_or("").chars().take(4).collect();
-                let country = show.pointer("/network/country/code")
-                    .or_else(|| show.pointer("/webChannel/country/code"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let net = show.pointer("/network/name")
-                    .or_else(|| show.pointer("/webChannel/name"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let detail = [country, net].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-                let poster_url = show
-                    .pointer("/image/medium")
-                    .or_else(|| show.pointer("/image/original"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.replace("http://", "https://"))
-                    .filter(|s| s.starts_with("https://static.tvmaze.com/"));
-                seen_keys.insert((name.to_lowercase(), yr.clone()));
-                candidates.push(YearLookupCandidateDto {
-                    source: "tvmaze".into(),
-                    id: sid,
-                    title: name.to_owned(),
-                    year: yr,
-                    detail,
-                    poster_url,
-                });
-            }
-        }
+        // 3. Stage 1 & 2: TMDB (preferred) + TVmaze candidate search (with cross-provider dedup & A.K.A. fallback)
+        type TaggedCandidate = (YearLookupCandidateDto, Option<String>);
+        let collect_candidates = |query_title: &str| -> (Vec<TaggedCandidate>, bool, bool) {
+            let mut found: Vec<TaggedCandidate> = Vec::new();
+            let mut tv_ok = false;
+            let mut tmdb_ok = false;
+            let mut seen_keys: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
 
-        // 4. Stage 2: TMDB fallback / enrichment
-        if let Some(token) = tmdb_token.as_deref()
-            && let Ok(val) = tmdb_get_json(
-                &format!("/search/tv?query={}&language=tr-TR", url_encode_component(&title)),
-                token,
-            )
-            && let Some(rows) = val["results"].as_array()
-        {
-            tmdb_search_ok = true;
-            for row in rows.iter().take(8) {
-                let Some(tid) = row["id"].as_u64() else { continue };
-                let Some(name) = row["name"].as_str().or_else(|| row["original_name"].as_str()).map(str::trim).filter(|s| !s.is_empty()) else { continue };
-                let yr: String = row["first_air_date"].as_str().unwrap_or("").chars().take(4).collect();
-                let key = (name.to_lowercase(), yr.clone());
-                if seen_keys.contains(&key) {
-                    continue;
+            // Query TMDB first when available (verified origin_country, TR metadata, accurate classification)
+            if let Some(token) = tmdb_token.as_deref()
+                && let Ok(val) = tmdb_get_json(
+                    &format!("/search/tv?query={}&language=tr-TR", url_encode_component(query_title)),
+                    token,
+                )
+                && let Some(rows) = val["results"].as_array()
+            {
+                tmdb_ok = true;
+                for row in rows.iter().take(8) {
+                    let Some(tid) = row["id"].as_u64() else { continue };
+                    let Some(name) = row["name"].as_str().or_else(|| row["original_name"].as_str()).map(str::trim).filter(|s| !s.is_empty()) else { continue };
+                    let orig_name = row["original_name"].as_str().map(str::trim).filter(|s| !s.is_empty() && *s != name).map(str::to_owned);
+                    let yr: String = row["first_air_date"].as_str().unwrap_or("").chars().take(4).collect();
+                    let key = (name.to_lowercase(), yr.clone());
+                    if seen_keys.contains(&key) {
+                        continue;
+                    }
+                    seen_keys.insert(key);
+                    let origin = row["origin_country"]
+                        .as_array()
+                        .and_then(|a| a.first())
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let poster_url = row["poster_path"]
+                        .as_str()
+                        .filter(|p| p.starts_with('/'))
+                        .map(|p| format!("https://image.tmdb.org/t/p/w342{p}"));
+                    found.push((
+                        YearLookupCandidateDto {
+                            source: "tmdb".into(),
+                            id: tid,
+                            title: name.to_owned(),
+                            year: yr,
+                            detail: if origin.is_empty() { "TMDB".into() } else { format!("{origin} · TMDB") },
+                            poster_url,
+                        },
+                        orig_name,
+                    ));
                 }
-                seen_keys.insert(key);
-                let origin = row["origin_country"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let poster_url = row["poster_path"]
-                    .as_str()
-                    .filter(|p| p.starts_with('/'))
-                    .map(|p| format!("https://image.tmdb.org/t/p/w342{p}"));
-                candidates.push(YearLookupCandidateDto {
-                    source: "tmdb".into(),
-                    id: tid,
-                    title: name.to_owned(),
-                    year: yr,
-                    detail: if origin.is_empty() { "TMDB".into() } else { format!("{origin} · TMDB") },
-                    poster_url,
-                });
+            }
+
+            let tv_url = format!("https://api.tvmaze.com/search/shows?q={}", url_encode_component(query_title));
+            if let Ok(resp) = https_get(&tv_url, &["api.tvmaze.com"], &[], 8_000, 512 * 1024)
+                && resp.status == 200
+                && let Ok(arr) = serde_json::from_slice::<Vec<serde_json::Value>>(&resp.body)
+            {
+                tv_ok = true;
+                for item in arr.into_iter().take(8) {
+                    let show = &item["show"];
+                    let Some(sid) = show["id"].as_u64() else { continue };
+                    let Some(name) = show["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+                    let yr: String = show["premiered"].as_str().unwrap_or("").chars().take(4).collect();
+                    let key = (name.to_lowercase(), yr.clone());
+                    if seen_keys.contains(&key) {
+                        continue;
+                    }
+                    // Skip TVmaze duplicate when TMDB already returned the same show (e.g. localized vs English title, same year)
+                    let duplicate_of_tmdb = found.iter().any(|(existing, existing_orig)| {
+                        existing.source == "tmdb"
+                            && is_same_cross_provider_candidate(
+                                &existing.title,
+                                existing_orig.as_deref(),
+                                &existing.year,
+                                name,
+                                None,
+                                &yr,
+                            )
+                    });
+                    if duplicate_of_tmdb {
+                        continue;
+                    }
+                    seen_keys.insert(key);
+                    let country = show.pointer("/network/country/code")
+                        .or_else(|| show.pointer("/webChannel/country/code"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let net = show.pointer("/network/name")
+                        .or_else(|| show.pointer("/webChannel/name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let detail = [country, net].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+                    let poster_url = show
+                        .pointer("/image/medium")
+                        .or_else(|| show.pointer("/image/original"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.replace("http://", "https://"))
+                        .filter(|s| s.starts_with("https://static.tvmaze.com/"));
+                    found.push((
+                        YearLookupCandidateDto {
+                            source: "tvmaze".into(),
+                            id: sid,
+                            title: name.to_owned(),
+                            year: yr,
+                            detail,
+                            poster_url,
+                        },
+                        None,
+                    ));
+                }
+            }
+            (found, tv_ok, tmdb_ok)
+        };
+
+        let candidate_exact_matches = |(c, orig): &TaggedCandidate, q: &str| {
+            same_production_title(&c.title, q)
+                || orig.as_deref().is_some_and(|o| same_production_title(o, q))
+        };
+        let candidate_loosely_matches = |(c, orig): &TaggedCandidate, primary: &str, alt: Option<&str>| {
+            let names = [Some(c.title.as_str()), orig.as_deref()];
+            let queries = [Some(primary), alt];
+            names.into_iter().flatten().any(|n| {
+                queries.into_iter().flatten().any(|q| titles_refer_to_same_show(n, q))
+            })
+        };
+
+        let (mut candidates, mut tvmaze_search_ok, mut tmdb_search_ok) = collect_candidates(&title);
+        let mut active_title = title.clone();
+        let primary_has_exact = candidates.iter().any(|c| candidate_exact_matches(c, &title));
+        if (candidates.is_empty() || !primary_has_exact)
+            && let Some(alt) = alt_title.as_deref()
+        {
+            let (alt_candidates, alt_tv_ok, alt_tmdb_ok) = collect_candidates(alt);
+            if !alt_candidates.is_empty()
+                && (candidates.is_empty() || alt_candidates.iter().any(|c| candidate_exact_matches(c, alt)))
+            {
+                candidates = alt_candidates;
+                active_title = alt.to_owned();
+                tvmaze_search_ok = tvmaze_search_ok || alt_tv_ok;
+                tmdb_search_ok = tmdb_search_ok || alt_tmdb_ok;
             }
         }
 
@@ -2077,43 +2856,80 @@ pub async fn lookup_archive_series_years<R: Runtime>(
             return Err(invalid("Yapım bulunamadı. IMDb ID (tt...) ile deneyebilir veya yılı elle girebilirsiniz."));
         }
 
-        // Sort exact title matches first, then newest year first
-        let title_lower = title.to_lowercase();
+        // Sort exact title matches first, then TMDB over TVmaze, then newest year first
         candidates.sort_by(|a, b| {
-            let a_exact = a.title.to_lowercase() == title_lower;
-            let b_exact = b.title.to_lowercase() == title_lower;
-            b_exact.cmp(&a_exact).then_with(|| b.year.cmp(&a.year))
+            let a_exact = candidate_exact_matches(a, &active_title)
+                || alt_title.as_deref().is_some_and(|alt| candidate_exact_matches(a, alt));
+            let b_exact = candidate_exact_matches(b, &active_title)
+                || alt_title.as_deref().is_some_and(|alt| candidate_exact_matches(b, alt));
+            let a_tmdb = a.0.source == "tmdb";
+            let b_tmdb = b.0.source == "tmdb";
+            b_exact
+                .cmp(&a_exact)
+                .then_with(|| b_tmdb.cmp(&a_tmdb))
+                .then_with(|| b.0.year.cmp(&a.0.year))
         });
         candidates.truncate(8);
 
-        let exact_matches: Vec<&YearLookupCandidateDto> = candidates
+        let exact_matches: Vec<&TaggedCandidate> = candidates
             .iter()
-            .filter(|c| c.title.to_lowercase() == title_lower)
+            .filter(|c| {
+                candidate_exact_matches(c, &active_title)
+                    || alt_title.as_deref().is_some_and(|alt| candidate_exact_matches(c, alt))
+            })
             .collect();
-        let single_auto: Option<&YearLookupCandidateDto> = if automatic.unwrap_or(false) {
-            let mut matching = candidates.iter().filter(|candidate| same_production_title(&candidate.title, &title)
-                && (file_year.is_empty() || candidate.year == file_year));
+        let single_auto: Option<&TaggedCandidate> = if automatic.unwrap_or(false) {
+            let mut matching = candidates.iter().filter(|candidate| {
+                (candidate_exact_matches(candidate, &active_title)
+                    || alt_title.as_deref().is_some_and(|alt| candidate_exact_matches(candidate, alt)))
+                    && (file_year.is_empty() || candidate.0.year == file_year)
+            });
             let first = matching.next();
-            if matching.next().is_none() { first } else { None }
+            if first.is_some() && matching.next().is_none() {
+                first
+            } else if first.is_none()
+                && candidates.len() == 1
+                && ((!file_year.is_empty() && candidates[0].0.year == file_year)
+                    || ((file_year.is_empty() || candidates[0].0.year == file_year)
+                        && candidate_loosely_matches(&candidates[0], &title, alt_title.as_deref())))
+            {
+                Some(&candidates[0])
+            } else {
+                None
+            }
         } else if candidates.len() == 1 {
             Some(&candidates[0])
         } else if exact_matches.len() == 1 {
             Some(exact_matches[0])
         } else if !file_year.is_empty() {
-            let by_year: Vec<&YearLookupCandidateDto> = exact_matches
+            let by_year: Vec<&TaggedCandidate> = exact_matches
                 .iter()
                 .copied()
-                .filter(|c| c.year == file_year)
+                .filter(|c| c.0.year == file_year)
                 .collect();
             if by_year.len() == 1 { Some(by_year[0]) } else { None }
         } else {
             None
         };
 
-        if let Some(chosen) = single_auto {
+        if let Some((chosen, chosen_orig)) = single_auto {
+            let unique_year_match = candidates.len() == 1 && !file_year.is_empty() && chosen.year == file_year;
+            let mark_identity = |result: &mut ArchiveSeriesYearsDto| {
+                if !result.identity_matched
+                    && (unique_year_match
+                        || titles_refer_to_same_show(&result.matched_title, &title)
+                        || alt_title.as_deref().is_some_and(|alt| titles_refer_to_same_show(&result.matched_title, alt))
+                        || chosen_orig.as_deref().is_some_and(|orig| {
+                            titles_refer_to_same_show(orig, &title)
+                                || alt_title.as_deref().is_some_and(|alt| titles_refer_to_same_show(orig, alt))
+                        }))
+                {
+                    result.identity_matched = true;
+                }
+            };
             return match chosen.source.as_str() {
                 "tvmaze" => {
-                    let mut result = fetch_tvmaze_by_id(chosen.id, &title, tmdb_token.as_deref(), omdb_key.as_deref())?;
+                    let mut result = fetch_tvmaze_by_id(chosen.id, &active_title, tmdb_token.as_deref(), omdb_key.as_deref())?;
                     if automatic.unwrap_or(false) && result.production_kind == Some("Dizi")
                         && let Some(token) = tmdb_token.as_deref()
                     {
@@ -2124,7 +2940,7 @@ pub async fn lookup_archive_series_years<R: Runtime>(
                         {
                             let mut exact = rows.iter().filter(|row| {
                                 ["name", "original_name"].iter().any(|field| row[*field].as_str()
-                                    .is_some_and(|name| name.to_lowercase() == result.matched_title.to_lowercase()))
+                                    .is_some_and(|name| titles_refer_to_same_show(name, &result.matched_title)))
                                     && row["first_air_date"].as_str()
                                         .is_some_and(|date| !result.series_first_year.is_empty() && date.starts_with(&result.series_first_year))
                             });
@@ -2140,21 +2956,30 @@ pub async fn lookup_archive_series_years<R: Runtime>(
                             }
                         }
                     }
+                    maybe_promote_miniseries_from_imdb(&mut result);
+                    mark_identity(&mut result);
                     Ok(result)
                 },
                 "tmdb" => {
                     let token = tmdb_token.as_deref().ok_or_else(|| invalid("TMDB anahtarı bulunamadı."))?;
-                    fetch_tmdb_by_id(chosen.id, token, &title)
+                    let mut result = fetch_tmdb_by_id(chosen.id, token, &active_title)?;
+                    mark_identity(&mut result);
+                    Ok(result)
                 }
                 _ => Err(invalid("Geçersiz yapım kaynağı.")),
             };
         }
 
+        let candidates: Vec<YearLookupCandidateDto> = candidates.into_iter().map(|(c, _)| c).collect();
+
         // Multiple candidates with same/similar title -> ask user to pick!
         Ok(ArchiveSeriesYearsDto {
-            matched_title: title,
+            matched_title: active_title,
+            original_title: None,
+            turkish_title: None,
             provider: None,
             provider_id: None,
+            imdb_id: None,
             production_kind: None, classification_evidence: None, identity_matched: false,
             production_countries: Vec::new(),
             series_first_year: String::new(),
@@ -2365,7 +3190,15 @@ pub async fn revise_naming_targets_batch(
         (plan.root.clone(), plan.archive_origin.clone(), entries)
     };
     let entries = tauri::async_runtime::spawn_blocking(move || {
-        if check_rename_plan(&root, &entries).iter().any(|issues| !issues.is_empty()) {
+        let dest_root = archive_origin.as_deref().unwrap_or(&root);
+        let has_plan_issue = check_rename_plan(&root, &entries)
+            .into_iter()
+            .zip(entries.iter())
+            .any(|(issues, entry)| {
+                issues.iter().any(|issue| *issue != crate::naming::PlanIssue::TargetTooLong)
+                    || dest_root.join(&entry.target).as_os_str().to_string_lossy().chars().count() > 1000
+            });
+        if has_plan_issue {
             return Err(error(ErrorCode::Conflict, "Hedeflerden biri kullanılamıyor veya çakışıyor.", false));
         }
         if let Some(origin) = archive_origin.as_deref() {
@@ -2441,7 +3274,6 @@ fn renew_plan_id(plan: &mut PreparedRename, timestamp: u128) {
     }
 }
 
-#[cfg(not(debug_assertions))]
 fn batch_preview(plan: &PreparedRename) -> BatchRenamePreview {
     BatchRenamePreview {
         schema_version: 1,
@@ -2541,12 +3373,26 @@ pub struct NamingMediaInfo {
     source: String,
     episode_from_provider: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    episode_language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     provider_show: Option<NamingProviderShow>,
     filename: std::collections::BTreeMap<String, String>,
     video: Option<String>,
     dimensions: Option<String>,
     audio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    internal_title: Option<String>,
     probe_status: &'static str,
+}
+
+#[cfg(not(debug_assertions))]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchedShowInspectInput {
+    pub provider: String,
+    pub id: u64,
+    pub source: String,
+    pub episode_language: Option<String>,
 }
 
 #[cfg(not(debug_assertions))]
@@ -2559,13 +3405,42 @@ struct NamingProviderShow {
 }
 
 #[cfg(not(debug_assertions))]
+fn strip_part_number_suffix(name: &str) -> Option<&str> {
+    let trimmed = name.trim();
+    let without_close = trimmed.strip_suffix(')')?;
+    let open = without_close.rfind('(')?;
+    let inside = &without_close[open + 1..];
+    if inside.is_empty() || !inside.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let base = without_close[..open].trim_end();
+    (!base.is_empty()).then_some(base)
+}
+
+#[cfg(not(debug_assertions))]
 fn find_naming_episode(
     episodes: &serde_json::Value, season_field: &str, number_field: &str, season: u64, number: u64,
 ) -> Option<String> {
-    episodes.as_array()?.iter()
+    let list = episodes.as_array()?;
+    let raw = list.iter()
         .find(|episode| episode[season_field].as_u64() == Some(season)
             && episode[number_field].as_u64() == Some(number))?["name"]
-        .as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)
+        .as_str().map(str::trim).filter(|name| !name.is_empty())?;
+    if let Some(base) = strip_part_number_suffix(raw) {
+        let base_lower = base.to_lowercase();
+        let shares_base_in_season = list.iter()
+            .filter(|ep| ep[season_field].as_u64() == Some(season))
+            .filter_map(|ep| {
+                let other = ep["name"].as_str()?.trim();
+                let other_base = strip_part_number_suffix(other).unwrap_or(other);
+                (other_base.to_lowercase() == base_lower).then_some(())
+            })
+            .count() > 1;
+        if !shares_base_in_season {
+            return Some(base.to_owned());
+        }
+    }
+    Some(raw.to_owned())
 }
 
 #[cfg(not(debug_assertions))]
@@ -2579,6 +3454,8 @@ pub async fn inspect_naming_plan<R: Runtime>(
     matched_id: Option<u64>,
     matched_source: Option<String>,
     selected_sources: Option<Vec<String>>,
+    episode_language: Option<String>,
+    matched_shows: Option<Vec<MatchedShowInspectInput>>,
 ) -> Result<Vec<NamingMediaInfo>, AppError> {
     use crate::{
         archive::providers::{ArchiveLookup, native_cached_lookup},
@@ -2599,12 +3476,41 @@ pub async fn inspect_naming_plan<R: Runtime>(
             .collect::<Vec<_>>();
         (plan.root.clone(), sources)
     };
-    let matched_title = matched_source.filter(|reference| sources.iter().any(|(source, _)| source == reference))
-        .and_then(|reference| filename_metadata(Path::new(&reference), NamingKind::Dizi).ok())
-        .and_then(|metadata| metadata.get("title").map(|title| title.trim().to_lowercase()))
-        .filter(|title| !title.is_empty());
-    let matched_id = matched_id.filter(|id| (1..=i32::MAX as u64).contains(id));
-    let tmdb_token = if matched_provider.as_deref() == Some("tmdb") && matched_id.is_some() {
+    let mut show_matches: std::collections::HashMap<String, (String, u64, Option<String>)> = std::collections::HashMap::new();
+    let mut register_match = |provider: String, id: u64, reference: String, ep_lang: Option<String>| {
+        if !(1..=i32::MAX as u64).contains(&id) {
+            return;
+        }
+        let Some(ref_title) = filename_metadata(Path::new(&reference), NamingKind::Dizi)
+            .ok()
+            .and_then(|metadata| metadata.get("title").map(|title| title.trim().to_lowercase()))
+            .filter(|title| !title.is_empty())
+        else {
+            return;
+        };
+        let has_matching_source = sources.iter().any(|(source, _)| {
+            source == &reference
+                || Path::new(source).file_name() == Path::new(&reference).file_name()
+                || filename_metadata(Path::new(source), NamingKind::Dizi)
+                    .ok()
+                    .and_then(|m| m.get("title").map(|t| t.trim().to_lowercase()))
+                    .as_deref()
+                    == Some(ref_title.as_str())
+        });
+        if has_matching_source {
+            show_matches.entry(ref_title).or_insert((provider, id, ep_lang));
+        }
+    };
+    if let Some(items) = matched_shows {
+        for item in items {
+            register_match(item.provider, item.id, item.source, item.episode_language);
+        }
+    }
+    if let (Some(provider), Some(id), Some(reference)) = (matched_provider, matched_id, matched_source) {
+        register_match(provider, id, reference, episode_language);
+    }
+    let needs_tmdb = show_matches.values().any(|(provider, _, _)| provider == "tmdb");
+    let tmdb_token = if needs_tmdb {
         crate::commands::release_preferences::settings_path(&app, "tmdb.dpapi").ok()
             .map(|(path, _)| crate::settings::dpapi_load_token(&path))
             .filter(|token| !token.trim().is_empty())
@@ -2625,16 +3531,9 @@ pub async fn inspect_naming_plan<R: Runtime>(
             candidates.into_iter().find(|dir| dir.join("ffprobe.exe").is_file())
         });
         let cancel = AtomicBool::new(false);
-        let tvmaze_episodes = if matched_title.is_some() && matched_provider.as_deref() == Some("tvmaze") {
-            matched_id.and_then(|id| {
-                let url = format!("https://api.tvmaze.com/shows/{id}/episodes");
-                let response = crate::winhttp::https_get(&url, &["api.tvmaze.com"], &[], 8_000, 4 * 1024 * 1024).ok()?;
-                (response.status == 200).then(|| serde_json::from_slice::<serde_json::Value>(&response.body).ok()).flatten()
-            })
-        } else {
-            None
-        };
-        let mut tmdb_seasons = std::collections::HashMap::new();
+        let mut tvmaze_episodes_by_id: std::collections::HashMap<u64, Option<serde_json::Value>> = std::collections::HashMap::new();
+        let mut tmdb_orig_lang_by_id: std::collections::HashMap<u64, Option<String>> = std::collections::HashMap::new();
+        let mut tmdb_seasons: std::collections::HashMap<(u64, u64, String), Option<serde_json::Value>> = std::collections::HashMap::new();
         let mut automatic_shows = std::collections::HashMap::new();
         sources.into_iter().map(|(source, expected)| {
             let mut opened = open_existing_file(&root, &source)
@@ -2645,6 +3544,7 @@ pub async fn inspect_naming_plan<R: Runtime>(
             let kind = if series { NamingKind::Dizi } else { NamingKind::Film };
             let mut filename = filename_metadata(Path::new(&source), kind).unwrap_or_default();
             let mut episode_from_provider = false;
+            let mut resolved_ep_lang: Option<String> = None;
             let mut provider_show = None;
             if series {
                 let title = filename.get("title").map(|s| s.trim()).unwrap_or("");
@@ -2652,18 +3552,62 @@ pub async fn inspect_naming_plan<R: Runtime>(
                 let season = filename.get("season").and_then(|s| s.parse::<u64>().ok());
                 let episode = filename.get("number").and_then(|s| s.parse::<u64>().ok());
                 if !title.is_empty() && let Some((season, episode)) = season.zip(episode) {
-                    let matched = matched_title.as_deref() == Some(title.to_lowercase().as_str())
-                        && matched_id.is_some();
-                    let episode_name = if matched {
-                        if let Some(episodes) = tvmaze_episodes.as_ref() {
-                            find_naming_episode(episodes, "season", "number", season, episode)
-                        } else if let Some((id, token)) = matched_id.zip(tmdb_token.as_deref()) {
-                            let list = tmdb_seasons.entry(season).or_insert_with(|| {
-                                tmdb_get_json(&format!("/tv/{id}/season/{season}"), token.trim()).ok()
+                    let episode_name = if let Some((provider, show_id, req_lang)) = show_matches.get(&title.to_lowercase()) {
+                        if provider == "tvmaze" {
+                            let episodes = tvmaze_episodes_by_id.entry(*show_id).or_insert_with(|| {
+                                let url = format!("https://api.tvmaze.com/shows/{show_id}/episodes");
+                                let response = crate::winhttp::https_get(&url, &["api.tvmaze.com"], &[], 8_000, 4 * 1024 * 1024).ok()?;
+                                (response.status == 200).then(|| serde_json::from_slice::<serde_json::Value>(&response.body).ok()).flatten()
                             });
-                            list.as_ref().and_then(|value| find_naming_episode(
+                            let found = episodes.as_ref().and_then(|ep| find_naming_episode(ep, "season", "number", season, episode));
+                            if found.is_some() {
+                                resolved_ep_lang = Some("EN".to_owned());
+                            }
+                            found
+                        } else if provider == "tmdb" && let Some(token) = tmdb_token.as_deref() {
+                            let lang_query: Option<String> = match req_lang.as_deref().map(str::trim) {
+                                Some("original") => tmdb_orig_lang_by_id.entry(*show_id).or_insert_with(|| {
+                                    tmdb_get_json(&format!("/tv/{show_id}"), token.trim())
+                                        .ok()
+                                        .and_then(|show| show["original_language"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                                }).clone(),
+                                Some("tr-TR") => Some("tr-TR".to_owned()),
+                                _ => None,
+                            };
+                            let lang_key = lang_query.clone().unwrap_or_default();
+                            let localized = tmdb_seasons.entry((*show_id, season, lang_key)).or_insert_with(|| {
+                                let path = match lang_query.as_deref() {
+                                    Some(lang) => format!("/tv/{show_id}/season/{season}?language={lang}"),
+                                    None => format!("/tv/{show_id}/season/{season}"),
+                                };
+                                tmdb_get_json(&path, token.trim()).ok()
+                            });
+                            let found = localized.as_ref().and_then(|value| find_naming_episode(
                                 &value["episodes"], "season_number", "episode_number", season, episode,
-                            ))
+                            ));
+                            if found.is_some() {
+                                let badge = lang_query
+                                    .as_deref()
+                                    .and_then(|l| l.split(['-', '_']).next())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or("EN")
+                                    .to_ascii_uppercase();
+                                resolved_ep_lang = Some(badge);
+                                found
+                            } else if lang_query.is_some() {
+                                let fallback = tmdb_seasons.entry((*show_id, season, String::new())).or_insert_with(|| {
+                                    tmdb_get_json(&format!("/tv/{show_id}/season/{season}"), token.trim()).ok()
+                                });
+                                let fb = fallback.as_ref().and_then(|value| find_naming_episode(
+                                    &value["episodes"], "season_number", "episode_number", season, episode,
+                                ));
+                                if fb.is_some() {
+                                    resolved_ep_lang = Some("EN".to_owned());
+                                }
+                                fb
+                            } else {
+                                None
+                            }
                         } else {
                             None
                         }
@@ -2690,11 +3634,12 @@ pub async fn inspect_naming_plan<R: Runtime>(
                             {
                                 provider_show = Some(NamingProviderShow { id, title: title.into(), premiered: premiered.into() });
                             }
+                            resolved_ep_lang = Some("EN".to_owned());
                             Some(name)
                         })
                     };
                     if let Some(name) = episode_name {
-                        filename.insert("episode_title".into(), name);
+                        filename.insert("episode_title".into(), crate::naming::title_case_production_title(&name));
                         episode_from_provider = true;
                     }
                 }
@@ -2702,12 +3647,19 @@ pub async fn inspect_naming_plan<R: Runtime>(
             let report = folder.as_deref()
                 .map(|folder| inspect_ffprobe(folder, &root, &source, &cancel));
             let mut result = NamingMediaInfo {
-                source, filename, episode_from_provider, provider_show, video: None, dimensions: None, audio: None,
+                source, filename, episode_from_provider, episode_language: resolved_ep_lang, provider_show, video: None, dimensions: None, audio: None, internal_title: None,
                 probe_status: "FFprobe bulunamadı",
             };
             match report {
                 Some(Ok(report)) => {
                     result.probe_status = "Dosyadan okundu";
+                    result.internal_title = report.raw.get("format")
+                        .and_then(|format| format.get("tags"))
+                        .and_then(|tags| tags.get("title").or_else(|| tags.get("TITLE")))
+                        .and_then(|value| value.as_str())
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned);
                     let bit_depth = detect_video_bit_depth(&report.raw);
                     if let Some(bit) = bit_depth.as_ref() {
                         result.filename.insert("bit".into(), bit.clone());
@@ -2754,7 +3706,11 @@ pub async fn apply_development_rename<R: Runtime>(
     sync_internal_title: Option<bool>,
 ) -> Result<AppliedRename, AppError> {
     let (keep_backup, keep_log) = read_backup_and_log_preferences(&app);
-    let (plan, warnings) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app)).await?;
+    let app_emit = app.clone();
+    let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
+        let _ = app_emit.emit("mediasist-naming-progress", msg);
+    }));
+    let (plan, warnings, _) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app), emit, None).await?;
     Ok(AppliedRename {
         schema_version: 1,
         id: plan.id,
@@ -2767,6 +3723,7 @@ pub async fn apply_development_rename<R: Runtime>(
 pub struct AppliedBatch {
     count: usize,
     warnings: Vec<String>,
+    remaining: Option<BatchRenamePreview>,
 }
 
 #[tauri::command]
@@ -2775,10 +3732,15 @@ pub async fn apply_development_batch<R: Runtime>(
     state: State<'_, DevelopmentRenameState>,
     id: String,
     sync_internal_title: Option<bool>,
+    sources: Option<Vec<String>>,
 ) -> Result<AppliedBatch, AppError> {
     let (keep_backup, keep_log) = read_backup_and_log_preferences(&app);
-    let (plan, warnings) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app)).await?;
-    Ok(AppliedBatch { count: plan.items.len(), warnings })
+    let app_emit = app.clone();
+    let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
+        let _ = app_emit.emit("mediasist-naming-progress", msg);
+    }));
+    let (plan, warnings, remaining) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app), emit, sources).await?;
+    Ok(AppliedBatch { count: plan.items.len(), warnings, remaining })
 }
 
 fn discover_mkvtoolnix_dir() -> Option<PathBuf> {
@@ -2832,15 +3794,38 @@ async fn apply_plan(
     keep_backup: bool,
     keep_log: bool,
     archive_history: Option<PathBuf>,
-) -> Result<(PreparedRename, Vec<String>), AppError> {
-    let plan = {
+    progress: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>>,
+    sources: Option<Vec<String>>,
+) -> Result<(PreparedRename, Vec<String>, Option<BatchRenamePreview>), AppError> {
+    let mut plan = {
         let mut stored = state.prepared.lock()
             .map_err(|_| error(ErrorCode::Internal, "Taşıma planı okunamadı.", false))?;
         if stored.as_ref().is_none_or(|plan| plan.id != id || (plan.items.len() == 1) != single) {
             return Err(error(ErrorCode::Conflict, "Taşıma planını yeniden hazırlayın.", true));
         }
+        if let Some(names) = &sources {
+            let selected: HashSet<_> = names.iter().collect();
+            let current = stored.as_ref().expect("matching plan");
+            if names.is_empty() || current.items.iter().filter(|item| selected.contains(&item.rename.source)).count() != names.len() {
+                return Err(invalid("Seçilen dosyalar planda bulunamadı."));
+            }
+        }
         stored.take().expect("matching plan")
     };
+    let mut remaining = None;
+    if let Some(names) = sources {
+        let selected: HashSet<_> = names.into_iter().collect();
+        let (chosen, rest): (Vec<_>, Vec<_>) = plan.items.into_iter()
+            .partition(|item| selected.contains(&item.rename.source));
+        plan.items = chosen;
+        if !rest.is_empty() {
+            let mut next = PreparedRename {
+                id: String::new(), root: plan.root.clone(), archive_origin: plan.archive_origin.clone(), items: rest,
+            };
+            renew_plan_id(&mut next, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+            remaining = Some(next);
+        }
+    }
     let (plan, output_root, warnings) = tauri::async_runtime::spawn_blocking(move || {
         let cancel = AtomicBool::new(false);
         if let Some(origin) = &plan.archive_origin {
@@ -2879,37 +3864,50 @@ async fn apply_plan(
         let mut warnings = Vec::new();
         if sync_title {
             let tool = discover_mkvtoolnix_dir();
+            let mkv_total = plan.items.iter().filter(|it| {
+                plan.root.join(&it.rename.target).extension().and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("mkv"))
+            }).count();
+            let mut mkv_idx = 0usize;
             for item in &plan.items {
                 let destination = plan.root.join(&item.rename.target);
                 if !destination.extension().and_then(|ext| ext.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("mkv")) { continue; }
+                mkv_idx += 1;
+                if let Some(ref emit) = progress {
+                    emit(format!("MKV iç başlığı eşitleniyor ({mkv_idx}/{mkv_total})…"));
+                }
                 let result = tool.as_ref().zip(destination.parent()).zip(destination.file_name().and_then(|name| name.to_str()))
                     .and_then(|((dir, parent), name)| crate::media::metadata::sync_internal_title_with_backup(
-                        dir, parent, name, true, &cancel,
+                        dir, parent, name, keep_backup, &cancel,
                     ).ok());
                 let Some(result) = result else {
                     warnings.push(format!("MKV iç başlığı eşitlenemedi: {}", item.rename.target));
                     continue;
                 };
-                let backup = Path::new(&item.rename.target).parent().unwrap_or(Path::new(""))
-                    .join(result.backup);
+                if result.unchanged {
+                    continue;
+                }
+                let backup_rel = if result.backup.is_empty() {
+                    String::new()
+                } else {
+                    Path::new(&item.rename.target).parent().unwrap_or(Path::new(""))
+                        .join(&result.backup)
+                        .to_string_lossy()
+                        .into_owned()
+                };
                 let changed_name = windows_relative_path(&item.rename.source).ok()
                     != windows_relative_path(&item.rename.target).ok();
                 let recorded = !changed_name || plan.archive_origin.is_some() ||
                     result.fingerprint.is_some_and(|replacement| {
                         crate::file_safety::journal::update_after_metadata(
-                            &plan.root, &item.journal, &backup.to_string_lossy(), &replacement, &cancel,
+                            &plan.root, &item.journal, &backup_rel, &replacement, &cancel,
                         ).is_ok()
                     });
                 if !recorded {
                     warnings.push(format!("MKV iç başlığı değişti, geri alma kaydı güncellenemedi: {}", item.rename.target));
-                } else if !keep_backup {
-                    if let Ok(mut file) = open_existing_file(&plan.root, &backup.to_string_lossy())
-                        && let Ok(fingerprint) = file.fingerprint(&cancel)
-                    {
-                        drop(file);
-                        let _ = crate::file_safety::remove_verified(&plan.root, &backup.to_string_lossy(), &fingerprint, &cancel);
-                    }
+                } else if !keep_backup && !backup_rel.is_empty() {
+                    let _ = fs::remove_file(plan.root.join(&backup_rel));
                 }
             }
         }
@@ -2926,21 +3924,36 @@ async fn apply_plan(
             use crate::file_safety::transfer::{Transfer, move_verified, undo_transfer};
             let mut committed: Vec<(&str, String, String)> = Vec::new();
             let history = archive_history.as_deref().ok_or_else(|| invalid("Arşiv geçmişi klasörü bulunamadı."))?;
-            for item in &plan.items {
+            let total = plan.items.len();
+            for (idx, item) in plan.items.iter().enumerate() {
                 let name = &item.rename.target;
+                if let Some(ref emit) = progress {
+                    emit(format!("Dosyalar hedefe taşınıyor ({}/{total})…", idx + 1));
+                }
                 let id = item.journal.trim_start_matches(MOVE_PREFIX).trim_end_matches(LOG_SUFFIX);
                 let record = ArchiveHistory { staging: plan.root.clone(), destination: origin.clone(), name: name.clone() };
                 let journal = format!("{ARCHIVE_TRANSFER_PREFIX}{id}{LOG_SUFFIX}");
                 let undo = format!("{ARCHIVE_UNDO_PREFIX}{id}{LOG_SUFFIX}");
-                let transfer = Transfer {
-                    source_root: &plan.root, source: name, target_root: origin, target: name,
-                    journal: &journal,
+                let src_abs = crate::file_safety::win_long_path(&plan.root.join(name));
+                let dst_abs = crate::file_safety::win_long_path(&origin.join(name));
+                // Fast path: atomic same-volume rename avoids multi-GB copy + double SHA-256 hashing.
+                let fast_moved = !dst_abs.exists()
+                    && dst_abs.parent().is_none_or(|p| fs::create_dir_all(p).is_ok())
+                    && save_archive_history(history, id, &record, &cancel).is_ok()
+                    && fs::rename(&src_abs, &dst_abs).is_ok();
+                let result = if fast_moved {
+                    true
+                } else {
+                    let transfer = Transfer {
+                        source_root: &plan.root, source: name, target_root: origin, target: name,
+                        journal: &journal,
+                    };
+                    save_archive_history(history, id, &record, &cancel).is_ok() && open_existing_file(&plan.root, name)
+                        .map_err(crate::file_safety::transfer::TransferError::Path)
+                        .and_then(|mut file| file.fingerprint(&cancel)
+                            .map_err(crate::file_safety::transfer::TransferError::Verification))
+                        .and_then(|fingerprint| move_verified(transfer, &fingerprint, &cancel)).is_ok()
                 };
-                let result = save_archive_history(history, id, &record, &cancel).is_ok() && open_existing_file(&plan.root, name)
-                    .map_err(crate::file_safety::transfer::TransferError::Path)
-                    .and_then(|mut file| file.fingerprint(&cancel)
-                        .map_err(crate::file_safety::transfer::TransferError::Verification))
-                    .and_then(|fingerprint| move_verified(transfer, &fingerprint, &cancel)).is_ok();
                 if !result {
                     let mut rollback_failed = false;
                     for (previous, previous_journal, undo_log) in committed.into_iter().rev() {
@@ -2970,7 +3983,15 @@ async fn apply_plan(
     if let Ok(mut guard) = state.last_output_dir.lock() {
         *guard = Some(output_root);
     }
-    Ok((plan, warnings))
+    let mut preview = None;
+    if let Some(next) = remaining {
+        let mut stored = state.prepared.lock().map_err(|_| invalid("Kalan plan saklanamadı."))?;
+        if stored.is_none() {
+            preview = Some(batch_preview(&next));
+            *stored = Some(next);
+        }
+    }
+    Ok((plan, warnings, preview))
 }
 
 #[tauri::command]
@@ -3237,7 +4258,7 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         } else {
             eprintln!("using live TVmaze episodes");
             let analysis = inspect_naming_plan(app.handle().clone(), state.clone(), batch.id.clone(), true,
-                Some("tvmaze".into()), Some(30770), Some(batch.moves[0].source.clone()), None).await.unwrap();
+                Some("tvmaze".into()), Some(30770), Some(batch.moves[0].source.clone()), None, None, None).await.unwrap();
             analysis.into_iter().map(|item| (item.source, item.filename["number"].clone(),
                 item.filename["episode_title"].clone())).collect()
         };
@@ -3251,7 +4272,7 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         let full = add_naming_sidecars(state.clone(), titles.id).await.unwrap();
         assert_eq!(full.moves.len(), 10);
 
-        let (applied, warnings) = apply_plan(&state, full.id, false, false, false, true, None).await.unwrap();
+        let (applied, warnings, _) = apply_plan(&state, full.id, false, false, false, true, None, None, None).await.unwrap();
         assert!(warnings.is_empty());
         assert!(!root.0.join("Incoming").exists());
         assert!(applied.items.iter().all(|item| root.0.join(&item.rename.target).is_file()));
@@ -3265,4 +4286,59 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         }
         assert!(applied.items.iter().all(|item| !root.0.join(&item.rename.target).exists()));
     });
+}
+
+fn valid_imdb_id(id: &str) -> bool {
+    id.strip_prefix("tt").is_some_and(|digits| {
+        (7..=14).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+            && digits.bytes().any(|b| b != b'0')
+    })
+}
+
+// Accept only typed identifiers. The webview cannot supply a URL, executable,
+// command line, query string or alternate protocol to the OS shell.
+fn production_page_url(site: &str, id: &str) -> Option<String> {
+    if site == "imdb" && valid_imdb_id(id) {
+        return Some(format!("https://www.imdb.com/title/{id}/"));
+    }
+    if id.is_empty() || id.len() > 16 || !id.bytes().all(|b| b.is_ascii_digit())
+        || id.starts_with('0') || id.parse::<u64>().ok()? > 9_007_199_254_740_991 {
+        return None;
+    }
+    let kind = match site { "tmdbMovie" => "movie", "tmdbTv" => "tv", _ => return None };
+    Some(format!("https://www.themoviedb.org/{kind}/{id}"))
+}
+
+#[tauri::command]
+pub fn open_production_page(site: String, id: String) -> Result<(), AppError> {
+    let url = production_page_url(&site, &id).ok_or_else(|| invalid("Geçersiz yapım kimliği."))?;
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(hwnd: *mut core::ffi::c_void, operation: *const u16,
+                file: *const u16, parameters: *const u16, directory: *const u16,
+                show: i32) -> isize;
+        }
+        let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let verb = wide("open");
+        let target = wide(&url);
+        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(),
+            std::ptr::null(), std::ptr::null(), 1) };
+        if result <= 32 { return Err(error(ErrorCode::Io, "Yapım sayfası tarayıcıda açılamadı.", true)); }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    { let _ = url; Err(invalid("Tarayıcı bağlantısı Windows sürümünde kullanılabilir.")) }
+}
+
+#[cfg(test)]
+#[test]
+fn production_page_accepts_only_known_hosts_and_identifiers() {
+    assert_eq!(production_page_url("imdb", "tt0123456").as_deref(), Some("https://www.imdb.com/title/tt0123456/"));
+    assert_eq!(production_page_url("tmdbMovie", "42").as_deref(), Some("https://www.themoviedb.org/movie/42"));
+    assert_eq!(production_page_url("tmdbTv", "42").as_deref(), Some("https://www.themoviedb.org/tv/42"));
+    for (site, id) in [("imdb", "tt0000000"), ("imdb", "tt1234567/evil"), ("tmdbMovie", "42?x=1"), ("tmdbTv", "0"), ("tmdbTv", "01"), ("other", "42"), ("tmdbTv", "https://example.org")] {
+        assert!(production_page_url(site, id).is_none());
+    }
 }

@@ -39,7 +39,7 @@ try {
     $BuildRoot = Join-Path $StageRoot "desktop-next"
     $StageRelease = Join-Path $StageRoot "output"
     $StageDist = Join-Path $StageRelease "dist"
-    $TargetDir = Join-Path $StageRoot "target"
+    $TargetDir = if ($SkipInstaller) { Join-Path $DesktopRoot "src-tauri\target" } else { Join-Path $StageRoot "target" }
     New-Item -ItemType Directory -Path $StageDist -Force | Out-Null
 
     Write-Host "[2/5] Installing locked frontend dependencies and building Vite..."
@@ -49,7 +49,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Frontend build failed" }
 
     Write-Host "[3/5] Building Rust/Tauri x64 release executable..."
-    & cargo build --manifest-path (Join-Path $BuildRoot "src-tauri\Cargo.toml") --release --locked --features custom-protocol --target x86_64-pc-windows-msvc --target-dir $TargetDir
+    $CargoArgs = @("build", "--manifest-path", (Join-Path $BuildRoot "src-tauri\Cargo.toml"), "--release", "--locked", "--features", "custom-protocol", "--target", "x86_64-pc-windows-msvc", "--target-dir", $TargetDir)
+    if ($SkipInstaller) {
+        $CargoArgs += @("--config", "profile.release.lto=false", "--config", "profile.release.codegen-units=16")
+    }
+    & cargo @CargoArgs
     if ($LASTEXITCODE -ne 0) { throw "Cargo release build failed" }
     $BuiltExe = Join-Path $TargetDir "x86_64-pc-windows-msvc\release\desktop-next.exe"
     $StagedExe = Join-Path $StageDist "MediAsist.exe"

@@ -121,15 +121,15 @@ export default function SubtitleRecapTools({ filename, cues, selected, disabled,
 
   return <details className={forceOpen !== undefined ? `studio-aux-pane${forceOpen ? " is-active" : ""}` : "dev-panel"} open={forceOpen}>
     <summary onClick={onActivate}>Önceki bölüm araçları</summary>
-    <div className="action-row">
-      <label><input type="checkbox" checked={automatic} disabled={blocked}
+    <div className="action-row studio-recap-row">
+      <label className="studio-recap-check"><input type="checkbox" checked={automatic} disabled={blocked}
         onChange={(event) => { setAutomatic(event.target.checked); resetPreview(); }} /> Dizi adını dosyadan al</label>
-      {automatic ? <label>Önceki bölüm ifadesi
+      {automatic ? <label className="studio-recap-field"><span>Önceki bölüm ifadesi</span>
         <select value={phrase} disabled={blocked} onChange={(event) => { setPhrase(Number(event.target.value)); resetPreview(); }}>
           <option value={-1}>Otomatik · mevcut ifadeyi koru</option>
           {phrases.map(([label], index) => <option key={label} value={index}>{label}</option>)}
         </select>
-      </label> : <label>Özel tek satırlık ifade
+      </label> : <label className="studio-recap-field"><span>Özel tek satırlık ifade</span>
         <input value={manual} maxLength={240} disabled={blocked}
           onChange={(event) => { setManual(event.target.value); resetPreview(); }} />
       </label>}

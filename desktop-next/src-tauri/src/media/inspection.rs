@@ -73,6 +73,8 @@ pub fn demuxer(relative: &str) -> Option<&'static str> {
         "mp3" => Some("mp3"),
         "wav" => Some("wav"),
         "flac" => Some("flac"),
+        "opus" => Some("ogg"),
+        "ac3" => Some("ac3"),
         "srt" => Some("srt"),
         "ass" | "ssa" => Some("ass"),
         "vtt" => Some("webvtt"),

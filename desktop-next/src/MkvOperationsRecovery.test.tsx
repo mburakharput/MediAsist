@@ -67,6 +67,16 @@ it("edits MKV track selection, language, title, default flag, embeds SRT, extrac
   fireEvent.click(screen.getByRole("button", { name: "MKV Merkezi" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dosya seç ve analiz et" }));
   expect(await screen.findByText("00:03:05")).toBeTruthy();
+  const formats = () => Array.from(
+    (screen.getByLabelText("Parça dışa aktarma biçimi") as HTMLSelectElement).options,
+    (option) => option.value,
+  );
+  expect(formats()).toEqual(["MKV", "MP4", "AVI", "MPEG"]);
+  fireEvent.click(screen.getByText("jpn"));
+  expect(formats()).toContain("Opus");
+  expect(screen.getByText(/Parça #2 · Biçim/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Video" }));
+  expect(formats()).toContain("AVI");
 
   // Uncheck audio track #2 (jpn), select audio track #1, edit language & title
   fireEvent.click(screen.getByLabelText("Parça #2 koru"));
@@ -82,7 +92,7 @@ it("edits MKV track selection, language, title, default flag, embeds SRT, extrac
   fireEvent.click(screen.getByRole("button", { name: "Harici SRT göm" }));
   expect(await screen.findByText(/Gömülecek harici SRT hazırlandı: Ornek\.S01E01\.tr\.srt/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Remux uygula…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Paketle" }));
   expect(invoke).not.toHaveBeenCalledWith("apply_release_mkv_remux", expect.anything());
   fireEvent.click(await screen.findByRole("button", { name: "Onayla ve Remux başlat" }));
   expect(await screen.findByText(/Remux tamamlandı: Ornek\.S01E01\.mkv/)).toBeTruthy();
@@ -102,8 +112,61 @@ it("edits MKV track selection, language, title, default flag, embeds SRT, extrac
 
   // Extract subtitle track
   fireEvent.click(screen.getAllByRole("button", { name: "Altyazı" })[1]);
+  expect(formats()).toEqual(["SRT", "ASS", "WebVTT", "Özgün altyazı"]);
   fireEvent.click(screen.getByRole("button", { name: "Parçayı dışa aktar" }));
   expect(await screen.findByText(/Parça dışa aktarıldı: Ornek\.S01E01\.parca-3\.srt/)).toBeTruthy();
+});
+
+it("keeps the remux actions side by side and exports marked tracks with independent formats and partial results", async () => {
+  vi.stubEnv("MODE", "production");
+  const tracks = [
+    { id: 0, kind: "video", codec: "HEVC", isDefault: true },
+    { id: 1, kind: "audio", codec: "AAC", language: "eng", isDefault: true },
+    { id: 2, kind: "subtitles", codec: "SubRip/SRT", language: "tur", isDefault: true },
+  ];
+  let batchResult = {
+    folder: "D:\\Ciktilar", completed: [1], errors: ["#2 Hedef dosya zaten mevcut; üzerine yazılmadı."], cancelled: false,
+  };
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === "get_app_info") return appInfoFixture;
+    if (command === "analyze_release_mkv") return [
+      { fileId: 1, name: "Bir.mkv", durationSeconds: 30, tracks },
+      { fileId: 2, name: "Iki.mkv", durationSeconds: 30, tracks },
+    ];
+    if (command === "extract_release_mkv_tracks") return batchResult;
+    if (command === "extract_release_mkv_track") return { outputPath: "D:\\Yeni\\Bir.parca-2.srt", bytes: 420 };
+    throw new Error(String(command));
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "MKV Merkezi" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dosya seç ve analiz et" }));
+  const singleRemux = await screen.findByRole("button", { name: "Paketle" });
+  const batchRemux = screen.getByRole("button", { name: /\(2\) (?:Tümünü|Seçiliyi) paketle/ });
+  expect(singleRemux.parentElement).toBe(batchRemux.parentElement);
+  expect(singleRemux.parentElement?.classList.contains("mkv-remux-btn-group")).toBe(true);
+  fireEvent.click(screen.getByLabelText("Parça #1 dışa aktar"));
+  fireEvent.click(screen.getByLabelText("Parça #2 dışa aktar"));
+  fireEvent.change(screen.getByLabelText("Ses biçimi"), { target: { value: "FLAC" } });
+  fireEvent.change(screen.getByLabelText("Altyazı biçimi"), { target: { value: "SRT" } });
+  fireEvent.click(screen.getByRole("button", { name: "2 parçayı dışa aktar" }));
+  expect(invoke).toHaveBeenCalledWith("extract_release_mkv_tracks", {
+    fileId: 1, tracks: [{ trackId: 1, formatName: "FLAC" }, { trackId: 2, formatName: "SRT" }],
+  });
+  expect(await screen.findByText(/1\/2 parça kaydedildi.*Hedef dosya zaten mevcut/)).toBeTruthy();
+  expect((screen.getByLabelText("Parça #1 dışa aktar") as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText("Parça #2 dışa aktar") as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Parçayı dışa aktar" }));
+  expect(invoke).toHaveBeenCalledWith("extract_release_mkv_track", { fileId: 1, trackId: 2, formatName: "SRT" });
+  expect(await screen.findByText(/Parça dışa aktarıldı:.*Yeni/)).toBeTruthy();
+  expect((screen.getByLabelText("Parça #2 dışa aktar") as HTMLInputElement).checked).toBe(false);
+
+  batchResult = { ...batchResult, errors: [], cancelled: true };
+  fireEvent.click(screen.getByLabelText("Parça #1 dışa aktar"));
+  fireEvent.click(screen.getByLabelText("Parça #2 dışa aktar"));
+  fireEvent.click(screen.getByRole("button", { name: "2 parçayı dışa aktar" }));
+  expect(await screen.findByText(/1\/2 parça kaydedildi.*İşlem iptal edildi/)).toBeTruthy();
+  expect((screen.getByLabelText("Parça #1 dışa aktar") as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText("Parça #2 dışa aktar") as HTMLInputElement).checked).toBe(true);
 });
 
 it("displays live CPU/RAM metrics, cancels backend jobs, and handles recovery restore and post-move conflicts", async () => {

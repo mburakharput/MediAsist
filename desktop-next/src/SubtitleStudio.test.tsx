@@ -257,7 +257,7 @@ it("manages session-only translation keys, Turkish dictionary proposals, pairing
   const directionGroup = screen.getByRole("group", { name: "Eşleştirme yönü" });
   expect(directionGroup.classList.contains("studio-choice-tabs")).toBe(true);
   expect(directionGroup.classList.contains("workspace-header-tabs")).toBe(false);
-  expect(directionGroup.closest(".studio-header-tabs")?.closest(".studio-header-actions")).toBe(addPairing.closest(".studio-header-actions"));
+  expect(directionGroup.closest(".studio-header-tabs")?.closest(".studio-tab-row")).toBe(screen.getByRole("navigation", { name: "Altyazı çalışma alanı" }).closest(".studio-tab-row"));
   expect(screen.getByRole("button", { name: "Altyazı → Video adı" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(addPairing);
   expect(invoke).toHaveBeenCalledWith("add_subtitle_pairing_sources", expect.anything());
@@ -437,7 +437,22 @@ it("retains the loaded video element and current time while switching between st
   fireEvent.keyDown(editor, { key: "Escape" });
   video.currentTime = 2;
   fireEvent.timeUpdate(video);
+  const resizeLabel = "Video önizleme yüksekliğini ayarla";
+  const splitter = screen.getByRole("separator", { name: resizeLabel });
+  const stage = video.closest<HTMLElement>(".studio-video-stage")!;
+  vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 300));
+  Object.assign(splitter, {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => true,
+  });
+  fireEvent(splitter, Object.assign(new MouseEvent("pointerdown", { bubbles: true, clientY: 400 }), { pointerId: 1, isPrimary: true }));
+  fireEvent(splitter, Object.assign(new MouseEvent("pointermove", { bubbles: true, clientY: 440 }), { pointerId: 1 }));
+  expect(splitter.parentElement?.style.getPropertyValue("--studio-resized-preview-height")).toBe("340px");
   fireEvent.click(screen.getByRole("button", { name: "Senkron" }));
+  const syncSplitter = screen.getByRole("separator", { name: resizeLabel });
+  expect(syncSplitter.parentElement?.style.getPropertyValue("--studio-resized-preview-height")).toBe("340px");
+  fireEvent.doubleClick(syncSplitter);
+  expect(syncSplitter.parentElement?.style.getPropertyValue("--studio-resized-preview-height")).toBe("");
   expect(container.querySelector("video")).toBe(video);
   expect((await screen.findByTestId("video-subtitle-overlay")).textContent).toContain("Canlı replik");
   fireEvent.click(screen.getByRole("button", { name: "Videodan başlangıç al" }));
@@ -487,7 +502,7 @@ it("marks individual and dragged subtitle rows and shifts only the marked indice
   fireEvent.click(row(1));
   fireEvent.click(row(3), { ctrlKey: true });
   expect(row(2).getAttribute("aria-selected")).toBe("false");
-  expect(screen.getByText("2 satır seçili")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Seçimi temizle (2)" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Kaydırma kapsamı"), { target: { value: "marked" } });
   fireEvent.change(screen.getByLabelText("Kaydırma adımı"), { target: { value: "100" } });
   fireEvent.click(screen.getByRole("button", { name: "Kaydırma değerini 100 ms artır" }));
@@ -508,7 +523,7 @@ it("marks individual and dragged subtitle rows and shifts only the marked indice
   expect(row(2).getAttribute("aria-selected")).toBe("true");
   expect(row(5).getAttribute("aria-selected")).toBe("true");
   expect(row(5).classList.contains("subtitle-row-selected")).toBe(true);
-  expect(screen.getByText("4 satır seçili")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Seçimi temizle (4)" })).toBeTruthy();
 });
 
 it("preselects fixable overlaps, leaves short gaps optional, and recognizes standalone release credits", () => {

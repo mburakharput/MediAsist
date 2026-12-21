@@ -1,5 +1,5 @@
 import { FeedbackNotice } from "./FeedbackNotice";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Link2, PenLine, Save, Sparkles, X } from "lucide-react";
 import {
   analyzeBatchAutoSync,
@@ -12,6 +12,7 @@ import {
   batchInsertTextToSelectedSrts,
   compareDevelopmentSubtitles,
   diagnoseWordSubtitleConnection,
+  embedStudioSubtitleToMkv,
   type SubtitleExportFormat,
   exportDevelopmentSubtitle,
   extractDevelopmentWaveform,
@@ -27,6 +28,7 @@ import {
   openSelectedSubtitleFolder,
   openSubtitleReference,
   placeWaveformBoundary,
+  previewPairingVideo,
   previewSelectedSubtitlePairing,
   publishBatchAutoSync,
   saveDevelopmentDualSubtitles,
@@ -43,6 +45,7 @@ import {
   transformDevelopmentCues,
   translateSubtitleCuesSession,
   writeSelectedSubtitle,
+  batchProcessSeasonSubtitles,
   type SubtitleOutputEncoding,
   type BatchAutoSyncReportDto,
   type NativeTurkishProposalDto,
@@ -79,6 +82,10 @@ import NativeDrop from "./NativeDrop";
 
 const QUALITY_PAGE_SIZE = 25;
 
+function clampVideoStageHeight(height: number) {
+  return Math.max(120, Math.min(800, window.innerHeight - 270, Math.round(height)));
+}
+
 function parseTimestampMs(raw: string): number | null {
   const m = raw.trim().match(/^(\d{1,2}):([0-5]\d):([0-5]\d)[,.](\d{3})$/);
   if (!m) return null;
@@ -90,6 +97,8 @@ interface Props {
   previewContrast?: boolean;
   filePicker?: boolean;
   active?: boolean;
+  mkvSubtitleHandoff?: { seq: number; dropId: number; path: string; mkvFileId: number; mkvFileName: string };
+  onReturnSubtitleToMkv?: (fileId: number, path: string) => void;
 }
 
 function pairRowStatus(row: SubtitlePairingPreviewDto["rows"][number]) {
@@ -97,12 +106,57 @@ function pairRowStatus(row: SubtitlePairingPreviewDto["rows"][number]) {
   return row.state.startsWith("Birden fazla") || row.videoName ? "ambiguous" : "unmatched";
 }
 
+const STANDARD_SUBTITLE_FPS: ReadonlyArray<{ label: string; rate: number }> = [
+  { label: "23.976", rate: 24000 / 1001 },
+  { label: "24", rate: 24 },
+  { label: "25", rate: 25 },
+  { label: "29.97", rate: 30000 / 1001 },
+  { label: "30", rate: 30 },
+];
+
+function detectSubtitleFps(cues: SubtitleCue[], fileName?: string): string {
+  if (fileName) {
+    const tag = fileName.match(/(?:^|[^0-9])(23[.,]976|23[.,]98|24|25|29[.,]97|30|50|59[.,]94|60)\s*fps(?=$|[^a-z0-9])/i);
+    if (tag) {
+      const normalized = tag[1].replace(",", ".");
+      return normalized === "23.98" ? "23.976" : normalized;
+    }
+  }
+  const samples: number[] = [];
+  for (let i = 0; i < cues.length && samples.length < 240; i++) {
+    const s = cues[i].start;
+    const e = cues[i].end;
+    if (s > 0 && s % 100 !== 0) samples.push(s);
+    if (e > 0 && e % 100 !== 0) samples.push(e);
+  }
+  if (samples.length < 6) return "";
+  const scored = STANDARD_SUBTITLE_FPS.map(({ label, rate }) => {
+    let hits = 0;
+    for (const ms of samples) {
+      const frame = Math.round((ms * rate) / 1000);
+      const expected = (frame * 1000) / rate;
+      if (Math.abs(ms - expected) <= 1.5) hits++;
+    }
+    return { label, ratio: hits / samples.length };
+  }).sort((a, b) => b.ratio - a.ratio);
+  const best = scored[0];
+  const second = scored[1];
+  if (best.ratio >= 0.55 && (best.ratio - second.ratio >= 0.12 || best.ratio >= 0.8)) {
+    return best.label;
+  }
+  return "";
+}
+
 export default function DevelopmentSubtitles({
   previewSize = "Normal",
   previewContrast = true,
   filePicker = false,
   active = true,
+  mkvSubtitleHandoff,
+  onReturnSubtitleToMkv,
 }: Props) {
+  const [activeMkvBridge, setActiveMkvBridge] = useState<{ mkvFileId: number; mkvFileName: string; path: string }>();
+  const lastMkvHandoffSeqRef = useRef(0);
   const [timingToolsOpen, setTimingToolsOpen] = useState(false);
   const [shiftOffset, setShiftOffset] = useState("");
   const [shiftStep, setShiftStep] = useState(500);
@@ -110,6 +164,8 @@ export default function DevelopmentSubtitles({
   const [batchSelection, setBatchSelection] = useState<string[]>([]);
   const [pairFilter, setPairFilter] = useState<"all" | "ready" | "ambiguous" | "unmatched">("all");
   const [pairDetails, setPairDetails] = useState(false);
+  const [pairSelectedVideo, setPairSelectedVideo] = useState("");
+  const [pairPreviewVideo, setPairPreviewVideo] = useState<StudioVideoPreviewDto>();
   const [studioTab, setStudioTab] = useState<"Düzenleme" | "Eşleştirme" | "Senkron">("Düzenleme");
   const [relative, setRelative] = useState("ornek.srt");
   const [compareRelative, setCompareRelative] = useState("kaynak.en.srt");
@@ -119,6 +175,7 @@ export default function DevelopmentSubtitles({
   const [selectionId, setSelectionId] = useState<number>();
   const [availableFiles, setAvailableFiles] = useState<string[]>([]);
   const [activeFileIndex, setActiveFileIndex] = useState(0);
+  const [embeddedMkvTarget, setEmbeddedMkvTarget] = useState<string>();
   const [cues, setCues] = useState<SubtitleCue[]>([]);
   const [undoStack, setUndoStack] = useState<SubtitleCue[][]>([]);
   const [redoStack, setRedoStack] = useState<SubtitleCue[][]>([]);
@@ -137,6 +194,62 @@ export default function DevelopmentSubtitles({
   const [waveform, setWaveform] = useState<WaveformSummaryDto>();
   const [previewAudioOrdinal, setPreviewAudioOrdinal] = useState<number>();
   useEffect(() => {
+    if (!mkvSubtitleHandoff || mkvSubtitleHandoff.seq === lastMkvHandoffSeqRef.current) return;
+    lastMkvHandoffSeqRef.current = mkvSubtitleHandoff.seq;
+    setActiveMkvBridge({
+      mkvFileId: mkvSubtitleHandoff.mkvFileId,
+      mkvFileName: mkvSubtitleHandoff.mkvFileName,
+      path: mkvSubtitleHandoff.path,
+    });
+    setStudioTab("Düzenleme");
+    void handleOpen(mkvSubtitleHandoff.dropId);
+  }, [mkvSubtitleHandoff]);
+
+  async function handleSeasonBatch(mode: "utf8" | "tdk" | "shift" | "fps") {
+    if (busy) return;
+    let offsetMs: number | undefined;
+    let sourceFps: number | undefined;
+    let targetFps: number | undefined;
+    if (mode === "shift") {
+      const parsed = Number((shiftOffset || String(shiftStep)).replace(",", "."));
+      if (!Number.isFinite(parsed) || parsed === 0) {
+        setStatus("Toplu kaydırma için geçerli bir milisaniye değeri girin (ör. 500 veya -500).");
+        return;
+      }
+      offsetMs = Math.round(parsed);
+    }
+    if (mode === "fps") {
+      sourceFps = Number(fps.trim().replace(",", ".")) || 23.976;
+      targetFps = sourceFps === 25 ? 23.976 : 25;
+    }
+    setBusy(true);
+    setStatus("Sezon klasöründeki .srt dosyaları işleniyor…");
+    try {
+      const res = await batchProcessSeasonSubtitles(mode, { offsetMs, sourceFps, targetFps });
+      setStatus(res.summary);
+    } catch (cause) {
+      setStatus(typeof cause === "object" && cause !== null && "message" in cause
+        ? String(cause.message) : "Sezonluk toplu işlem tamamlanamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReturnToMkv() {
+    if (!activeMkvBridge || !doc || selectionId === undefined || !onReturnSubtitleToMkv || busy) return;
+    setBusy(true);
+    try {
+      await saveSelectedSubtitleInPlace(selectionId, doc.sha256, cues, false);
+      onReturnSubtitleToMkv(activeMkvBridge.mkvFileId, activeMkvBridge.path);
+    } catch (cause) {
+      setStatus(typeof cause === "object" && cause !== null && "message" in cause
+        ? String(cause.message) : "Altyazı MKV'ye geri aktarılamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
     setWaveform(undefined);
     setWaveformLinked(false);
   }, [previewAudioOrdinal]);
@@ -147,6 +260,14 @@ export default function DevelopmentSubtitles({
   const [qualityReport, setQualityReport] = useState<{ cues: SubtitleCue[]; findings: SubtitleQualityFinding[] }>();
   const [qualityPage, setQualityPage] = useState(0);
   const [showTimingColumns, setShowTimingColumns] = useState(false);
+  const [showCpsColumn, setShowCpsColumn] = useState(true);
+  const [syncCuePanelHeight, setSyncCuePanelHeight] = useState<number | null>(null);
+  const [studioColPct, setStudioColPct] = useState<number | null>(null);
+  const [videoStageHeight, setVideoStageHeight] = useState<number | null>(null);
+  const videoResizeStart = useRef<{ y: number; height: number } | null>(null);
+  const syncGridColRef = useRef<HTMLDivElement>(null);
+  const studioColsRef = useRef<HTMLDivElement>(null);
+  const workScrollRef = useRef<HTMLDivElement>(null);
   const [markedForReview, setMarkedForReview] = useState<Set<SubtitleCue>>(() => new Set());
   const markSource = useRef<string | undefined>(undefined);
   function restoreReviewMarks(source: string, rows: SubtitleCue[]) {
@@ -170,6 +291,9 @@ export default function DevelopmentSubtitles({
   const [toolReview, setToolReview] = useState<{ title: string; source: SubtitleCue[]; items: AuditItem[] }>();
   const [auditPreviewOpen, setAuditPreviewOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findWholeWord, setFindWholeWord] = useState(false);
   const [turkishProposalCues, setTurkishProposalCues] = useState<SubtitleCue[]>();
   const [auditThresholds, setAuditThresholds] = useState<AuditThresholds>(DEFAULT_AUDIT_THRESHOLDS);
   const [previewVideo, setPreviewVideo] = useState<StudioVideoPreviewDto>();
@@ -212,7 +336,7 @@ export default function DevelopmentSubtitles({
     update();
     return () => query.removeEventListener("change", update);
   }, []);
-  const [auxTab, setAuxTab] = useState<"bul" | "kodlama" | "onceki" | "word" | "">("");
+  const [auxTab, setAuxTab] = useState<"bul" | "kodlama" | "onceki" | "imza" | "word" | "">("");
   const [videoCollapsed, setVideoCollapsed] = useState(false);
   const previewSeekTicketRef = useRef(0);
 
@@ -279,6 +403,7 @@ export default function DevelopmentSubtitles({
     setSelectionId(undefined);
     setAvailableFiles([]);
     setActiveFileIndex(0);
+    setEmbeddedMkvTarget(undefined);
     setCues([]);
     setSelectedIndex(0);
     setReveal(undefined);
@@ -342,6 +467,7 @@ export default function DevelopmentSubtitles({
       setSelectionId(opened?.selectionId);
       setAvailableFiles(opened?.availableFiles ?? []);
       setActiveFileIndex(opened?.activeFileIndex ?? 0);
+      setEmbeddedMkvTarget(opened?.embeddedMkvTarget);
       resetSyncWorkspace();
       setPreviewVideo(opened?.previewVideo);
       setConfirmInPlaceSave(false);
@@ -353,6 +479,12 @@ export default function DevelopmentSubtitles({
         setDualMode(false);
       }
       setDoc(document);
+      const detectedFps =
+        document.fps
+        || opened?.previewVideo?.videoFps
+        || detectSubtitleFps(document.cues, document.relative);
+      if (detectedFps) setFps(detectedFps);
+      else if (!openFps) setFps("");
       restoreReviewMarks(document.sha256, document.cues);
       setCues(document.cues);
       setAuditTarget("primary");
@@ -363,14 +495,12 @@ export default function DevelopmentSubtitles({
       setRedoStack([]);
       setSelectedIndex(0);
       setReveal(undefined);
-      const issueCount = Object.keys(document.issues ?? {}).length;
       const batchNote = opened?.availableFiles && opened.availableFiles.length > 1
-        ? ` · Arşivde ${opened.availableFiles.length} altyazı`
+        ? ` · ${opened.availableFiles.length} dosya`
         : "";
+      const videoNote = opened?.previewVideo ? ` · Video yüklendi: ${opened.previewVideo.fileName}` : "";
       setStatus(
-        `${document.relative} · ${document.format} (${document.encoding}) · ${document.cues.length} satır · ${issueCount} uyarı${batchNote}${
-          opened?.previewVideo ? ` · Video yüklendi: ${opened.previewVideo.fileName}` : ""
-        }`,
+        `Altyazı yüklendi · ${document.cues.length} satır (${document.encoding.toUpperCase()})${batchNote}${videoNote}`,
       );
     } catch (error) {
       setStatus(`Hata: ${extractError(error)}`);
@@ -396,17 +526,22 @@ export default function DevelopmentSubtitles({
       setSelectionId(opened.selectionId);
       setAvailableFiles(opened.availableFiles ?? availableFiles);
       setActiveFileIndex(opened.activeFileIndex ?? index);
+      setEmbeddedMkvTarget(opened.embeddedMkvTarget);
       setConfirmInPlaceSave(false);
       setDoc(opened.document);
+      const detectedFps =
+        opened.document.fps
+        || opened.previewVideo?.videoFps
+        || detectSubtitleFps(opened.document.cues, opened.document.relative);
+      setFps(detectedFps);
       restoreReviewMarks(opened.document.sha256, opened.document.cues);
       setCues(opened.document.cues);
       setUndoStack([]);
       setRedoStack([]);
       setSelectedIndex(0);
       setReveal(undefined);
-      const issueCount = Object.keys(opened.document.issues ?? {}).length;
       setStatus(
-        `${opened.document.relative} (${index + 1}/${availableFiles.length}) · ${opened.document.format} (${opened.document.encoding}) · ${opened.document.cues.length} satır · ${issueCount} uyarı`,
+        `Altyazı yüklendi (${index + 1}/${availableFiles.length}) · ${opened.document.cues.length} satır (${opened.document.encoding.toUpperCase()})`,
       );
     } catch (error) {
       setStatus(`Hata: ${extractError(error)}`);
@@ -508,6 +643,7 @@ export default function DevelopmentSubtitles({
   async function handleDualSave() {
     if (!doc || !secondDoc) return;
     setBusy(true);
+    setStatus("İki SRT dosyası birlikte kaydediliyor…");
     try {
       const digests = selectionId !== undefined && secondSelectionId !== undefined
         ? await saveSelectedSubtitlePair([
@@ -719,6 +855,42 @@ export default function DevelopmentSubtitles({
     void applyTiming({ kind: "twoPoints", sourceFirst, targetFirst, sourceLast, targetLast });
   }
 
+  const findMatches = useMemo(() => {
+    const q = findQuery;
+    if (!q) return [] as number[];
+    const needle = findCaseSensitive ? q : q.toLocaleLowerCase("tr-TR");
+    const isWordChar = (ch: string | undefined) => Boolean(ch && /[\p{L}\p{N}_]/u.test(ch));
+    const matches: number[] = [];
+    for (let i = 0; i < cues.length; i += 1) {
+      const hay = findCaseSensitive ? cues[i].text : cues[i].text.toLocaleLowerCase("tr-TR");
+      let pos = 0;
+      while (pos <= hay.length) {
+        const hit = hay.indexOf(needle, pos);
+        if (hit < 0) break;
+        if (!findWholeWord || (!isWordChar(hay[hit - 1]) && !isWordChar(hay[hit + needle.length]))) {
+          matches.push(i);
+          break;
+        }
+        pos = hit + 1;
+      }
+    }
+    return matches;
+  }, [cues, findQuery, findCaseSensitive, findWholeWord]);
+
+  const activeFindPosition = findMatches.indexOf(selectedIndex);
+
+  function jumpFindMatch(direction: 1 | -1) {
+    if (findMatches.length === 0) return;
+    const targetIdx = direction > 0
+      ? (findMatches.find((idx) => idx > selectedIndex) ?? findMatches[0])
+      : ([...findMatches].reverse().find((idx) => idx < selectedIndex) ?? findMatches[findMatches.length - 1]);
+    setSelectedIndex(targetIdx);
+    setReveal({ index: targetIdx });
+    if (previewVideo && cues[targetIdx]) {
+      setVideoSeekRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, ms: cues[targetIdx].start }));
+    }
+  }
+
   async function handleReplace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -800,9 +972,63 @@ export default function DevelopmentSubtitles({
       pushCues(nextCues);
       setSelectedIndex((prev) => Math.min(prev, Math.max(0, nextCues.length - 1)));
     }
-    setQualityReport(undefined);
-    setTurkishProposals([]);
-    const suffix = isSecondary ? " (2. Altyazı)" : " Ctrl+Z ile geri alabilirsiniz.";
+    const fixedIndices = new Set(selectedItems.map((it) => it.cueIndex));
+    if (nextCues.length === sourceCues.length) {
+      setQualityReport((prev) =>
+        prev && prev.cues === sourceCues
+          ? {
+              ...prev,
+              cues: nextCues,
+              findings: prev.findings.filter((f) => !fixedIndices.has(f.hedefSatirlari[0])),
+            }
+          : prev,
+      );
+      if (turkishProposalCues === sourceCues) {
+        setTurkishProposalCues(nextCues);
+      }
+    } else {
+      // Rows were deleted/merged; remap surviving finding indices when only single deletions occurred
+      const hasReplaceBlock = selectedItems.some((it) => it.fix?.kind === "replaceBlock");
+      if (!hasReplaceBlock) {
+        const deletedIndices = new Set(
+          selectedItems.filter((it) => it.fix?.kind === "deleteCue").map((it) => it.cueIndex),
+        );
+        const remap = (idx: number): number | undefined => {
+          if (deletedIndices.has(idx)) return undefined;
+          let shift = 0;
+          for (const d of deletedIndices) {
+            if (d < idx) shift += 1;
+          }
+          return idx - shift;
+        };
+        setQualityReport((prev) =>
+          prev && prev.cues === sourceCues
+            ? {
+                ...prev,
+                cues: nextCues,
+                findings: prev.findings.flatMap((f) => {
+                  if (fixedIndices.has(f.hedefSatirlari[0])) return [];
+                  const mapped = f.hedefSatirlari.map(remap).filter((n): n is number => n !== undefined);
+                  return mapped.length > 0 ? [{ ...f, hedefSatirlari: mapped }] : [];
+                }),
+              }
+            : prev,
+        );
+        if (turkishProposalCues === sourceCues) {
+          setTurkishProposalCues(nextCues);
+          setTurkishProposals((prev) =>
+            prev.flatMap((p) => {
+              const nextIdx = remap(p.cue);
+              return nextIdx !== undefined ? [{ ...p, cue: nextIdx }] : [];
+            }),
+          );
+        }
+      } else {
+        setQualityReport(undefined);
+        setTurkishProposals([]);
+      }
+    }
+    const suffix = isSecondary ? " (2. Altyazı)" : "";
     setStatus(
       deletedCount > 0
         ? `${appliedCount} düzeltme uygulandı (${deletedCount} satır silindi).${suffix}`
@@ -915,6 +1141,7 @@ export default function DevelopmentSubtitles({
   async function handleSaveVersioned() {
     if (!doc) return;
     setBusy(true);
+    setStatus("Sürümlü SRT kopyası kaydediliyor…");
     try {
       const saved = selectionId === undefined
         ? await saveDevelopmentSubtitleVersioned(doc.relative, doc.sha256, cues)
@@ -930,6 +1157,7 @@ export default function DevelopmentSubtitles({
   async function handleExport(ext: SubtitleExportFormat) {
     if (!doc) return;
     setBusy(true);
+    setStatus(`Altyazı ${ext.toUpperCase()} biçiminde dışa aktarılıyor…`);
     const stem = doc.relative.replace(/\.[^./\\]+$/, "");
     const target = `${stem}.disaktarilmis.${ext}`;
     try {
@@ -961,6 +1189,7 @@ export default function DevelopmentSubtitles({
       setWaveformLinked(false);
       setSingleSyncResult(undefined);
       setPreviewVideo(nextVideo);
+      if (nextVideo.videoFps && !doc?.fps) setFps(nextVideo.videoFps);
       setStatus(`Önizleme videosu hazır: ${nextVideo.fileName}`);
     } catch (error) {
       setStatus(`Hata: ${extractError(error)}`);
@@ -1154,6 +1383,12 @@ export default function DevelopmentSubtitles({
         manualOverrides: !pickNewFolder && Object.keys(nextManual).length > 0 ? nextManual : undefined,
       });
       setPairingPreview(clearSources ? undefined : preview);
+      if (clearSources || preview.videos.length === 0) {
+        setPairSelectedVideo("");
+        setPairPreviewVideo(undefined);
+      } else {
+        setPairSelectedVideo((cur) => (cur && preview.videos.includes(cur) ? cur : preview.videos[0]));
+      }
       if (pickNewFolder || clearSources) {
         setPairFilter("all");
         setPairManualMap({});
@@ -1222,6 +1457,7 @@ export default function DevelopmentSubtitles({
   async function handleApplyPairing() {
     setPairingNotice(undefined);
     setBusy(true);
+    setStatus("Video ve altyazı adları eşleştirilip yeniden adlandırılıyor…");
     try {
       const result = await applySelectedSubtitlePairing({
         preserveLanguage: pairKeepLang,
@@ -1248,6 +1484,7 @@ export default function DevelopmentSubtitles({
   async function handleSaveDraft() {
     if (!doc) return;
     setBusy(true);
+    setStatus("Taslak oturum kaydediliyor…");
     try {
       const savedName = await saveStudioDraftSession({
         sourceName: doc.relative,
@@ -1285,6 +1522,27 @@ export default function DevelopmentSubtitles({
       setTurkishProposals(loaded.proposals);
       setTurkishProposalCues(loaded.cues);
       setStatus(`Taslak oturum yüklendi: ${loaded.sourceName} (${loaded.cues.length} satır).`);
+    } catch (error) {
+      setStatus(`Hata: ${extractError(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEmbedDirectToMkv() {
+    if (!doc || selectionId === undefined || !embeddedMkvTarget) return;
+    setBusy(true);
+    setStatus(`Altyazı MKV içine gömülüyor: ${embeddedMkvTarget}…`);
+    try {
+      const result = await embedStudioSubtitleToMkv(selectionId, cues);
+      setDoc({ ...doc, sha256: result.sha256, cues });
+      markSource.current = result.sha256;
+      const fileName = result.outputPath.split(/[\\/]/).pop() ?? result.outputPath;
+      setStatus(
+        result.replacedInPlace
+          ? `Altyazı MKV içine gömüldü ve güncellendi: ${fileName}`
+          : `Düzeltilmiş MKV kaydedildi: ${result.outputPath}`,
+      );
     } catch (error) {
       setStatus(`Hata: ${extractError(error)}`);
     } finally {
@@ -1466,12 +1724,80 @@ export default function DevelopmentSubtitles({
                 <div className="studio-aux-body">
                   <details className={`studio-aux-pane${auxTab === "bul" ? " is-active" : ""}`} open={auxTab === "bul"}>
                     <summary onClick={() => setAuxTab("bul")}>Bul ve değiştir</summary>
-                    <form className="action-row" onSubmit={handleReplace}>
-                      <label>Aranan metin <input name="search" required disabled={busy} /></label>
-                      <label>Yeni metin <input name="replacement" disabled={busy} /></label>
-                      <label><input type="checkbox" name="caseSensitive" disabled={busy} /> Büyük/küçük harf</label>
-                      <label><input type="checkbox" name="wholeWord" disabled={busy} /> Tam sözcük</label>
-                      <button type="submit" disabled={busy}>Tümünü değiştir</button>
+                    <form className="studio-find-replace-grid" onSubmit={handleReplace}>
+                      <div className="studio-fr-row">
+                        <label className="studio-fr-label" htmlFor="studio-fr-search">Aranan metin</label>
+                        <div className="studio-fr-input-wrap">
+                          <input
+                            id="studio-fr-search"
+                            name="search"
+                            required
+                            disabled={busy}
+                            value={findQuery}
+                            onChange={(e) => setFindQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                jumpFindMatch(e.shiftKey ? -1 : 1);
+                              }
+                            }}
+                          />
+                          {findQuery && (
+                            <span className="studio-fr-count" aria-live="polite">
+                              {findMatches.length > 0
+                                ? `${activeFindPosition >= 0 ? activeFindPosition + 1 : 1}/${findMatches.length}`
+                                : "0"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="studio-fr-nav">
+                          <button
+                            type="button"
+                            disabled={busy || findMatches.length === 0}
+                            title="Önceki eşleşmeye git (Shift+Enter)"
+                            onClick={() => jumpFindMatch(-1)}
+                          >
+                            ← Önceki
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || findMatches.length === 0}
+                            title="Sonraki eşleşmeye git (Enter)"
+                            onClick={() => jumpFindMatch(1)}
+                          >
+                            Sonraki →
+                          </button>
+                        </div>
+                      </div>
+                      <div className="studio-fr-row">
+                        <label className="studio-fr-label" htmlFor="studio-fr-replace">Yeni metin</label>
+                        <div className="studio-fr-input-wrap">
+                          <input id="studio-fr-replace" name="replacement" disabled={busy} />
+                        </div>
+                        <button type="submit" className="studio-fr-submit" disabled={busy}>Tümünü değiştir</button>
+                      </div>
+                      <div className="studio-fr-checks">
+                        <label className="studio-fr-check">
+                          <input
+                            type="checkbox"
+                            name="caseSensitive"
+                            disabled={busy}
+                            checked={findCaseSensitive}
+                            onChange={(e) => setFindCaseSensitive(e.target.checked)}
+                          />{" "}
+                          Büyük/küçük harf
+                        </label>
+                        <label className="studio-fr-check">
+                          <input
+                            type="checkbox"
+                            name="wholeWord"
+                            disabled={busy}
+                            checked={findWholeWord}
+                            onChange={(e) => setFindWholeWord(e.target.checked)}
+                          />{" "}
+                          Tam sözcük
+                        </label>
+                      </div>
                     </form>
                   </details>
                   {selectionId !== undefined && (
@@ -1502,6 +1828,62 @@ export default function DevelopmentSubtitles({
                       setSelectedIndex(index);
                       setReveal({ index });
                     }} />
+                  <details className={`studio-aux-pane${auxTab === "imza" ? " is-active" : ""}`} open={auxTab === "imza"}>
+                    <summary onClick={() => setAuxTab("imza")}>Toplu SRT Metin / İmza Ekle</summary>
+                    <div className="action-row">
+                      <label style={{ flex: "1 1 220px" }}>
+                        Eklenecek metin / çevirmen imzası
+                        <textarea
+                          rows={2}
+                          value={batchInsertText}
+                          disabled={busy}
+                          placeholder="Örn: Çeviri: MediAsist"
+                          onChange={(e) => setBatchInsertText(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Konum
+                        <select
+                          value={batchInsertPos}
+                          disabled={busy}
+                          onChange={(e) => setBatchInsertPos(e.target.value as "start" | "end" | "custom")}
+                        >
+                          <option value="start">Başa ekle (00:00:00 → 00:00:03)</option>
+                          <option value="end">Sona ekle (son satırdan sonra)</option>
+                          <option value="custom">Özel zaman aralığı</option>
+                        </select>
+                      </label>
+                      {batchInsertPos === "custom" && (
+                        <>
+                          <label>
+                            Başlangıç
+                            <input value={batchInsertStart} disabled={busy} onChange={(e) => setBatchInsertStart(e.target.value)} />
+                          </label>
+                          <label>
+                            Bitiş
+                            <input value={batchInsertEnd} disabled={busy} onChange={(e) => setBatchInsertEnd(e.target.value)} />
+                          </label>
+                        </>
+                      )}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={batchInsertInPlace}
+                          disabled={busy}
+                          onChange={(e) => setBatchInsertInPlace(e.target.checked)}
+                        />{" "}
+                        Orijinal dosyaların üzerine yaz (.bak yedekli)
+                      </label>
+                      <button
+                        type="button"
+                        className="release-primary"
+                        disabled={busy || !batchInsertText.trim()}
+                        onClick={() => void handleBatchInsertText()}
+                      >
+                        <FolderOpen size={13} aria-hidden="true" /> Klasör seç ve tüm SRT’lere ekle
+                      </button>
+                    </div>
+                  </details>
                   <details className={`studio-aux-pane${auxTab === "word" ? " is-active" : ""}`} open={auxTab === "word"}>
                     <summary onClick={() => setAuxTab("word")}>İsteğe bağlı Microsoft Word yazım denetimi</summary>
                     <div className="action-row">
@@ -1550,12 +1932,35 @@ export default function DevelopmentSubtitles({
             onMenuOpenChange={setToolbarMenuOpen}
           />
           {filePicker && !dualMode && <div className="studio-edit-quick">
-            <button type="button" aria-expanded={auxTab === "bul"} onClick={() => setAuxTab(auxTab === "bul" ? "" : "bul")}>Bul ve değiştir</button>
+            <button
+              type="button"
+              aria-expanded={auxTab === "bul"}
+              onClick={() => {
+                const next = auxTab === "bul" ? "" : "bul";
+                setAuxTab(next);
+                if (next === "bul") {
+                  window.setTimeout(() => {
+                    const card = document.querySelector<HTMLElement>(".studio-aux-card");
+                    if (typeof card?.scrollIntoView === "function") {
+                      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                    }
+                    const col = card?.closest<HTMLElement>(".studio-video-column");
+                    if (col) col.scrollTop = col.scrollHeight;
+                    const input = card?.querySelector<HTMLInputElement>("input[name='search']");
+                    input?.focus();
+                    input?.select();
+                  }, 30);
+                }
+              }}
+            >
+              Bul ve değiştir
+            </button>
             {!wideEditLayout && <select aria-label="Altyazı araçları" value={auxTab === "bul" ? "" : auxTab}
               onChange={(event) => setAuxTab(event.target.value as typeof auxTab)}>
-              <option value="">Araçlar</option>
+              <option value="" hidden>Araçlar</option>
               {selectionId !== undefined && <option value="kodlama">Kodlama</option>}
               <option value="onceki">Önceki Bölüm</option>
+              <option value="imza">Toplu İmza</option>
               <option value="word">Word</option>
             </select>}
             <button type="button" aria-expanded={!videoCollapsed} onClick={() => setVideoCollapsed(!videoCollapsed)}>
@@ -1617,6 +2022,18 @@ export default function DevelopmentSubtitles({
       data-sync-mode={syncMode}
       data-pair-details={pairDetails}
       data-video-collapsed={videoCollapsed}
+      onWheel={(e) => {
+        if (!filePicker || e.ctrlKey || e.deltaY === 0) return;
+        const scroller = workScrollRef.current;
+        if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 1) return;
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        // Üst şerit, alt çubuk veya kaydırılabilir olmayan alanlarda tekerleği ana çalışma alanına yönlendir.
+        const insideWorkScroll = scroller.contains(target);
+        if (!insideWorkScroll || target.closest(".studio-video-card")) {
+          scroller.scrollTop += e.deltaY;
+        }
+      }}
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
           e.preventDefault();
@@ -1641,22 +2058,69 @@ export default function DevelopmentSubtitles({
 
       <div className={filePicker ? "studio-header-bar" : "action-row"}>
         {filePicker && (
-          <nav className="archive-seg-tabs workspace-header-tabs" aria-label="Altyazı çalışma alanı">
-            {(["Düzenleme", "Senkron", "Eşleştirme"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                aria-pressed={studioTab === tab}
-                aria-label={tab}
-                title={tab}
-                className={studioTab === tab ? "is-active" : undefined}
-                disabled={busy}
-                onClick={() => { setToolbarMenuOpen(false); setTimingToolsOpen(false); setStudioTab(tab); }}
-              >
-                {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
-              </button>
-            ))}
-          </nav>
+          <div className="studio-tab-row">
+            <nav className="archive-seg-tabs workspace-header-tabs" aria-label="Altyazı çalışma alanı">
+              {(["Düzenleme", "Senkron", "Eşleştirme"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={studioTab === tab}
+                  aria-label={tab}
+                  title={tab}
+                  className={studioTab === tab ? "is-active" : undefined}
+                  disabled={busy}
+                  onClick={() => { setToolbarMenuOpen(false); setTimingToolsOpen(false); setStudioTab(tab); }}
+                >
+                  {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
+                </button>
+              ))}
+            </nav>
+            {pairingTab && (
+              <div className="studio-header-tabs">
+                <div className="archive-seg-tabs studio-choice-tabs studio-pair-direction-tabs" role="group" aria-label="Eşleştirme yönü">
+                  <button
+                    type="button"
+                    aria-pressed={!pairRenameVideo}
+                    className={!pairRenameVideo ? "is-active" : undefined}
+                    disabled={busy}
+                    onClick={() => {
+                      setPairRenameVideo(false);
+                      if (pairingPreview) void handlePreviewPairing(false, undefined, false);
+                    }}
+                  >
+                    Altyazı → Video adı
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={pairRenameVideo}
+                    className={pairRenameVideo ? "is-active" : undefined}
+                    disabled={busy}
+                    onClick={() => {
+                      setPairRenameVideo(true);
+                      if (pairingPreview) void handlePreviewPairing(false, undefined, true);
+                    }}
+                  >
+                    Video → Altyazı adı
+                  </button>
+                </div>
+              </div>
+            )}
+            {studioTab === "Senkron" && (
+              <div className="studio-header-tabs">
+                <nav className="archive-seg-tabs studio-choice-tabs studio-sync-modes" aria-label="Senkron modu">
+                  {([
+                    ["manual", "Elle", "Altyazı zamanlarını kendiniz ayarlayın."],
+                    ["auto", "Otomatik", "Videoyu analiz edip zaman düzeltmesi önerir."],
+                    ["batch", "Toplu", "Bir klasördeki eşleşen dosyaları birlikte analiz eder."],
+                  ] as const).map(([mode, label, hint]) => (
+                    <button key={mode} type="button" aria-pressed={syncMode === mode} disabled={busy}
+                      aria-description={hint} data-sync-tip={hint}
+                      className={syncMode === mode ? "is-active" : undefined} onClick={() => { setTimingToolsOpen(false); setSyncMode(mode); }}>{label}</button>
+                  ))}
+                </nav>
+              </div>
+            )}
+          </div>
         )}
         <div className="studio-header-actions">
           <div className="studio-header-left">
@@ -1681,7 +2145,62 @@ export default function DevelopmentSubtitles({
                 <FilePlus2 size={14} aria-hidden="true" /> <span>{filePicker ? "Altyazı seç" : "Altyazıyı aç"}</span>
               </button>
             )}
-            {filePicker && doc && availableFiles.length > 1 ? (
+            {!pairingTab && filePicker && (
+              <details className="mkv-tools-menu"
+                onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                }}
+                onKeyDown={event => {
+                  if (event.key === "Escape") {
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector("summary")?.focus();
+                  }
+                }}>
+                <summary>Sezonluk işlem ▾</summary>
+                <div className="mkv-tools-popover archive-tools-popover studio-season-batch-popover" onClick={event => {
+                  if (event.target instanceof Element && event.target.closest("button")) {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                  }
+                }}>
+                  <button type="button" disabled={busy} onClick={() => void handleSeasonBatch("utf8")}>
+                    Tüm klasörü UTF-8’e çevir
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void handleSeasonBatch("tdk")}>
+                    Tüm klasörde TDK/yazım düzelt
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void handleSeasonBatch("shift")}>
+                    Tüm klasörü kaydır ({shiftOffset || `${shiftStep > 0 ? "+" : ""}${shiftStep}`} ms)
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void handleSeasonBatch("fps")}>
+                    Tüm klasörde FPS dönüştür ({(Number(fps.trim().replace(",", ".")) || 23.976) === 25 ? "25 → 23.976" : "23.976 → 25"})
+                  </button>
+                </div>
+              </details>
+            )}
+            {pairingTab ? (
+              pairingPreview && pairingPreview.videos.length > 0 ? (
+                <select
+                  className="studio-file-select"
+                  aria-label="Eşleştirme videoları"
+                  title={pairSelectedVideo || pairingPreview.videos[0]}
+                  value={pairSelectedVideo || pairingPreview.videos[0]}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const nextVideo = e.target.value;
+                    setPairSelectedVideo(nextVideo);
+                    if (pairDetails && nextVideo) {
+                      void previewPairingVideo(nextVideo).then(setPairPreviewVideo).catch((err) => setStatus(`Hata: ${extractError(err)}`));
+                    }
+                  }}
+                >
+                  {pairingPreview.videos.map((v, idx) => (
+                    <option key={v} value={v}>
+                      {idx + 1}/{pairingPreview.videos.length} · {v}
+                    </option>
+                  ))}
+                </select>
+              ) : null
+            ) : filePicker && doc && availableFiles.length > 1 ? (
               <select
                 className="studio-file-select"
                 aria-label="Açık altyazı dosyaları"
@@ -1699,106 +2218,67 @@ export default function DevelopmentSubtitles({
             ) : (
               filePicker && doc && <strong className="studio-file-name" title={doc.relative}>{doc.relative}</strong>
             )}
-            {filePicker && doc && (
-              <button type="button" className="studio-header-icon" disabled={busy}
-                aria-label="Altyazıyı kapat" title="Altyazıyı kapat" onClick={handleCloseSubtitle}>
-                <X size={15} aria-hidden="true" />
-              </button>
+            {!pairingTab && (
+              <>
+                {filePicker && doc && (
+                  <button type="button" className="studio-header-icon studio-danger-btn" disabled={busy}
+                    aria-label="Altyazıyı kapat" title="Altyazıyı kapat" onClick={handleCloseSubtitle}>
+                    <X size={15} aria-hidden="true" /> <span className="studio-header-icon-label">Altyazıyı kapat</span>
+                  </button>
+                )}
+                {filePicker && selectionId !== undefined && (
+                  <button
+                    type="button"
+                    className="studio-header-icon"
+                    aria-label="Klasörü aç"
+                    title="Altyazı klasörünü aç"
+                    disabled={busy}
+                    onClick={() =>
+                      void openSelectedSubtitleFolder(selectionId).catch((error) =>
+                        setStatus(`Hata: ${extractError(error)}`),
+                      )
+                    }
+                  >
+                    <FolderOpen size={15} aria-hidden="true" /> <span className="studio-header-icon-label">Klasörü aç</span>
+                  </button>
+                )}
+                {filePicker && <button type="button" className="studio-header-icon" aria-label="Taslak yükle"
+                  title="Taslak yükle" disabled={busy} onClick={() => void handleLoadDraft()}>
+                  <History size={15} aria-hidden="true" /> <span className="studio-header-icon-label">Taslak yükle</span>
+                </button>}
+                <label htmlFor="dev-subtitle-fps" className="studio-fps-inline">
+                  FPS
+                  <input
+                    id="dev-subtitle-fps"
+                    title="Kare tabanlı SUB altyazısı ve video kare adımı için FPS"
+                    className="compact-input"
+                    value={fps}
+                    placeholder="23.976"
+                    disabled={busy}
+                    onChange={(e) => setFps(e.target.value)}
+                  />
+                </label>
+                {studioTab === "Senkron" && syncMode === "manual" && doc && (
+                  <button
+                    type="button"
+                    className="studio-advanced-sync-btn"
+                    aria-haspopup="dialog"
+                    disabled={busy}
+                    onClick={() => setTimingToolsOpen(true)}
+                  >
+                    <Clock size={14} aria-hidden="true" /> Gelişmiş senkron
+                  </button>
+                )}
+              </>
             )}
-            {filePicker && selectionId !== undefined && (
-              <button
-                type="button"
-                className="studio-header-icon"
-                aria-label="Klasörü aç"
-                title="Altyazı klasörünü aç"
-                disabled={busy}
-                onClick={() =>
-                  void openSelectedSubtitleFolder(selectionId).catch((error) =>
-                    setStatus(`Hata: ${extractError(error)}`),
-                  )
-                }
-              >
-                <FolderOpen size={15} aria-hidden="true" />
-              </button>
-            )}
-            {filePicker && <button type="button" className="studio-header-icon" aria-label="Taslak yükle"
-              title="Taslak yükle" disabled={busy} onClick={() => void handleLoadDraft()}>
-              <History size={15} aria-hidden="true" />
-            </button>}
-            <label htmlFor="dev-subtitle-fps" className="studio-fps-inline">
-              FPS
-              <input
-                id="dev-subtitle-fps"
-                title="Kare tabanlı SUB altyazısı ve video kare adımı için FPS"
-                className="compact-input"
-                value={fps}
-                placeholder="23.976"
-                disabled={busy}
-                onChange={(e) => setFps(e.target.value)}
-              />
-            </label>
           </div>
-          {pairingTab && (
-            <div className="studio-header-tabs">
-              <div className="archive-seg-tabs studio-choice-tabs studio-pair-direction-tabs" role="group" aria-label="Eşleştirme yönü">
-                <button
-                  type="button"
-                  aria-pressed={!pairRenameVideo}
-                  className={!pairRenameVideo ? "is-active" : undefined}
-                  disabled={busy}
-                  onClick={() => {
-                    setPairRenameVideo(false);
-                    if (pairingPreview) void handlePreviewPairing(false, undefined, false);
-                  }}
-                >
-                  Altyazı → Video adı
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={pairRenameVideo}
-                  className={pairRenameVideo ? "is-active" : undefined}
-                  disabled={busy}
-                  onClick={() => {
-                    setPairRenameVideo(true);
-                    if (pairingPreview) void handlePreviewPairing(false, undefined, true);
-                  }}
-                >
-                  Video → Altyazı adı
-                </button>
-              </div>
-            </div>
-          )}
-          {filePicker && studioTab === "Senkron" && (
-            <div className="studio-header-tabs">
-              <nav className="archive-seg-tabs studio-choice-tabs studio-sync-modes" aria-label="Senkron modu">
-                {([
-                  ["manual", "Elle", "Altyazı zamanlarını kendiniz ayarlayın."],
-                  ["auto", "Otomatik", "Videoyu analiz edip zaman düzeltmesi önerir."],
-                  ["batch", "Toplu", "Bir klasördeki eşleşen dosyaları birlikte analiz eder."],
-                ] as const).map(([mode, label, hint]) => (
-                  <button key={mode} type="button" aria-pressed={syncMode === mode} disabled={busy}
-                    aria-description={hint} data-sync-tip={hint}
-                    className={syncMode === mode ? "is-active" : undefined} onClick={() => { setTimingToolsOpen(false); setSyncMode(mode); }}>{label}</button>
-                ))}
-              </nav>
-            </div>
-          )}
+          {filePicker && doc && studioTab === "Düzenleme" && editTools}
         </div>
       </div>
 
-      {filePicker && doc && (studioTab === "Düzenleme" || (studioTab === "Senkron" && syncMode === "manual")) && (
-        <div className="studio-context-bar">
-          {studioTab === "Düzenleme" ? editTools : (
-            <p className="studio-sync-instruction">
-              Ctrl + tıklama: ayrı satırlar · Sürükle: satır aralığı
-              {markedShiftCount > 0 && <> · <strong>{markedShiftCount} satır seçili</strong> <button type="button" disabled={busy} onClick={() => setMarkedShiftRows(new Set())}>Seçimi temizle</button></>}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="studio-work-scroll">
+      <div ref={workScrollRef} className="studio-work-scroll">
       {filePicker && active && studioTab !== "Eşleştirme" && (
-        <NativeDrop hint={studioTab === "Senkron" ? "Zamanlamak için SRT/SUB, klasör, ZIP veya RAR bırakın." : "Düzenlemek için SRT/SUB, klasör, ZIP veya RAR bırakın."}
+        <NativeDrop hint={studioTab === "Senkron" ? "Zamanlamak için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın." : "Düzenlemek için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın."}
           action="Bırakılan altyazıyı aç" disabled={busy} hidden={Boolean(doc)}
           onChoose={(drop) => void handleOpen(drop.id)} />
       )}
@@ -1881,45 +2361,102 @@ export default function DevelopmentSubtitles({
               setPairKeepSdh(e.target.checked);
               void handlePreviewPairing(false, undefined, undefined, { preserveLanguage: pairKeepLang, preserveForced: pairKeepForced, preserveSdh: e.target.checked });
             }} /> SDH/CC koru</label>
-            <button type="button" disabled={busy} onClick={() => void handlePreviewPairing(false, {}, undefined, undefined, true)}>Listeyi temizle</button>
-            <button type="button" disabled={busy} onClick={() => void handlePreviewPairing(false)}>Planı yenile</button>
-            <button type="button" className="release-primary" disabled={busy || pairingPreview.readyMoves === 0} onClick={() => void handleApplyPairing()}>
-              Eşleştirmeyi uygula ({pairingPreview.readyMoves})
-            </button>
           </div>
           <div className="action-row studio-subpanel-pad" aria-label="Eşleştirme durumu">
             {([["all", "Tümü"], ["ready", "Hazır"], ["ambiguous", "Belirsiz"], ["unmatched", "Eşleşmedi"]] as const).map(([filter, label]) => (
               <button key={filter} type="button" aria-pressed={pairFilter === filter}
                 onClick={() => setPairFilter(filter)}>{label} ({pairingPreview.rows.filter((row) => filter === "all" || pairRowStatus(row) === filter).length})</button>
             ))}
-            <button type="button" aria-expanded={pairDetails} onClick={() => setPairDetails(!pairDetails)}>Video ayrıntıları</button>
+            <button
+              type="button"
+              aria-expanded={pairDetails}
+              onClick={() => {
+                const nextOpen = !pairDetails;
+                setPairDetails(nextOpen);
+                if (nextOpen && pairingPreview && pairingPreview.videos.length > 0) {
+                  const target = pairSelectedVideo && pairingPreview.videos.includes(pairSelectedVideo)
+                    ? pairSelectedVideo
+                    : pairingPreview.videos[0];
+                  setPairSelectedVideo(target);
+                  if (!pairPreviewVideo || pairPreviewVideo.fileName !== target) {
+                    void previewPairingVideo(target).then(setPairPreviewVideo).catch((err) => setStatus(`Hata: ${extractError(err)}`));
+                  }
+                }
+              }}
+            >
+              Video ayrıntıları
+            </button>
           </div>
           <div className="studio-pair-table"><table>
             <thead>
               <tr><th>Bölüm</th><th>Video</th><th>Altyazı</th><th>Hedef ad</th><th>Durum</th></tr>
             </thead>
             <tbody>
-              {pairingPreview.rows.filter((row) => pairFilter === "all" || pairRowStatus(row) === pairFilter).map((row) => (
+              {(() => {
+                const visiblePairRows = pairingPreview.rows.filter((row) => pairFilter === "all" || pairRowStatus(row) === pairFilter);
+                const swapPairVideos = (indexA: number, indexB: number) => {
+                  const a = visiblePairRows[indexA];
+                  const b = visiblePairRows[indexB];
+                  if (!a?.sourceName || !b?.sourceName) return;
+                  const videoA = pairManualMap[a.sourceName] ?? a.videoName ?? "";
+                  const videoB = pairManualMap[b.sourceName] ?? b.videoName ?? "";
+                  const next = { ...pairManualMap };
+                  if (videoB) next[a.sourceName] = videoB;
+                  else delete next[a.sourceName];
+                  if (videoA) next[b.sourceName] = videoA;
+                  else delete next[b.sourceName];
+                  setPairManualMap(next);
+                  void handlePreviewPairing(false, next);
+                };
+                return visiblePairRows.map((row, rowIdx) => (
                 <tr key={row.sourceName || `video:${row.videoName}`}>
                   <td>{row.episode ?? "—"}</td>
                   <td title={row.videoName ?? undefined}>
-                    {row.sourceName ? <select
-                      disabled={busy}
-                      aria-label={`${row.sourceName} için video seç`}
-                      value={pairManualMap[row.sourceName] ?? row.videoName ?? ""}
-                      onChange={(e) => {
-                        const next = { ...pairManualMap };
-                        if (e.target.value) next[row.sourceName] = e.target.value;
-                        else delete next[row.sourceName];
-                        setPairManualMap(next);
-                        void handlePreviewPairing(false, next);
-                      }}
-                    >
-                      <option value="">— Otomatik / Seçilmedi —</option>
-                      {pairingPreview.videos.map((v) => (
-                        <option key={v} value={v}>{v}</option>
-                      ))}
-                    </select> : row.videoName}
+                    {row.sourceName ? (
+                      <div className="pair-video-cell">
+                        <select
+                          disabled={busy}
+                          aria-label={`${row.sourceName} için video seç`}
+                          value={pairManualMap[row.sourceName] ?? row.videoName ?? ""}
+                          onChange={(e) => {
+                            const next = { ...pairManualMap };
+                            if (e.target.value) next[row.sourceName] = e.target.value;
+                            else delete next[row.sourceName];
+                            setPairManualMap(next);
+                            void handlePreviewPairing(false, next);
+                          }}
+                        >
+                          <option value="">— Otomatik / Seçilmedi —</option>
+                          {pairingPreview.videos.map((v) => (
+                            <option key={v} value={v}>{v}</option>
+                          ))}
+                        </select>
+                        {visiblePairRows.length > 1 && (
+                          <span className="pair-swap-btns">
+                            <button
+                              type="button"
+                              className="pair-swap-btn"
+                              aria-label={`${row.sourceName} videosunu yukarıdakiyle değiştir`}
+                              title="Yukarıdaki satırla videoyu yer değiştir"
+                              disabled={busy || rowIdx === 0 || !visiblePairRows[rowIdx - 1]?.sourceName}
+                              onClick={() => swapPairVideos(rowIdx, rowIdx - 1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="pair-swap-btn"
+                              aria-label={`${row.sourceName} videosunu aşağıdakiyle değiştir`}
+                              title="Aşağıdaki satırla videoyu yer değiştir"
+                              disabled={busy || rowIdx === visiblePairRows.length - 1 || !visiblePairRows[rowIdx + 1]?.sourceName}
+                              onClick={() => swapPairVideos(rowIdx, rowIdx + 1)}
+                            >
+                              ↓
+                            </button>
+                          </span>
+                        )}
+                      </div>
+                    ) : row.videoName}
                   </td>
                   <td title={row.sourceName}>{row.sourceName || "—"}</td>
                   <td title={row.targetName ?? undefined} data-pair-target={
@@ -1928,16 +2465,17 @@ export default function DevelopmentSubtitles({
                   }>{row.targetName ?? "—"}</td>
                   <td title={row.state}><span data-pair-state={pairRowStatus(row)}>{row.state}</span></td>
                 </tr>
-              ))}
+                ));
+              })()}
             </tbody>
           </table></div>
         </section>
       )}
 
-      {filePicker && studioTab === "Eşleştirme" && !doc && pairDetails && (
+      {filePicker && studioTab === "Eşleştirme" && pairDetails && (
         <div className="studio-pair-preview">
           <SubtitleVideoPlayer
-            video={previewVideo}
+            video={pairPreviewVideo}
             cues={cues}
             selectedIndex={selectedIndex}
             previewSize={previewSize}
@@ -1960,11 +2498,12 @@ export default function DevelopmentSubtitles({
           <section className="sync-card" aria-label="Otomatik senkron">
             <div className="sync-card-head">
               <h3><AudioWaveform size={15} aria-hidden="true" /> Otomatik Senkron</h3>
+              {previewVideo?.fileName && <span className="naming-count-pill">{previewVideo.fileName}</span>}
             </div>
             <div className="sync-card-body">
               <div className="sync-subblock">
                 <div className="sync-subblock-head">
-                  <span>Videoyu analiz edin, bulunan zaman farkını inceleyin ve öneriyi uygulayın.</span>
+                  <span>Videonun ses izinden veya eşleşen bir referans altyazıdan zaman farkını otomatik hesaplayın.</span>
                 </div>
                 <div className="action-row">
                   {doc && (
@@ -1973,7 +2512,16 @@ export default function DevelopmentSubtitles({
                     </button>
                   )}
                   {doc && previewVideo?.token && <button type="button" disabled={busy} onClick={() => void handleSingleAutoSync()}>Başka videoyla analiz et</button>}
-
+                  {doc && (
+                    <button type="button" disabled={busy} onClick={() => void reviewSubtitleTool("reference")}>
+                      Referans altyazıyla hizala
+                    </button>
+                  )}
+                  {doc && (
+                    <button type="button" disabled={busy} onClick={() => void reviewSubtitleTool("overlap")}>
+                      Çakışmaları öner
+                    </button>
+                  )}
                 </div>
                 {singleSyncResult && (
                   <FeedbackNotice as="div" dismissLabel="Öneriyi kapat" onDismiss={() => setSingleSyncResult(undefined)}>
@@ -1983,19 +2531,40 @@ export default function DevelopmentSubtitles({
                     {activeCue && singleSyncResult.proposedCues?.[selectedIndex] && <span>Seçili satır: {formatTimestampMs(activeCue.start)} → {formatTimestampMs(singleSyncResult.proposedCues[selectedIndex].start)}</span>}
                     {singleSyncResult.reasons.length > 0 && <span>{singleSyncResult.reasons.join(" ")}</span>}
                     {singleSyncResult.proposedCues && (
-                      <button type="button" className="release-primary" disabled={busy} onClick={handleApplySingleSyncProposal}>
-                        Öneriyi tabloya uygula
-                      </button>
+                      <div className="action-row">
+                        <button type="button" className="release-primary" disabled={busy} onClick={handleApplySingleSyncProposal}>
+                          Öneriyi tabloya uygula
+                        </button>
+                        {previewVideo?.token && singleSyncResult.proposedCues[selectedIndex] && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              const proposedStart = singleSyncResult.proposedCues?.[selectedIndex]?.start;
+                              if (proposedStart != null) {
+                                setSyncMode("manual");
+                                setVideoSeekRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, ms: proposedStart }));
+                              }
+                            }}
+                          >
+                            Videoda test et
+                          </button>
+                        )}
+                      </div>
                     )}
                   </FeedbackNotice>
                 )}
               </div>
-
-
+              <div className="sync-subblock">
+                <div className="sync-subblock-head">
+                  <span>Nasıl çalışır?</span>
+                </div>
+                <p style={{ margin: 0, fontSize: "calc(12px * var(--font-scale))", color: "var(--text-muted)", lineHeight: 1.45 }}>
+                  1) Videodaki konuşma etkinliğini FFmpeg ile tarar veya referans SRT ile satırları eşleştirir · 2) Bulunan kaymayı (ms) ve hız ölçeğini uygulamadan önce gösterir · 3) Onayladığınızda tabloya geri alınabilir (Ctrl+Z) olarak işler.
+                </p>
+              </div>
             </div>
           </section>
-
-
         </div>
       )}
 
@@ -2228,8 +2797,28 @@ export default function DevelopmentSubtitles({
 
           </>}
           {!wideEditLayout && editAuxPanel}
-          <div className={dualMode && (!filePicker || studioTab === "Düzenleme") ? "studio-columns studio-columns-dual" : filePicker ? "studio-columns studio-columns-2x2" : "studio-columns"}>
-            <div className="studio-grid-table">
+          <div
+            ref={studioColsRef}
+            className={
+              dualMode && (!filePicker || studioTab === "Düzenleme")
+                ? "studio-columns studio-columns-dual"
+                : filePicker && studioTab !== "Eşleştirme"
+                  ? "studio-columns studio-columns-2x2 studio-columns-resizable"
+                  : filePicker
+                    ? "studio-columns studio-columns-2x2"
+                    : "studio-columns"
+            }
+            style={
+              filePicker && !dualMode && studioTab !== "Eşleştirme" && studioColPct !== null
+                ? { gridTemplateColumns: `minmax(260px, ${studioColPct}%) 10px minmax(260px, ${100 - studioColPct}%)` }
+                : undefined
+            }
+          >
+            <div
+              ref={syncGridColRef}
+              className="studio-grid-table"
+              style={syncCuePanelHeight !== null ? ({ "--sync-cue-panel-height": `${syncCuePanelHeight}px` } as CSSProperties) : undefined}
+            >
               {filePicker && dualMode && studioTab === "Düzenleme" && (
                 <div className="studio-dual-col-head">
                   <h3 title={doc.relative}>{doc.relative}</h3>
@@ -2246,36 +2835,22 @@ export default function DevelopmentSubtitles({
                   )}
                 </div>
               )}
-              {filePicker && studioTab === "Düzenleme" && <details className="studio-review-tools">
-                <summary>Tablo ve inceleme{markedForReview.size > 0 ? ` (${markedForReview.size})` : ""}</summary>
-                <div className="action-row">
-                  <label><input type="checkbox" checked={showTimingColumns}
-                    onChange={(event) => setShowTimingColumns(event.target.checked)} /> Süre ve ara sütunları</label>
-                  <button type="button" disabled={!cues[selectedIndex]} onClick={() => {
-                    const cue = cues[selectedIndex];
-                    if (!cue) return;
-                    toggleReviewMark(cue);
-                  }}>{markedForReview.has(cues[selectedIndex]) ? "İşareti kaldır" : "İncelenecek olarak işaretle"}</button>
-                  <select aria-label="İncelenecek altyazıya git" value="" onChange={(event) => {
-                    if (!event.target.value) return;
-                    const index = Number(event.target.value);
-                    selectWorkspaceCue(index);
-                    setReveal({ index });
-                  }}>
-                    <option value="">İşaretli altyazıya git</option>
-                    {cues.map((cue, index) => markedForReview.has(cue) &&
-                      <option key={index} value={index}>{index + 1} · {cue.text.slice(0, 40)}</option>)}
-                  </select>
-                </div>
-              </details>}
               <VirtualizedSubtitleTable
                 cues={cues}
                 showTimingColumns={showTimingColumns}
+                onToggleTimingColumns={() => setShowTimingColumns((v) => !v)}
+                showCpsColumn={showCpsColumn}
+                onToggleCpsColumn={() => setShowCpsColumn((v) => !v)}
                 markedCues={markedForReview}
+                onToggleMark={filePicker && studioTab === "Düzenleme" ? toggleReviewMark : undefined}
+                onJumpToMarked={(index) => {
+                  selectWorkspaceCue(index);
+                  setReveal({ index });
+                }}
                 selectedIndex={selectedIndex}
                 reveal={reveal}
                 followSelection={Boolean(previewVideo) && (!dualMode || studioTab !== "Düzenleme")}
-                readOnly={busy || (filePicker && studioTab !== "Düzenleme")}
+                readOnly={busy}
                 multiSelection={filePicker && studioTab === "Senkron" && syncMode === "manual" && !busy && !timingToolsOpen
                   ? { indices: markedShiftRows, onChange: setMarkedShiftRows } : undefined}
                 onSelectIndex={(idx) => selectWorkspaceCue(idx, true)}
@@ -2284,9 +2859,39 @@ export default function DevelopmentSubtitles({
                 label="Birincil altyazı tablosu"
               />
       {filePicker && doc && studioTab === "Senkron" && syncMode === "manual" && (
-        <SyncCuePanel key={selectionId ?? doc.sha256} cue={activeCue} cueIndex={selectedIndex}
+        <>
+          <div
+            className="studio-vertical-splitter"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Tablo ve seçili satır yüksekliğini ayarla"
+            title="Sürükleyerek yüksekliği ayarlayın (çift tık: sıfırla)"
+            onDoubleClick={() => setSyncCuePanelHeight(null)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const container = syncGridColRef.current;
+              const panel = container?.querySelector<HTMLElement>(".sync-cue-panel");
+              if (!container || !panel) return;
+              const startY = e.clientY;
+              const startH = panel.getBoundingClientRect().height;
+              const maxH = Math.max(180, Math.floor(container.getBoundingClientRect().height * 0.72));
+              const onMove = (ev: MouseEvent) => {
+                const next = Math.max(110, Math.min(maxH, Math.round(startH - (ev.clientY - startY))));
+                setSyncCuePanelHeight(next);
+              };
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove);
+                window.removeEventListener("mouseup", onUp);
+              };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            }}
+          />
+          <SyncCuePanel key={selectionId ?? doc.sha256} cue={activeCue} cueIndex={selectedIndex}
           cueCount={cues.length} busy={busy} hasVideo={Boolean(previewVideo)} videoPosition={videoPosition}
-          undoCount={undoStack.length} redoCount={redoStack.length} onUndo={handleUndo} onRedo={handleRedo}
+          undoCount={undoStack.length} redoCount={redoStack.length}
+          markedCount={markedShiftCount} onClearMarked={() => setMarkedShiftRows(new Set())}
+          onUndo={handleUndo} onRedo={handleRedo}
           onSelect={(idx) => { selectWorkspaceCue(idx); setReveal({ index: idx }); }}
           onSeek={requestVideoSeek} onError={setStatus}
           onTiming={(start, end) => {
@@ -2294,9 +2899,37 @@ export default function DevelopmentSubtitles({
             pushCues(cues.map((cue, idx) => idx === selectedIndex ? { ...cue, start, end } : cue));
             setStatus(`${selectedIndex + 1}. satırın zamanlaması güncellendi.`);
           }} />
+        </>
       )}
             </div>
-            <div className="studio-video-column">
+            {filePicker && !dualMode && studioTab !== "Eşleştirme" && (
+              <div
+                className="studio-col-splitter"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Altyazı tablosu ve video alanını boyutlandır"
+                title="Sürükleyerek genişliği ayarla · Sıfırlamak için çift tıkla"
+                onDoubleClick={() => setStudioColPct(null)}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || !studioColsRef.current) return;
+                  event.preventDefault();
+                  const rect = studioColsRef.current.getBoundingClientRect();
+                  if (rect.width <= 40) return;
+                  const onMove = (ev: PointerEvent) => {
+                    const pct = Math.max(30, Math.min(72, Math.round(((ev.clientX - rect.left) / rect.width) * 100)));
+                    setStudioColPct(pct);
+                  };
+                  const onUp = () => {
+                    window.removeEventListener("pointermove", onMove);
+                    window.removeEventListener("pointerup", onUp);
+                  };
+                  window.addEventListener("pointermove", onMove);
+                  window.addEventListener("pointerup", onUp);
+                }}
+              />
+            )}
+            <div className="studio-video-column"
+              style={videoStageHeight !== null ? ({ "--studio-resized-preview-height": `${videoStageHeight}px` } as CSSProperties) : undefined}>
             {filePicker && (!dualMode || studioTab !== "Düzenleme") && (
               <SubtitleVideoPlayer
                 video={previewVideo}
@@ -2305,7 +2938,7 @@ export default function DevelopmentSubtitles({
                 previewSize={previewSize}
                 previewContrast={previewContrast}
                 busy={busy}
-                overlayVisible={active && !toolReview && !(auditOpen && auditPreviewOpen) && !translationModalOpen && !toolbarMenuOpen && !timingToolsOpen && (studioTab !== "Düzenleme" || !videoCollapsed) && (studioTab !== "Senkron" || syncMode === "manual") && (studioTab !== "Eşleştirme" || pairDetails)}
+                overlayVisible={active && !toolReview && !(auditOpen && auditPreviewOpen) && !translationModalOpen && !toolbarMenuOpen && !timingToolsOpen && studioTab !== "Eşleştirme" && (studioTab !== "Düzenleme" || !videoCollapsed) && (studioTab !== "Senkron" || syncMode === "manual")}
                 active={active}
                 syncMode={studioTab === "Senkron"}
                 showFineSeek={studioTab !== "Eşleştirme"}
@@ -2322,22 +2955,60 @@ export default function DevelopmentSubtitles({
               />
             )}
 
+            {filePicker && previewVideo && ((studioTab === "Düzenleme" && !dualMode && !videoCollapsed) ||
+              (studioTab === "Senkron" && syncMode === "manual")) && (
+              <div
+                className="studio-vertical-splitter studio-video-splitter"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Video önizleme yüksekliğini ayarla"
+                tabIndex={0}
+                title="Sürükleyin veya yukarı/aşağı ok tuşlarını kullanın. Çift tıklama yüksekliği sıfırlar."
+                onDoubleClick={() => setVideoStageHeight(null)}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || !event.isPrimary) return;
+                  const stage = event.currentTarget.previousElementSibling?.querySelector(".studio-video-stage");
+                  if (!stage) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  videoResizeStart.current = { y: event.clientY, height: stage.getBoundingClientRect().height };
+                }}
+                onPointerMove={(event) => {
+                  const start = videoResizeStart.current;
+                  if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  setVideoStageHeight(clampVideoStageHeight(start.height + event.clientY - start.y));
+                }}
+                onLostPointerCapture={() => { videoResizeStart.current = null; }}
+                onKeyDown={(event) => {
+                  if (event.key === "Home") {
+                    event.preventDefault();
+                    setVideoStageHeight(null);
+                  }
+                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                  const stage = event.currentTarget.previousElementSibling?.querySelector(".studio-video-stage");
+                  if (!stage) return;
+                  event.preventDefault();
+                  const step = event.key === "ArrowDown" ? 16 : -16;
+                  setVideoStageHeight(clampVideoStageHeight(stage.getBoundingClientRect().height + step));
+                }}
+              />
+            )}
+
             {filePicker && studioTab === "Senkron" && syncMode === "manual" && (
               <section className="sync-card studio-inline-shift" aria-label="Altyazıyı kaydır">
                     <h3>Altyazıyı kaydır</h3>
-                    <label className="sync-inline-field">Kaydırma kapsamı
+                    <div className="sync-inline-field"><span>Kaydırma kapsamı</span>
                       <select aria-label="Kaydırma kapsamı" value={shiftScope} disabled={busy} onChange={(e) => setShiftScope(e.target.value as typeof shiftScope)}>
                         <option value="all">Tüm altyazı</option><option value="selected">Etkin satır</option><option value="marked" disabled={markedShiftCount === 0}>Seçili satırlar ({markedShiftCount})</option><option value="following">Seçili ve sonraki satırlar</option>
                       </select>
-                    </label>
+                    </div>
                     <form className="studio-shift-form" onSubmit={handleShift}>
-                      <label className="sync-inline-field">
-                        Adım
+                      <div className="sync-inline-field">
+                        <span>Adım</span>
                         <select aria-label="Kaydırma adımı" value={shiftStep} disabled={busy}
                           onChange={(event) => setShiftStep(Number(event.target.value))}>
                           {[50, 100, 500, 1000, 5000].map((step) => <option key={step} value={step}>{step} ms</option>)}
                         </select>
-                      </label>
+                      </div>
                       <div className="studio-shift-value">
                         <button type="button" disabled={busy} aria-label={`Kaydırma değerini ${shiftStep} ms azalt`}
                           title={`${shiftStep} ms azalt`} onClick={() => setShiftOffset(String((Number.isSafeInteger(shiftMs) ? shiftMs : 0) - shiftStep))}>−</button>
@@ -2346,8 +3017,14 @@ export default function DevelopmentSubtitles({
                         <button type="button" disabled={busy} aria-label={`Kaydırma değerini ${shiftStep} ms artır`}
                           title={`${shiftStep} ms artır`} onClick={() => setShiftOffset(String((Number.isSafeInteger(shiftMs) ? shiftMs : 0) + shiftStep))}>+</button>
                       </div>
-                      <button type="submit" className="release-primary" disabled={busy || !canShift}>
-                        {canShift ? `${shiftLineCount} satırı ${shiftMs > 0 ? "+" : ""}${shiftMs} ms kaydır` : "Kaydır"}
+                      <button
+                        type="submit"
+                        className="release-primary"
+                        disabled={busy || !canShift}
+                        aria-label={canShift ? `${shiftLineCount} satırı ${shiftMs > 0 ? "+" : ""}${shiftMs} ms kaydır` : "Kaydır"}
+                        title={canShift ? `${shiftLineCount} satırı ${shiftMs > 0 ? "+" : ""}${shiftMs} ms kaydır` : "Kaydır"}
+                      >
+                        Kaydır
                       </button>
                     </form>
                   </section>
@@ -2411,9 +3088,22 @@ export default function DevelopmentSubtitles({
             {wideEditLayout && filePicker && !dualMode && studioTab === "Düzenleme" && (
               <section className="studio-edit-sidebar-tools" aria-label="Altyazı araçları">
                 <div className="studio-edit-tool-buttons">
-                  {([["kodlama", "Kodlama"], ["onceki", "Önceki Bölüm"], ["word", "Word"]] as const).map(([tool, label]) => (
+                  {([["kodlama", "Kodlama"], ["onceki", "Önceki Bölüm"], ["imza", "Toplu İmza"], ["word", "Word"]] as const).map(([tool, label]) => (
                     <button key={tool} type="button" disabled={busy || (tool === "kodlama" && selectionId === undefined)}
-                      aria-expanded={auxTab === tool} onClick={() => setAuxTab(auxTab === tool ? "" : tool)}>
+                      aria-expanded={auxTab === tool} onClick={() => {
+                        const next = auxTab === tool ? "" : tool;
+                        setAuxTab(next);
+                        if (next) {
+                          window.setTimeout(() => {
+                            const card = document.querySelector<HTMLElement>(".studio-aux-card");
+                            if (typeof card?.scrollIntoView === "function") {
+                              card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                            }
+                            const col = card?.closest<HTMLElement>(".studio-video-column");
+                            if (col) col.scrollTop = col.scrollHeight;
+                          }, 30);
+                        }
+                      }}>
                       {label}
                     </button>
                   ))}
@@ -2459,69 +3149,28 @@ export default function DevelopmentSubtitles({
 
 
 
-      {filePicker && studioTab === "Eşleştirme" && (
-        <details className="release-data-panel studio-subpanel studio-pair-signature" aria-label="Toplu SRT metin ve imza ekleme">
-          <summary>Toplu SRT Metin / İmza Ekle</summary>
-          <div className="action-row studio-subpanel-pad">
-            <label style={{ flex: "1 1 260px" }}>
-              Eklenecek metin / çevirmen imzası
-              <textarea
-                rows={2}
-                value={batchInsertText}
-                disabled={busy}
-                placeholder="Örn: Çeviri: MediAsist"
-                onChange={(e) => setBatchInsertText(e.target.value)}
-              />
-            </label>
-            <label>
-              Konum
-              <select
-                value={batchInsertPos}
-                disabled={busy}
-                onChange={(e) => setBatchInsertPos(e.target.value as "start" | "end" | "custom")}
-              >
-                <option value="start">Başa ekle (00:00:00 → 00:00:03)</option>
-                <option value="end">Sona ekle (son satırdan sonra)</option>
-                <option value="custom">Özel zaman aralığı</option>
-              </select>
-            </label>
-            {batchInsertPos === "custom" && (
-              <>
-                <label>
-                  Başlangıç
-                  <input value={batchInsertStart} disabled={busy} onChange={(e) => setBatchInsertStart(e.target.value)} />
-                </label>
-                <label>
-                  Bitiş
-                  <input value={batchInsertEnd} disabled={busy} onChange={(e) => setBatchInsertEnd(e.target.value)} />
-                </label>
-              </>
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={batchInsertInPlace}
-                disabled={busy}
-                onChange={(e) => setBatchInsertInPlace(e.target.checked)}
-              />{" "}
-              Orijinal dosyaların üzerine yaz (.bak yedekli)
-            </label>
-            <button
-              type="button"
-              className="release-primary"
-              disabled={busy || !batchInsertText.trim()}
-              onClick={() => void handleBatchInsertText()}
-            >
-              <FolderOpen size={13} aria-hidden="true" /> Klasör seç ve tüm SRT’lere ekle
-            </button>
-          </div>
-        </details>
-      )}
+
 
       {filePicker && studioTab === "Senkron" && syncMode === "batch" && (
-        <button type="button" className="release-primary" disabled={busy} onClick={() => void handleBatchAutoSync()}>
-          <FolderOpen size={13} aria-hidden="true" /> Klasörde toplu otomatik senkron
-        </button>
+        <div className="sync-dashboard" aria-busy={busy}>
+          <section className="sync-card" aria-label="Toplu otomatik senkron">
+            <div className="sync-card-head">
+              <h3><FolderOpen size={15} aria-hidden="true" /> Toplu Otomatik Senkron</h3>
+            </div>
+            <div className="sync-card-body">
+              <div className="sync-subblock">
+                <div className="sync-subblock-head">
+                  <span>Bir sezon klasöründeki tüm video ve altyazı çiftlerini arka arkaya analiz edip senkron kopyaları hazırlar.</span>
+                </div>
+                <div className="action-row">
+                  <button type="button" className="release-primary" disabled={busy} onClick={() => void handleBatchAutoSync()}>
+                    <FolderOpen size={13} aria-hidden="true" /> Klasörde toplu otomatik senkron
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {filePicker && studioTab === "Senkron" && syncMode === "batch" && batchSyncReport && (
@@ -2563,31 +3212,63 @@ export default function DevelopmentSubtitles({
       </div>
       {filePicker && <footer className="release-studio-footer">
         <span className="studio-footer-meta">
-          {doc ? `${cues.length} satır · ${cues === doc.cues ? "Kaynakla aynı" : "Kaynakta kaydedilmemiş değişiklikler"}` : "Altyazı dosyası seçilmedi"}
+          {pairingTab
+            ? (pairingPreview ? `${pairingPreview.rows.length} dosya · ${pairingPreview.readyMoves} eşleşmeye hazır` : "Eşleştirme kaynağı seçilmedi")
+            : (doc ? `${cues.length} satır · ${cues === doc.cues ? "Kaynakla aynı" : "Kaynakta kaydedilmemiş değişiklikler"}` : "Altyazı dosyası seçilmedi")}
         </span>
         <div className="action-row">
-          {studioTab === "Senkron" && syncMode === "manual" && doc && <>
-            <button type="button" aria-haspopup="dialog" disabled={busy}
-              onClick={() => setTimingToolsOpen(true)}>Gelişmiş senkron</button>
-          </>}
-          <button type="button" className="release-primary" onClick={() => setConfirmInPlaceSave(true)}
-            title="Kaynak SRT dosyasına kaydet"
-            disabled={busy || doc?.format !== "SRT" || selectionId === undefined || confirmInPlaceSave}>
-            <Save size={13} aria-hidden="true" /> Kaydet
-          </button>
-          {confirmInPlaceSave && (
+          {pairingTab ? (
             <>
-              <span>{outputEncoding ? `Kaynak dosya ${outputEncoding} kodlamasıyla güncellensin mi?` : "Kaynak dosya yerinde güncellensin mi?"}</span>
-              <button type="button" onClick={() => void handleSaveInPlaceConfirmed()} disabled={busy}>
-                Onayla ve üzerine yaz
-              </button>
-              <button type="button" onClick={() => setConfirmInPlaceSave(false)} disabled={busy}>
-                Vazgeç
+              <button type="button" disabled={busy || !pairingPreview} onClick={() => void handlePreviewPairing(false, {}, undefined, undefined, true)}>Listeyi temizle</button>
+              <button type="button" disabled={busy || !pairingPreview} onClick={() => void handlePreviewPairing(false)}>Planı yenile</button>
+              <button type="button" className="release-primary" disabled={busy || !pairingPreview || pairingPreview.readyMoves === 0} onClick={() => void handleApplyPairing()}>
+                Eşleştirmeyi uygula ({pairingPreview?.readyMoves ?? 0})
               </button>
             </>
+          ) : (
+            <>
+              <button type="button" className="release-primary" onClick={() => setConfirmInPlaceSave(true)}
+                title="Kaynak SRT dosyasına kaydet"
+                disabled={busy || doc?.format !== "SRT" || selectionId === undefined || confirmInPlaceSave}>
+                <Save size={13} aria-hidden="true" /> Kaydet
+              </button>
+              {confirmInPlaceSave && (
+                <>
+                  <span>{outputEncoding ? `Kaynak dosya ${outputEncoding} kodlamasıyla güncellensin mi?` : "Kaynak dosya yerinde güncellensin mi?"}</span>
+                  <button type="button" onClick={() => void handleSaveInPlaceConfirmed()} disabled={busy}>
+                    Onayla ve üzerine yaz
+                  </button>
+                  <button type="button" onClick={() => setConfirmInPlaceSave(false)} disabled={busy}>
+                    Vazgeç
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={handleSaveVersioned} disabled={busy || !doc}
+                title="Kaynak klasöründe yeni sürümlü SRT oluştur"><Check size={14} aria-hidden="true" /> Farklı Kaydet</button>
+              {activeMkvBridge && doc && onReturnSubtitleToMkv && (
+                <button
+                  type="button"
+                  className="mkv-teal-btn"
+                  disabled={busy}
+                  title={`Düzenlenen altyazıyı kaydet ve ${activeMkvBridge.mkvFileName} için MKV Merkezi'ne geri gönder`}
+                  onClick={() => void handleReturnToMkv()}
+                >
+                  MKV’ye geri göm
+                </button>
+              )}
+              {!activeMkvBridge && embeddedMkvTarget && doc && selectionId !== undefined && (
+                <button
+                  type="button"
+                  className="mkv-teal-btn"
+                  disabled={busy}
+                  title={`Düzenlenen gömülü altyazıyı doğrudan ${embeddedMkvTarget} içine göm`}
+                  onClick={() => void handleEmbedDirectToMkv()}
+                >
+                  MKV’ye göm
+                </button>
+              )}
+            </>
           )}
-          <button type="button" onClick={handleSaveVersioned} disabled={busy || !doc}
-            title="Kaynak klasöründe yeni sürümlü SRT oluştur"><Check size={14} aria-hidden="true" /> Farklı Kaydet</button>
         </div>
         {!timingToolsOpen && (status || busy) && <FeedbackNotice tone={showStatus ? status?.startsWith("Uyarı:") ? "warning" : "error" : busy ? "progress" : undefined}>{status || "Altyazı işlemi devam ediyor…"}</FeedbackNotice>}
       </footer>}

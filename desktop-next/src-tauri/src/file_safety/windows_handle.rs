@@ -301,11 +301,12 @@ fn open_component(path: &Path, directory: bool, rename: bool) -> Result<File, Ex
         SHARE_READ
     };
     // Omit delete sharing on every component, and write sharing on the file.
+    let open_path = super::win_long_path(path);
     let handle = OpenOptions::new()
         .access_mode(GENERIC_READ | if rename { DELETE } else { 0 })
         .share_mode(share)
         .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
-        .open(path)
+        .open(&open_path)
         .map_err(|source| match checked_metadata(path) {
             Err(error @ ExistingPathError::Redirect(_)) => error,
             _ => io_error(path, source),
@@ -353,7 +354,7 @@ pub(crate) fn open_parent(
                 Err(ExistingPathError::Io { source, .. })
                     if create_missing && source.kind() == io::ErrorKind::NotFound =>
                 {
-                    match fs::create_dir(&path) {
+                    match fs::create_dir(&super::win_long_path(&path)) {
                         Ok(()) => {}
                         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                         Err(error) => return Err(io_error(&path, error)),
@@ -383,7 +384,7 @@ pub fn check_destination(root: &Path, relative: &str) -> Result<(), ExistingPath
 }
 
 fn check_destination_path(path: &Path) -> Result<(), ExistingPathError> {
-    match fs::symlink_metadata(path) {
+    match fs::symlink_metadata(&super::win_long_path(path)) {
         Ok(_) => Err(ExistingPathError::DestinationExists(path.to_owned())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(io_error(path, error)),
@@ -479,7 +480,8 @@ fn rename_exclusive(file: &File, target: &Path) -> io::Result<()> {
 }
 
 fn rename_file(file: &File, target: &Path, replace: bool) -> io::Result<()> {
-    let name: Vec<u16> = target.as_os_str().encode_wide().chain([0]).collect();
+    let extended = super::win_long_path(target);
+    let name: Vec<u16> = extended.as_os_str().encode_wide().chain([0]).collect();
     let size = (offset_of!(RenameInformation, name) + name.len() * size_of::<u16>())
         .max(size_of::<RenameInformation>());
     let size = u32::try_from(size)

@@ -1,7 +1,6 @@
 import { useRef, type MouseEvent } from "react";
 import {
   ArrowLeftRight,
-  Languages as TranslateLine,
   CheckCircle2,
   Download,
   Languages,
@@ -48,7 +47,6 @@ export default function SubtitleToolbar({
   busy,
   undoCount,
   redoCount,
-  translationActive,
   canDualSave,
   onUndo,
   onRedo,
@@ -58,7 +56,6 @@ export default function SubtitleToolbar({
   onSplitCue,
   onJoinCues,
   onReferenceTiming,
-  onTranslateSelectedCue,
   onCompare,
   onUnifiedAudit,
   auditCount,
@@ -130,7 +127,6 @@ export default function SubtitleToolbar({
         onClick={onUnifiedAudit}
       >
         <CheckCircle2 size={13} aria-hidden="true" /> <span className="studio-ribbon-label">Denetim &amp; Hatalar</span>
-        {auditCount !== undefined && <span className="studio-audit-badge">{auditCount}</span>}
       </button>
       {onOpenTranslationModal && (
         <button
@@ -142,12 +138,6 @@ export default function SubtitleToolbar({
           onClick={onOpenTranslationModal}
         >
           <Languages size={14} aria-hidden="true" /> <span className="studio-ribbon-label">Altyazı Çeviri (AI)</span>
-        </button>
-      )}
-      {translationActive && (
-        <button type="button" disabled={busy} onClick={onTranslateSelectedCue}
-          aria-label="Seçili satırı çevir" title="Seçili satırı çevir">
-          <TranslateLine size={13} aria-hidden="true" /> <span className="studio-ribbon-label">Seçili satırı çevir</span>
         </button>
       )}
       <span className="studio-ribbon-sep" aria-hidden="true" />

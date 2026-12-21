@@ -83,6 +83,53 @@ pub struct StudioVideoPreviewDto {
     pub clip_duration_ms: i64,
     #[serde(default)]
     pub native_player: bool,
+    #[serde(default)]
+    pub video_fps: Option<String>,
+}
+
+fn extract_video_fps(raw: &serde_json::Value) -> Option<String> {
+    let streams = raw["streams"].as_array()?;
+    let video = streams
+        .iter()
+        .find(|s| s["codec_type"].as_str() == Some("video"))?;
+    let parse_rate = |s: &str| -> Option<f64> {
+        let trimmed = s.trim();
+        if let Some((num, den)) = trimmed.split_once('/') {
+            let n: f64 = num.trim().parse().ok()?;
+            let d: f64 = den.trim().parse().ok()?;
+            if n > 0.0 && d > 0.0 { Some(n / d) } else { None }
+        } else {
+            let v: f64 = trimmed.parse().ok()?;
+            (v > 0.0).then_some(v)
+        }
+    };
+    let rate = video["avg_frame_rate"]
+        .as_str()
+        .and_then(parse_rate)
+        .filter(|&r| (5.0..=240.0).contains(&r))
+        .or_else(|| {
+            video["r_frame_rate"]
+                .as_str()
+                .and_then(parse_rate)
+                .filter(|&r| (5.0..=240.0).contains(&r))
+        })?;
+    let standard = [
+        (24000.0 / 1001.0, "23.976"),
+        (24.0, "24"),
+        (25.0, "25"),
+        (30000.0 / 1001.0, "29.97"),
+        (30.0, "30"),
+        (50.0, "50"),
+        (60000.0 / 1001.0, "59.94"),
+        (60.0, "60"),
+    ];
+    for (target, label) in standard {
+        if (rate - target).abs() <= 0.015 {
+            return Some(label.to_owned());
+        }
+    }
+    let formatted = format!("{rate:.3}");
+    Some(formatted.trim_end_matches('0').trim_end_matches('.').to_owned())
 }
 
 fn err_invalid(msg: &str) -> AppError {
@@ -487,23 +534,24 @@ pub fn prepare_video_preview(
 
     let use_native_vlc = crate::native_player::find_libvlc_dir().is_some();
 
-    let (serve_path, mime, duration_ms, transcoded, temp_file, transcoded_h264, clip_offset_ms, clip_duration_ms) =
+    let (serve_path, mime, duration_ms, video_fps, transcoded, temp_file, transcoded_h264, clip_offset_ms, clip_duration_ms) =
         if use_native_vlc {
-            let dur_ms = if let Some(ffmpeg_dir) = discover_verified_tool_folder("ffmpeg", manual_ffmpeg)
+            let (dur_ms, vfps) = if let Some(ffmpeg_dir) = discover_verified_tool_folder("ffmpeg", manual_ffmpeg)
                 && let Ok(report) = inspect_ffprobe(&ffmpeg_dir, root, &file_name, &cancel)
             {
                 let dur_sec = report.raw["format"]["duration"]
                     .as_f64()
                     .or_else(|| report.raw["format"]["duration"].as_str()?.parse::<f64>().ok())
                     .unwrap_or(0.0);
-                (dur_sec * 1000.0).round() as i64
+                ((dur_sec * 1000.0).round() as i64, extract_video_fps(&report.raw))
             } else {
-                0
+                (0, None)
             };
-            (video_path.to_path_buf(), "video/x-matroska", dur_ms, false, false, false, 0, 0)
+            (video_path.to_path_buf(), "video/x-matroska", dur_ms, vfps, false, false, false, 0, 0)
         } else if let Some(ffmpeg_dir) = discover_verified_tool_folder("ffmpeg", manual_ffmpeg) {
             let report = inspect_ffprobe(&ffmpeg_dir, root, &file_name, &cancel)
                 .map_err(|e| err_io(&format!("Video bilgisi okunamadı: {e:?}")))?;
+            let vfps = extract_video_fps(&report.raw);
             let dur_sec = report.raw["format"]["duration"]
                 .as_f64()
                 .or_else(|| report.raw["format"]["duration"].as_str()?.parse::<f64>().ok())
@@ -515,13 +563,13 @@ pub fn prepare_video_preview(
                     "mkv" => "video/x-matroska",
                     _ => "video/mp4",
                 };
-                (video_path.to_path_buf(), mime, dur_ms, false, false, false, 0, 0)
+                (video_path.to_path_buf(), mime, dur_ms, vfps, false, false, false, 0, 0)
             } else if let Ok((mp4, is_temp)) =
                 fast_remux_preview_mp4(&ffmpeg_dir, root, &file_name, &report.raw, &cancel)
             {
-                (mp4, "video/mp4", dur_ms, true, is_temp, false, 0, 0)
+                (mp4, "video/mp4", dur_ms, vfps, true, is_temp, false, 0, 0)
             } else if let Some(full_mp4) = full_h264_cache_if_ready(root, &file_name) {
-                (full_mp4, "video/mp4", dur_ms, true, false, true, 0, 0)
+                (full_mp4, "video/mp4", dur_ms, vfps, true, false, true, 0, 0)
             } else {
                 let win_ms = if dur_ms > 0 {
                     (PREVIEW_WINDOW_SECS * 1000).min(dur_ms)
@@ -539,7 +587,7 @@ pub fn prepare_video_preview(
                 )
                 .map_err(|m| err_io(&m))?;
                 let effective_win = if dur_ms > 0 && dur_ms <= PREVIEW_WINDOW_SECS * 1000 { 0 } else { win_ms };
-                (mp4, "video/mp4", dur_ms, true, is_temp, true, 0, effective_win)
+                (mp4, "video/mp4", dur_ms, vfps, true, is_temp, true, 0, effective_win)
             }
         } else if matches!(ext.as_str(), "mp4" | "m4v" | "webm" | "mkv") {
             let mime = match ext.as_str() {
@@ -547,7 +595,7 @@ pub fn prepare_video_preview(
                 "mkv" => "video/x-matroska",
                 _ => "video/mp4",
             };
-            (video_path.to_path_buf(), mime, 0, false, false, false, 0, 0)
+            (video_path.to_path_buf(), mime, 0, None, false, false, false, 0, 0)
         } else {
             return Err(err_invalid(
                 "MKV/AVI video önizlemesi için onaylı FFmpeg bileşeni gerekli.",
@@ -594,6 +642,7 @@ pub fn prepare_video_preview(
         clip_offset_ms,
         clip_duration_ms,
         native_player: use_native_vlc,
+        video_fps,
     })
 }
 
@@ -692,6 +741,7 @@ pub fn seek_leased_preview_window(
         clip_offset_ms,
         clip_duration_ms,
         native_player: false,
+        video_fps: extract_video_fps(&report.raw),
     })
 }
 

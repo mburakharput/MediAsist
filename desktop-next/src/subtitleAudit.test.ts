@@ -15,15 +15,24 @@ it("does not report edge spaces for the user's clean sentence", () => {
 });
 
 it("shows evidence and fixes only actual whitespace on the correct physical line", () => {
-  const raw = "Psikopatlar. \n\tBarikat kurmuşlar. Sıkı tutun.";
+  const raw = "Psikopatlar.  \n\tBarikat kurmuşlar. Sıkı tutun.";
   const items = format(raw);
   expect(items.length).toBe(1);
   expect(items[0].desc).toBe("Satır başı veya sonundaki boşluğu kaldır");
-  expect(items[0].evidence?.includes("1. metin satırı: 1")).toBe(true);
+  expect(items[0].evidence?.includes("1. metin satırı: 2")).toBe(true);
   expect(items[0].evidence?.includes("2. metin satırı: 1")).toBe(true);
   expect(items[0].fix?.newText).toBe("Psikopatlar.\nBarikat kurmuşlar. Sıkı tutun.");
-  expect(auditTextPreview(raw)).toBe("Psikopatlar.·↵\n⇥Barikat·kurmuşlar.·Sıkı·tutun.");
+  expect(auditTextPreview(raw)).toBe("Psikopatlar.··↵\n⇥Barikat·kurmuşlar.·Sıkı·tutun.");
   expect(format(items[0].fix!.newText!)).toEqual([]);
+});
+
+it("does not flag a single wrap space before or after a newline in multi-line cues", () => {
+  expect(format("ve götürmeyecekseniz, şu radyoyu\n sizden satın almayı çok isteriz.")).toEqual([]);
+  expect(format("ve götürmeyecekseniz, şu radyoyu \nsizden satın almayı çok isteriz.")).toEqual([]);
+  // Block start/end spaces and 2+ spaces at line breaks are still caught
+  expect(format(" İlk satır\nİkinci satır").length).toBe(1);
+  expect(format("İlk satır\nİkinci satır ").length).toBe(1);
+  expect(format("İlk satır\n  İkinci satır").length).toBe(1);
 });
 
 it("distinguishes punctuation, duplicate spaces and dialogue dash from edge spaces", () => {
@@ -90,4 +99,36 @@ it("does not default-select ambiguous repeated speech or spoken website addresse
   const duplicate = runUnifiedSubtitleAudit(rows, DEFAULT_AUDIT_THRESHOLDS, [], []).find((item) => item.id.startsWith("h-dup-"));
   expect(duplicate?.auto).toBe(false);
   expect(audit("Adres https://site.test burada.").find((item) => item.id.startsWith("h-sig-"))?.auto).toBe(false);
+});
+
+it("does not report overlap or gap errors for cues placed at different screen positions", () => {
+  const positionedRows: SubtitleCue[] = [
+    { start: 1000, end: 5000, text: "{\\an8}<font color=\"#00FFFF\">KASIM 1910</font>" },
+    { start: 2000, end: 4500, text: "Normal diyalog alt satırda." },
+    { start: 4510, end: 7000, text: "{\\pos(320,80)}Tabela yazısı" },
+  ];
+  const positionedFindings = runUnifiedSubtitleAudit(positionedRows, DEFAULT_AUDIT_THRESHOLDS, [], [])
+    .filter((item) => item.id.startsWith("t-ov-") || item.id.startsWith("t-gap-"));
+  expect(positionedFindings).toEqual([]);
+
+  // Same position cues still report real overlaps
+  const samePosRows: SubtitleCue[] = [
+    { start: 1000, end: 4000, text: "Birinci satır." },
+    { start: 3000, end: 6000, text: "İkinci satır." },
+  ];
+  const samePosFindings = runUnifiedSubtitleAudit(samePosRows, DEFAULT_AUDIT_THRESHOLDS, [], [])
+    .filter((item) => item.id.startsWith("t-ov-"));
+  expect(samePosFindings.length).toBe(1);
+});
+
+it("does not misclassify positioned all-caps captions or clock times as speaker labels", () => {
+  const caption = '{\\an8}<font color="#00FFFF">REICH CUMHURBAŞKANLIĞI SARAYI,\nBERLİN-MERKEZ 11: 30 AM</font>';
+  expect(audit(caption).filter((item) => item.cat === "hi")).toEqual([]);
+  expect(audit(caption).filter((item) => item.id.startsWith("s-caps-"))).toEqual([]);
+  expect(audit("SAAT 11: 30 gibi gel.").filter((item) => item.cat === "hi")).toEqual([]);
+  // Real speaker labels and normal all-caps dialogue are still caught
+  const realSpeaker = audit("AHMET: Merhaba, nasılsın?").find((item) => item.cat === "hi");
+  expect(realSpeaker?.desc).toBe("Konuşmacı etiketini kaldır");
+  expect(realSpeaker?.fix?.newText).toBe("Merhaba, nasılsın?");
+  expect(audit("NEDEN BAĞIRIYORSUN?").some((item) => item.id.startsWith("s-caps-"))).toBe(true);
 });

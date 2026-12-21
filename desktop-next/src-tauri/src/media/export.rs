@@ -8,13 +8,13 @@ use super::{
     process,
     remux::sha256_file,
 };
-use crate::file_safety::{ExistingPathError, open_existing_file};
+use crate::file_safety::{ExistingPathError, FingerprintError, PublishError, open_existing_file, open_parent, publish_prepared};
 use std::{
     collections::HashSet,
     fs::{self, OpenOptions},
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -58,6 +58,8 @@ fn format_spec(
         "audio" => match format_name {
             "MP3" => Some(("mp3", &["-c:a", "libmp3lame", "-b:a", "192k"], "mp3")),
             "WAV" => Some(("wav", &["-c:a", "pcm_s16le"], "wav")),
+            "Opus" => Some(("opus", &["-c:a", "libopus", "-b:a", "192k"], "opus")),
+            "AC3" => Some(("ac3", &["-c:a", "ac3", "-b:a", "448k"], "ac3")),
             "FLAC" => Some(("flac", &["-c:a", "flac"], "flac")),
             "AAC / M4A" | "AAC" | "M4A" => Some(("m4a", &["-c:a", "aac", "-b:a", "192k"], "ipod")),
             "Özgün ses" | "Original" => Some(("mka", &["-c:a", "copy"], "matroska")),
@@ -71,7 +73,9 @@ fn format_spec(
                 ],
                 "mp4",
             )),
-            "Özgün görüntü" | "Original" => Some(("mkv", &["-c:v", "copy"], "matroska")),
+            "MKV" | "Özgün görüntü" | "Original" => Some(("mkv", &["-c:v", "copy"], "matroska")),
+            "AVI" => Some(("avi", &["-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p"], "avi")),
+            "MPEG" => Some(("mpeg", &["-c:v", "mpeg2video", "-q:v", "3", "-pix_fmt", "yuv420p"], "mpeg")),
             _ => None,
         },
         "subtitles" | "subtitle" => match format_name {
@@ -99,7 +103,9 @@ fn generate_token() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    format!("{now:012x}")
+    static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{now:x}-{seq:x}", std::process::id())
 }
 
 fn validate_target_relative(
@@ -149,6 +155,7 @@ fn validate_target_relative(
 fn render_validated(
     tool_dir: &Path,
     root: &Path,
+    output_root: &Path,
     source_relatives: &[String],
     target_relative: &str,
     suffix: &str,
@@ -157,7 +164,16 @@ fn render_validated(
     expected_kinds: &[&str],
     cancel: &AtomicBool,
 ) -> Result<ExportResult, ExportError> {
-    let target_full = validate_target_relative(root, target_relative, suffix, source_relatives)?;
+    // The same basename is valid in a different folder. Existing destinations,
+    // including the source itself, are still rejected and publication is exclusive.
+    let source_names = if root == output_root { source_relatives } else { &[] };
+    let target_full = validate_target_relative(output_root, target_relative, suffix, source_names)?;
+    // Retain checked directory handles throughout rendering and publication.
+    let (_, _output_directories) = open_parent(output_root, target_relative, false)
+        .map_err(ExportError::Path)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(ExportError::Process(ToolProcessError::Cancelled));
+    }
 
     // Acquire leases and fingerprints for all sources
     let mut leases = Vec::with_capacity(source_relatives.len());
@@ -174,15 +190,30 @@ fn render_validated(
     let executable = MediaTool::Ffmpeg.layout().1;
     let _ffmpeg_lease = open_existing_file(tool_dir, executable).map_err(ExportError::Path)?;
 
-    let token = generate_token();
-    let token_short = if token.len() >= 10 { &token[..10] } else { &token };
     let rel_parent = Path::new(target_relative)
         .parent()
         .unwrap_or_else(|| Path::new(""));
-    let temp_name = format!(".MediAsist-export-{token_short}.{suffix}");
-    let temp_rel = rel_parent.join(&temp_name);
-    let temp_full = root.join(&temp_rel);
+    // An exclusively created staging directory prevents concurrent exports from
+    // sharing a temporary filename or deleting a pre-existing temporary file.
+    let stage_rel = loop {
+        let rel = rel_parent.join(format!(".MediAsist-export-{}", generate_token()));
+        match fs::create_dir(output_root.join(&rel)) {
+            Ok(()) => break rel,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(ExportError::Io(error)),
+        }
+    };
+    let stage_full = output_root.join(&stage_rel);
+    let temp_rel = stage_rel.join(format!("output.{suffix}"));
+    let temp_full = output_root.join(&temp_rel);
     let temp_rel_str = temp_rel.to_string_lossy().into_owned();
+    let stage_directories = match open_parent(output_root, &temp_rel_str, false) {
+        Ok((_, handles)) => handles,
+        Err(error) => {
+            let _ = fs::remove_dir(&stage_full);
+            return Err(ExportError::Path(error));
+        }
+    };
 
     let result = (|| -> Result<ExportResult, ExportError> {
         let mut command = Command::new(tool_dir.join(executable));
@@ -208,7 +239,7 @@ fn render_validated(
         }
 
         // Validate staged output streams via FFprobe (mirrors MedyaDisAktarim.py::render lines 96-99)
-        let staged_probe = inspect_ffprobe(tool_dir, root, &temp_rel_str, cancel)
+        let staged_probe = inspect_ffprobe(tool_dir, output_root, &temp_rel_str, cancel)
             .map_err(ExportError::Inspection)?;
         let mut actual_kinds: Vec<&str> = staged_probe
             .tracks
@@ -247,11 +278,20 @@ fn render_validated(
         f.sync_all().map_err(ExportError::Io)?;
         drop(f);
 
+        let expected = {
+            let mut staged = open_existing_file(output_root, &temp_rel_str).map_err(ExportError::Path)?;
+            staged.fingerprint(cancel).map_err(map_staged_fingerprint)?
+        };
         if target_full.exists() {
             return Err(ExportError::TargetAlreadyExists);
         }
-
-        fs::rename(&temp_full, &target_full).map_err(ExportError::Io)?;
+        // Windows handle-based rename refuses a target created after validation.
+        publish_prepared(output_root, &temp_rel_str, target_relative, &expected, cancel)
+            .map_err(|error| match error {
+                PublishError::Path(ExistingPathError::DestinationExists(_)) => ExportError::TargetAlreadyExists,
+                PublishError::Path(error) => ExportError::Path(error),
+                PublishError::Source(error) => map_staged_fingerprint(error),
+            })?;
         drop(leases);
 
         Ok(ExportResult {
@@ -261,7 +301,17 @@ fn render_validated(
     })();
 
     let _ = fs::remove_file(&temp_full);
+    drop(stage_directories);
+    let _ = fs::remove_dir(&stage_full);
     result
+}
+
+fn map_staged_fingerprint(error: FingerprintError) -> ExportError {
+    match error {
+        FingerprintError::Cancelled => ExportError::Process(ToolProcessError::Cancelled),
+        FingerprintError::Conflict => ExportError::OutputInvalid("Geçici çıktı değişti; dosya yayımlanmadı.".into()),
+        FingerprintError::Io(error) => ExportError::Io(error),
+    }
 }
 
 pub fn extract_track(
@@ -270,6 +320,20 @@ pub fn extract_track(
     relative: &str,
     track_id: u64,
     format_name: &str,
+    target_relative: &str,
+    cancel: &AtomicBool,
+) -> Result<ExportResult, ExportError> {
+    extract_track_to(tool_dir, root, relative, track_id, format_name, root, target_relative, cancel)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn extract_track_to(
+    tool_dir: &Path,
+    root: &Path,
+    relative: &str,
+    track_id: u64,
+    format_name: &str,
+    output_root: &Path,
     target_relative: &str,
     cancel: &AtomicBool,
 ) -> Result<ExportResult, ExportError> {
@@ -303,6 +367,8 @@ pub fn extract_track(
         source_full.to_string_lossy().into_owned(),
         "-map".to_owned(),
         format!("0:{track_id}"),
+        "-map_chapters".to_owned(),
+        "-1".to_owned(),
         "-map_metadata".to_owned(),
         "-1".to_owned(),
     ];
@@ -313,6 +379,7 @@ pub fn extract_track(
     render_validated(
         tool_dir,
         root,
+        output_root,
         &[relative.to_owned()],
         target_relative,
         suffix,
@@ -390,6 +457,7 @@ pub fn merge_tracks(
 
     render_validated(
         tool_dir,
+        root,
         root,
         &unique_sources,
         target_relative,
@@ -506,6 +574,7 @@ pub fn clip_video(
 
     render_validated(
         tool_dir,
+        root,
         root,
         &[relative.to_owned()],
         target_relative,

@@ -1,7 +1,7 @@
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MkvInput } from "./services/native";
-import { Download, FilePlus2, Film, FolderOpen, Layers, Scissors, Settings2, Trash2 } from "lucide-react";
+import { Download, FilePlus2, Film, FolderOpen, Layers, Scissors, Settings2, Subtitles, Trash2 } from "lucide-react";
 import NativeDrop from "./NativeDrop";
 import {
   analyzeDroppedMkv,
@@ -9,11 +9,15 @@ import {
   applyReleaseMkvRemux,
   clipReleaseMkvVideo,
   extractReleaseMkvTrack,
+  extractReleaseMkvTracks,
+  extractMkvSubtitleForStudio,
+  stageMkvEmbedSrtPath,
   mergeReleaseMkvTracks,
   openNamingItemInMkv,
   openReleaseMkvFolder,
   selectReleaseFfmpegTools,
   selectReleaseMkvEmbedSrt,
+  matchFolderSubtitlesForMkv,
   selectReleaseMkvTools,
   syncReleaseMkvTitle,
   type MediaTrack,
@@ -24,6 +28,7 @@ interface EditableFileState {
   fileId: number;
   name: string;
   durationSeconds: number | null;
+  fileSizeBytes?: number | null;
   tracks: MediaTrack[];
   keptAudioIds: number[];
   keptSubtitleIds: number[];
@@ -51,48 +56,139 @@ const TURKISH_LANG_LABELS: Record<string, string> = {
   ja: "Japonca", jpn: "Japonca",
   ko: "Korece", kor: "Korece",
   hi: "Hintçe", hin: "Hintçe",
-  zh: "Çince", zho: "Çince", chi: "Çince",
+  zh: "Çince", zho: "Çince", chi: "Çince", cmn: "Çince",
+  yue: "Kantonca",
   fa: "Farsça", fas: "Farsça", per: "Farsça",
   nl: "Felemenkçe", nld: "Felemenkçe", dut: "Felemenkçe",
   pl: "Lehçe", pol: "Lehçe",
   sv: "İsveççe", swe: "İsveççe",
-  cs: "Çekçe", ces: "Çekçe", cze: "Çekçe",
+  no: "Norveççe", nor: "Norveççe", nb: "Norveççe", nob: "Norveççe", nn: "Norveççe", nno: "Norveççe",
   da: "Danca", dan: "Danca",
+  fi: "Fince", fin: "Fince",
+  cs: "Çekçe", ces: "Çekçe", cze: "Çekçe",
+  sk: "Slovakça", slk: "Slovakça", slo: "Slovakça",
+  hu: "Macarca", hun: "Macarca",
   el: "Yunanca", ell: "Yunanca", gre: "Yunanca",
   ro: "Rumence", ron: "Rumence", rum: "Rumence",
+  bg: "Bulgarca", bul: "Bulgarca",
   uk: "Ukraynaca", ukr: "Ukraynaca",
+  sr: "Sırpça", srp: "Sırpça", scc: "Sırpça",
+  hr: "Hırvatça", hrv: "Hırvatça", scr: "Hırvatça",
+  bs: "Boşnakça", bos: "Boşnakça",
+  sl: "Slovence", slv: "Slovence",
   he: "İbranice", heb: "İbranice",
+  id: "Endonezce", ind: "Endonezce",
+  ms: "Malayca", msa: "Malayca", may: "Malayca",
+  th: "Tayca", tha: "Tayca",
+  vi: "Vietnamca", vie: "Vietnamca",
+  ta: "Tamilce", tam: "Tamilce",
+  te: "Teluguca", tel: "Teluguca",
+  bn: "Bengalce", ben: "Bengalce",
+  ur: "Urduca", urd: "Urduca",
+  az: "Azerbaycan Türkçesi", aze: "Azerbaycan Türkçesi",
+  ka: "Gürcüce", kat: "Gürcüce", geo: "Gürcüce",
+  hy: "Ermenice", hye: "Ermenice", arm: "Ermenice",
+  et: "Estonca", est: "Estonca",
+  lv: "Letonca", lav: "Letonca",
+  lt: "Litvanca", lit: "Litvanca",
+  is: "İzlandaca", isl: "İzlandaca", ice: "İzlandaca",
+  mk: "Makedonca", mkd: "Makedonca", mac: "Makedonca",
+  sq: "Arnavutça", sqi: "Arnavutça", alb: "Arnavutça",
+  be: "Belarusça", bel: "Belarusça",
+  ca: "Katalanca", cat: "Katalanca",
+  eu: "Baskça", eus: "Baskça", baq: "Baskça",
+  gl: "Galiçyaca", glg: "Galiçyaca",
+  fil: "Filipince", tl: "Filipince", tgl: "Filipince",
+  mt: "Maltaca", mlt: "Maltaca",
+  ga: "İrlandaca", gle: "İrlandaca",
+  cy: "Galce", cym: "Galce", wel: "Galce",
+  af: "Afrikaans", afr: "Afrikaans",
+  sw: "Svahili", swa: "Svahili",
+  kk: "Kazakça", kaz: "Kazakça",
+  uz: "Özbekçe", uzb: "Özbekçe",
+  ky: "Kırgızca", kir: "Kırgızca",
+  tk: "Türkmence", tuk: "Türkmence",
+  ku: "Kürtçe", kur: "Kürtçe",
+  mn: "Moğolca", mon: "Moğolca",
+  ne: "Nepalce", nep: "Nepalce",
+  si: "Seylanca", sin: "Seylanca",
+  mr: "Marathi", mar: "Marathi",
+  gu: "Gucaratça", guj: "Gucaratça",
+  kn: "Kannadaca", kan: "Kannadaca",
+  ml: "Malayalam", mal: "Malayalam",
+  pa: "Pencapça", pan: "Pencapça",
+  km: "Kmerce", khm: "Kmerce",
+  my: "Birmanca", mya: "Birmanca", bur: "Birmanca",
+  am: "Amharca", amh: "Amharca",
+  la: "Latince", lat: "Latince",
+  eo: "Esperanto", epo: "Esperanto",
 };
 
-const GENERIC_TITLE_TOKENS = new Set([
-  "original", "full", "main", "dialogue", "default", "standard", "sub", "subtitle", "subtitles",
-  "english", "turkish", "turkce", "türkçe", "ingilizce", "hindi", "hintçe", "japanese", "japonca",
-  "korean", "korece", "german", "deutsch", "almanca", "french", "français", "fransızca",
-  "spanish", "español", "ispanyolca", "italian", "italiano", "italyanca", "portuguese", "portekizce",
-  "russian", "rusça", "arabic", "arapça", "chinese", "çince", "en", "eng", "tr", "tur",
-]);
+const EDITORIAL_TITLE_MARKERS = [
+  "commentary",
+  "director",
+  "yorum",
+  "dublaj",
+  "audio description",
+  "descriptive",
+  "signs",
+  "songs",
+  "karaoke",
+  "lyrics",
+  "cast",
+  "crew",
+  "isolated",
+  "score",
+  "music",
+];
+
+const PROMO_VIDEO_MARKERS = [
+  "galaxytv",
+  "small excellence",
+  "torrentgalaxy",
+  "rarbg",
+  "yify",
+  "yts",
+  "tgx",
+  "pahe",
+  "psa",
+  "ettv",
+  "eztv",
+  "etrg",
+  "megusta",
+  "encoded by",
+  "ripped by",
+  "www.",
+  ".com",
+  ".org",
+  ".net",
+  ".to",
+  "http://",
+  "https://",
+];
 
 function previewNormalizedTitle(kind: string, lang?: string, currentName?: string): string | undefined {
+  const trimmed = (currentName ?? "").trim();
+  const lower = trimmed.toLowerCase();
+  if (kind === "video") {
+    if (trimmed && PROMO_VIDEO_MARKERS.some((m) => lower.includes(m))) {
+      return "(temizlenecek)";
+    }
+    return undefined;
+  }
   if (kind !== "audio" && kind !== "subtitles" && kind !== "subtitle") return undefined;
   const label = TURKISH_LANG_LABELS[(lang ?? "").trim().toLowerCase()];
   if (!label) return undefined;
-  const trimmed = (currentName ?? "").trim();
   if (!trimmed) return label;
-  const lower = trimmed.toLowerCase();
-  if (lower === "mediasist türkçe" || lower.startsWith("track ") || lower.startsWith("kayıt ")) {
-    return trimmed === label ? undefined : label;
-  }
+  if (EDITORIAL_TITLE_MARKERS.some((m) => lower.includes(m))) return undefined;
   const tokens = lower.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  if (tokens.length === 0) return trimmed === label ? undefined : label;
   let isForced = false;
+  let isSdh = false;
   for (const t of tokens) {
-    if (t === "forced" || t === "zorunlu") {
-      isForced = true;
-      continue;
-    }
-    if (!GENERIC_TITLE_TOKENS.has(t)) return undefined;
+    if (t === "forced" || t === "zorunlu") isForced = true;
+    else if (t === "sdh" || t === "hi" || t === "cc") isSdh = true;
   }
-  const next = isForced ? `${label} (Forced)` : label;
+  const next = isForced ? `${label} (Forced)` : isSdh ? `${label} (SDH)` : label;
   return trimmed === next ? undefined : next;
 }
 
@@ -116,6 +212,7 @@ function toEditableFile(raw: ReleaseMkvAnalysisDto, fallbackId: number): Editabl
     fileId: raw.fileId ?? fallbackId,
     name: raw.name,
     durationSeconds: raw.durationSeconds,
+    fileSizeBytes: raw.fileSizeBytes,
     tracks: raw.tracks,
     keptAudioIds: audioTracks.map((t) => t.id),
     keptSubtitleIds: subTracks.map((t) => t.id),
@@ -131,9 +228,26 @@ function toEditableFile(raw: ReleaseMkvAnalysisDto, fallbackId: number): Editabl
   };
 }
 
+function formatFileSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return "—";
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function shortVideoCodec(codec?: string): string {
+  if (!codec) return "—";
+  const up = codec.toUpperCase();
+  if (up.includes("HEVC") || up.includes("H.265") || up.includes("MPEGH")) return "HEVC";
+  if (up.includes("AVC") || up.includes("H.264")) return "H.264";
+  if (up.includes("AV1")) return "AV1";
+  if (up.includes("VP9")) return "VP9";
+  return codec;
+}
+
 function exportFormatsForKind(kind: string): string[] {
-  if (kind === "audio") return ["MP3", "AAC / M4A", "WAV", "FLAC", "Özgün ses"];
-  if (kind === "video") return ["Özgün görüntü", "MP4"];
+  if (kind === "audio") return ["MP3", "AAC / M4A", "WAV", "FLAC", "Opus", "AC3", "Özgün ses"];
+  if (kind === "video") return ["MKV", "MP4", "AVI", "MPEG"];
   return ["SRT", "ASS", "WebVTT", "Özgün altyazı"];
 }
 
@@ -141,10 +255,14 @@ export default function ReleaseMkv({
   active = true,
   defaultKeepBackup = false,
   handoffRequest,
+  onOpenSubtitleInStudio,
+  embedReturnRequest,
 }: {
   active?: boolean;
   defaultKeepBackup?: boolean;
   handoffRequest?: { seq: number; source: string };
+  onOpenSubtitleInStudio?: (payload: { dropId: number; path: string; mkvFileId: number; mkvFileName: string }) => void;
+  embedReturnRequest?: { seq: number; fileId: number; path: string };
 }) {
   const [files, setFiles] = useState<EditableFileState[]>([]);
   const [checkedFileIds, setCheckedFileIds] = useState<number[]>([]);
@@ -152,6 +270,44 @@ export default function ReleaseMkv({
   const [selected, setSelected] = useState(0);
   const [trackIndex, setTrackIndex] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [filesHeightPx, setFilesHeightPx] = useState<number | null>(null);
+  const [tracksColPct, setTracksColPct] = useState<number | null>(null);
+  const filesScrollRef = useRef<HTMLDivElement>(null);
+  const twoColRef = useRef<HTMLDivElement>(null);
+
+  function startFilesResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startH = filesScrollRef.current?.getBoundingClientRect().height ?? 180;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(88, Math.min(520, Math.round(startH + (ev.clientY - startY))));
+      setFilesHeightPx(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function startColumnsResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const box = twoColRef.current?.getBoundingClientRect();
+    if (!box || box.width <= 0) return;
+    const onMove = (ev: PointerEvent) => {
+      const pct = ((ev.clientX - box.left) / box.width) * 100;
+      setTracksColPct(Math.max(35, Math.min(76, Math.round(pct * 10) / 10)));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [keepBackup, setKeepBackup] = useState(defaultKeepBackup);
@@ -179,15 +335,71 @@ export default function ReleaseMkv({
       .catch((cause) => handleCause(cause))
       .finally(() => setBusy(false));
   }, [handoffRequest]);
+  const lastEmbedReturnSeqRef = useRef(0);
+  useEffect(() => {
+    if (!embedReturnRequest || embedReturnRequest.seq === lastEmbedReturnSeqRef.current) return;
+    lastEmbedReturnSeqRef.current = embedReturnRequest.seq;
+    setBusy(true);
+    setError("");
+    stageMkvEmbedSrtPath(embedReturnRequest.fileId, embedReturnRequest.path)
+      .then((staged) => {
+        setFiles((prev) =>
+          prev.map((cur) =>
+            cur.fileId === embedReturnRequest.fileId
+              ? {
+                  ...cur,
+                  stagedSrtName: staged.fileName,
+                  stagedSrtLanguage: staged.language ?? "tur",
+                  stagedSrtTitle: undefined,
+                }
+              : cur,
+          ),
+        );
+        const idx = files.findIndex((f) => f.fileId === embedReturnRequest.fileId);
+        if (idx >= 0) setSelected(idx);
+        setStatus(`Altyazı Stüdyosu'ndan düzenlenen SRT gömülmeye hazır: ${staged.fileName}. Remux uygula ile MKV'ye gömebilirsiniz.`);
+      })
+      .catch((cause) => handleCause(cause))
+      .finally(() => setBusy(false));
+  }, [embedReturnRequest]);
+
+  async function handleOpenSubtitleInStudio() {
+    if (!file || !track || busy || !onOpenSubtitleInStudio) return;
+    setBusy(true);
+    setError("");
+    setStatus("Altyazı parçası çıkarılıp Altyazı Stüdyosu'na aktarılıyor…");
+    try {
+      const extracted = await extractMkvSubtitleForStudio(file.fileId, track.id);
+      onOpenSubtitleInStudio({
+        dropId: extracted.dropId,
+        path: extracted.path,
+        mkvFileId: file.fileId,
+        mkvFileName: file.name,
+      });
+    } catch (cause) {
+      handleCause(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [confirmRemux, setConfirmRemux] = useState(false);
   const [mkvTab, setMkvTab] = useState<"tracks" | "clip">("tracks");
   const [trackFilter, setTrackFilter] = useState<"all" | "kept" | "subtitles">("all");
-  const [extractFormat, setExtractFormat] = useState("SRT");
+  const [exportIds, setExportIds] = useState<number[]>([]);
+  const [formats, setFormats] = useState<Record<string, string>>({});
   const [mergeBasket, setMergeBasket] = useState<Array<{ fileId: number; fileName: string; trackId: number; label: string }>>([]);
 
   const file = files[selected];
   const track = file?.tracks[trackIndex];
+  useEffect(() => { setExportIds([]); }, [file?.fileId, file?.tracks]);
+  const marked = file?.tracks.filter(t => exportIds.includes(t.id)) ?? [];
+  const exporting = marked.length ? marked : track ? [track] : [];
+  const formatKey = (kind: string) => kind === "subtitles" ? "subtitle" : kind;
+  const exportKinds = [...new Set(exporting.map(t => formatKey(t.kind)))];
+  const checkedFileCount = checkedFileIds.filter(id => files.some(f => f.fileId === id)).length;
+  const chosenFormat = (kind: string) => formats[formatKey(kind)] ?? exportFormatsForKind(kind)[0];
 
   function handleCause(cause: unknown) {
     if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "cancelled") {
@@ -348,6 +560,126 @@ export default function ReleaseMkv({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleMatchFolderSubtitles() {
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    setStatus("Klasördeki .srt dosyaları SxxExx koduna göre eşleştiriliyor…");
+    try {
+      const validChecked = checkedFileIds.filter((id) => files.some((f) => f.fileId === id));
+      const targetIds = validChecked.length > 0 ? validChecked : files.map((f) => f.fileId);
+      const staged = await matchFolderSubtitlesForMkv(file.fileId, targetIds);
+      const items = staged.matchedItems && staged.matchedItems.length > 0
+        ? staged.matchedItems
+        : [{ fileId: file.fileId, fileName: staged.fileName, sha256: staged.sha256, language: staged.language }];
+      const byId = new Map(items.map((m) => [m.fileId, m]));
+      setFiles((prev) =>
+        prev.map((cur) => {
+          const found = byId.get(cur.fileId);
+          if (!found) return cur;
+          return {
+            ...cur,
+            stagedSrtName: found.fileName,
+            stagedSrtLanguage: found.language ?? "tur",
+            stagedSrtTitle: undefined,
+          };
+        }),
+      );
+      setStatus(`Klasörden ${items.length}/${targetIds.length} MKV dosyası için eşleşen SRT otomatik hazırlandı. Uygulamak için toplu remux başlatın.`);
+    } catch (cause) {
+      handleCause(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  type MkvRemuxTemplate = {
+    id: string;
+    name: string;
+    audioLangs: string[]; // empty = keep first/all
+    keepOnlyFirstAudio?: boolean;
+    subLangs: string[];
+    excludeSdh: boolean;
+    defaultSubLang?: string;
+  };
+  const MKV_TEMPLATE_KEY = "mediasist.mkv.remux_templates.v1";
+  const [customTemplates, setCustomTemplates] = useState<MkvRemuxTemplate[]>(() => {
+    try {
+      const raw = localStorage.getItem(MKV_TEMPLATE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function applyRemuxTemplate(tpl: MkvRemuxTemplate) {
+    if (!file) return;
+    const normLang = (lang?: string) => (lang ?? "").trim().toLowerCase().slice(0, 2);
+    const isSdh = (name?: string) => /\b(sdh|cc|hi|hearing[\s_-]*impaired|closed[\s_-]*captions?)\b/i.test(name ?? "");
+    const applyToEntry = (cur: EditableFileState): EditableFileState => {
+      const allAudio = cur.tracks.filter((t) => t.kind === "audio");
+      const allSubs = cur.tracks.filter((t) => t.kind === "subtitles" || t.kind === "subtitle");
+      let keptAudio = allAudio;
+      if (tpl.keepOnlyFirstAudio) {
+        keptAudio = allAudio.slice(0, 1);
+      } else if (tpl.audioLangs.length > 0) {
+        const filtered = allAudio.filter((t) => tpl.audioLangs.includes(normLang(t.language)));
+        keptAudio = filtered.length > 0 ? filtered : allAudio.slice(0, 1);
+      }
+      const keptSubs = allSubs.filter((t) => {
+        if (tpl.excludeSdh && isSdh(t.name)) return false;
+        if (tpl.subLangs.length === 0) return true;
+        return tpl.subLangs.includes(normLang(t.language));
+      });
+      const defaultSub = (tpl.defaultSubLang
+        ? keptSubs.find((t) => normLang(t.language) === tpl.defaultSubLang)
+        : undefined) ?? keptSubs[0];
+      return {
+        ...cur,
+        keptAudioIds: keptAudio.map((t) => t.id),
+        defaultAudioId: keptAudio[0]?.id,
+        keptSubtitleIds: keptSubs.map((t) => t.id),
+        defaultSubtitleId: defaultSub?.id,
+      };
+    };
+    const validChecked = checkedFileIds.filter((id) => files.some((f) => f.fileId === id));
+    const targetCount = validChecked.length > 0 ? validChecked.length : files.length;
+    setFiles((prev) =>
+      prev.map((cur) => (validChecked.length === 0 || validChecked.includes(cur.fileId) ? applyToEntry(cur) : cur)),
+    );
+    setConfirmRemux(false);
+    setStatus(`“${tpl.name}” şablonu ${targetCount} dosyaya uygulandı. Kaydetmek için remux başlatın.`);
+  }
+
+  function saveCurrentAsTemplate() {
+    if (!file) return;
+    const normLang = (lang?: string) => (lang ?? "").trim().toLowerCase().slice(0, 2);
+    const keptAudioLangs = Array.from(
+      new Set(file.tracks.filter((t) => t.kind === "audio" && file.keptAudioIds.includes(t.id)).map((t) => normLang(t.language)).filter(Boolean)),
+    );
+    const keptSubLangs = Array.from(
+      new Set(file.tracks.filter((t) => (t.kind === "subtitles" || t.kind === "subtitle") && file.keptSubtitleIds.includes(t.id)).map((t) => normLang(t.language)).filter(Boolean)),
+    );
+    const defSub = file.tracks.find((t) => t.id === file.defaultSubtitleId);
+    const label = [
+      keptAudioLangs.length ? `Ses: ${keptAudioLangs.join("/").toUpperCase()}` : "Ses: Tümü",
+      keptSubLangs.length ? `Alt: ${keptSubLangs.join("/").toUpperCase()}` : "Alt: Yok",
+    ].join(" · ");
+    const nextTpl: MkvRemuxTemplate = {
+      id: `tpl-${Date.now()}`,
+      name: label,
+      audioLangs: keptAudioLangs,
+      subLangs: keptSubLangs,
+      excludeSdh: true,
+      defaultSubLang: defSub ? normLang(defSub.language) : undefined,
+    };
+    const next = [...customTemplates.filter((t) => t.name !== label), nextTpl];
+    setCustomTemplates(next);
+    try { localStorage.setItem(MKV_TEMPLATE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    setStatus(`Remux şablonu kaydedildi: ${label}`);
   }
 
   function handleKeepOnlyTrEnNoSdh() {
@@ -547,15 +879,29 @@ export default function ReleaseMkv({
   }
 
   async function handleExtractTrack() {
-    if (!file || !track) return;
+    if (!file || !exporting.length || busy) return;
     setBusy(true);
     setError("");
-    setStatus(`Parça dışa aktarılıyor: ${file.name} (#${track.id})…`);
+    setStatus(`Parça dışa aktarılıyor: ${file.name} (#${exporting[0].id})…`);
     try {
-      const allowed = exportFormatsForKind(track.kind);
-      const chosenFmt = allowed.includes(extractFormat) ? extractFormat : allowed[0];
-      const out = await extractReleaseMkvTrack(file.fileId, track.id, chosenFmt);
-      setStatus(`Parça dışa aktarıldı: ${out.outputPath} (${out.bytes} bayt)`);
+      if (exporting.length > 1) {
+        setStatus(`${exporting.length} parça dışa aktarılıyor…`);
+        const batch = await extractReleaseMkvTracks(file.fileId, exporting.map(t => ({
+          trackId: t.id, formatName: chosenFormat(t.kind),
+        })));
+        setExportIds(ids => ids.filter(id => !batch.completed.includes(id)));
+        const summary = `${batch.completed.length}/${exporting.length} parça kaydedildi.`;
+        const outcome = `${summary}${batch.completed.length ? ` Çıktı: ${batch.folder}` : ""}${batch.cancelled ? " İşlem iptal edildi." : ""}`;
+        if (batch.errors.length) {
+          setStatus("");
+          setError(`${outcome} ${batch.errors.join(" ")}`);
+        } else setStatus(outcome);
+      } else {
+        const selectedTrack = exporting[0];
+        const out = await extractReleaseMkvTrack(file.fileId, selectedTrack.id, chosenFormat(selectedTrack.kind));
+        setExportIds([]);
+        setStatus(`Parça dışa aktarıldı: ${out.outputPath} (${out.bytes} bayt)`);
+      }
     } catch (cause) {
       handleCause(cause);
     } finally {
@@ -656,7 +1002,7 @@ export default function ReleaseMkv({
     : [];
 
   return (
-    <div className="release-mkv">
+    <div className="release-mkv" data-tracks={mkvTab === "tracks" && !!file}>
       <div className="mkv-top-bar">
         <nav className="archive-seg-tabs workspace-header-tabs" aria-label="MKV çalışma alanı">
           <button type="button" aria-pressed={mkvTab === "tracks"} className={mkvTab === "tracks" ? "is-active" : undefined} onClick={() => setMkvTab("tracks")}>
@@ -745,7 +1091,11 @@ export default function ReleaseMkv({
       )}
 
       <div className="release-data-panel">
-        <div className="mkv-files-scroll">
+        <div
+          ref={filesScrollRef}
+          className="mkv-files-scroll"
+          style={filesHeightPx !== null ? { height: `${filesHeightPx}px`, maxHeight: `${filesHeightPx}px` } : undefined}
+        >
         <table aria-label="Analiz edilen MKV dosyaları">
           <thead>
             <tr>
@@ -764,6 +1114,7 @@ export default function ReleaseMkv({
               )}
               <th>Dosya adı</th>
               <th className="mkv-col-tight">Süre</th>
+              <th className="mkv-col-tight">Boyut</th>
               <th className="mkv-col-tight">Video</th>
               <th className="mkv-col-tight mkv-col-center">Ses</th>
               <th className="mkv-col-tight mkv-col-center">Altyazı</th>
@@ -795,30 +1146,41 @@ export default function ReleaseMkv({
                   </td>
                 )}
                 <td className="mkv-col-name">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelected(index);
-                      setTrackIndex(0);
-                      setConfirmRemux(false);
-                    }}
-                  >
-                    <Film size={15} /> {entry.name}
-                  </button>
+                  <div className="mkv-file-stack">
+                    <button
+                      type="button"
+                      title={entry.name}
+                      onClick={() => {
+                        setSelected(index);
+                        setTrackIndex(0);
+                        setConfirmRemux(false);
+                      }}
+                    >
+                      <Film size={15} aria-hidden="true" /> <span className="mkv-file-name-clamp">{entry.name}</span>
+                    </button>
+                    {entry.stagedSrtName && (
+                      <span className="mkv-file-sub" title={`Harici altyazı: ${entry.stagedSrtName}`}>
+                        <Subtitles size={14} aria-hidden="true" /> {entry.stagedSrtName}
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="mkv-col-tight mkv-col-num">{duration(entry.durationSeconds)}</td>
-                <td className="mkv-col-tight">{entry.tracks.find(({ kind }) => kind === "video")?.codec ?? "—"}</td>
+                <td className="mkv-col-tight mkv-col-num">{formatFileSize(entry.fileSizeBytes)}</td>
+                <td className="mkv-col-tight" title={entry.tracks.find(({ kind }) => kind === "video")?.codec ?? undefined}>
+                  {shortVideoCodec(entry.tracks.find(({ kind }) => kind === "video")?.codec)}
+                </td>
                 <td className="mkv-col-tight mkv-col-center">{entry.tracks.filter(({ kind }) => kind === "audio").length}</td>
                 <td className="mkv-col-tight mkv-col-center">{keptSub !== allSub ? `${allSub} → ${keptSub}` : allSub}</td>
                 <td className="mkv-col-tight mkv-col-status" title={entry.stagedSrtName ? `Harici SRT: ${entry.stagedSrtName}` : "Analiz tamamlandı"}>
-                  {entry.stagedSrtName ? `SRT: ${entry.stagedSrtName}` : "Analiz tamamlandı"}
+                  {entry.stagedSrtName ? "Harici SRT hazır" : "Analiz tamamlandı"}
                 </td>
               </tr>
               );
             })}
             {!files.length && (
               <tr>
-                <td colSpan={6} className="operation-hint">Analiz edilen MKV dosyası yok.</td>
+                <td colSpan={7} className="operation-hint">Analiz edilen MKV dosyası yok.</td>
               </tr>
             )}
           </tbody>
@@ -826,12 +1188,32 @@ export default function ReleaseMkv({
         </div>
       </div>
 
+      {mkvTab === "tracks" && file && (
+        <div
+          className="mkv-row-splitter"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Dosya ve parça alanlarını boyutlandır"
+          title="Sürükleyerek yüksekliği ayarla · Sıfırlamak için çift tıkla"
+          onPointerDown={startFilesResize}
+          onDoubleClick={() => setFilesHeightPx(null)}
+        />
+      )}
+
       {mkvTab === "tracks" && (
-      <div className="mkv-two-col">
+      <div
+        ref={twoColRef}
+        className="mkv-two-col mkv-two-col-resizable"
+        style={
+          tracksColPct !== null
+            ? { gridTemplateColumns: `minmax(0, ${tracksColPct}%) 10px minmax(240px, 1fr)` }
+            : undefined
+        }
+      >
         <section className="release-data-panel mkv-tracks-card">
           <div className="mkv-card-head">
-            <div className="mkv-card-head-row">
-              <h2>Parçalar{file && ` · ${file.name}`}</h2>
+            <div className="mkv-card-head-row mkv-tracks-head-row">
+              <h2 title={file?.name}>Parçalar{file && ` · ${file.name}`}</h2>
               {file && (
                 <div className="mkv-filter-seg" role="tablist" aria-label="Parça filtresi">
                   <button type="button" role="tab" aria-selected={trackFilter === "all"} className={trackFilter === "all" ? "is-active" : undefined} onClick={() => setTrackFilter("all")}>
@@ -851,6 +1233,33 @@ export default function ReleaseMkv({
                 <button type="button" className="mkv-teal-btn" disabled={busy} onClick={handleKeepOnlyTrEnNoSdh}>
                   Yalnızca TR/EN (SDH hariç)
                 </button>
+                <details className="mkv-tools-menu"
+                  onBlur={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === "Escape") {
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}>
+                  <summary><FilePlus2 size={13} aria-hidden="true" /> Harici Altyazı Ekle ▾</summary>
+                  <div className="mkv-tools-popover archive-tools-popover" onClick={event => {
+                    if (event.target instanceof Element && event.target.closest("button")) {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }
+                  }}>
+                    <button type="button" disabled={busy} onClick={() => void handleEmbedSrt(true)}>
+                      Aynı adlı SRT’yi ekle
+                    </button>
+                    <button type="button" aria-label="Harici SRT göm" disabled={busy} onClick={() => void handleEmbedSrt()}>
+                      Dosya seç (.srt / .zip / .rar)
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void handleMatchFolderSubtitles()}>
+                      Klasörden SxxExx eşleştir (.srt)
+                    </button>
+                  </div>
+                </details>
                 <button type="button" disabled={busy} onClick={() => {
                   const clearSubs = (current: EditableFileState): EditableFileState => ({
                     ...current,
@@ -869,14 +1278,38 @@ export default function ReleaseMkv({
                   setConfirmRemux(false);
                   setStatus("Altyazı izlerini kaldırma planı hazır. Uygulamak için remux işlemini onaylayın.");
                 }}>Altyazı izlerini temizle</button>
-                <details className="mkv-tools-menu">
-                  <summary><FilePlus2 size={13} aria-hidden="true" /> Harici Altyazı Ekle ▾</summary>
-                  <div className="mkv-tools-popover archive-tools-popover">
-                    <button type="button" disabled={busy} onClick={() => void handleEmbedSrt(true)}>
-                      Aynı adlı SRT’yi ekle
-                    </button>
-                    <button type="button" aria-label="Harici SRT göm" disabled={busy} onClick={() => void handleEmbedSrt()}>
-                      Dosya seç (.srt / .zip / .rar)
+                <details className="mkv-tools-menu"
+                  onBlur={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === "Escape") {
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}>
+                  <summary>Şablonlar ▾</summary>
+                  <div className="mkv-tools-popover archive-tools-popover" onClick={event => {
+                    if (event.target instanceof Element && event.target.closest("button")) {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }
+                  }}>
+                    <button type="button" disabled={busy} onClick={() => applyRemuxTemplate({
+                      id: "builtin-orig-tr-only", name: "Orijinal ses + yalnızca TR altyazı", audioLangs: [], keepOnlyFirstAudio: true, subLangs: ["tr"], excludeSdh: true, defaultSubLang: "tr",
+                    })}>Orijinal ses + yalnızca TR altyazı</button>
+                    <button type="button" disabled={busy} onClick={() => applyRemuxTemplate({
+                      id: "builtin-tr", name: "Yalnızca TR ses + TR altyazı", audioLangs: ["tr"], subLangs: ["tr"], excludeSdh: true, defaultSubLang: "tr",
+                    })}>Yalnızca TR ses + TR altyazı</button>
+                    <button type="button" disabled={busy} onClick={() => applyRemuxTemplate({
+                      id: "builtin-orig-tr", name: "Orijinal ses + TR/EN altyazı", audioLangs: [], keepOnlyFirstAudio: true, subLangs: ["tr", "en"], excludeSdh: true, defaultSubLang: "tr",
+                    })}>Orijinal ses + TR/EN altyazı</button>
+                    {customTemplates.map((tpl) => (
+                      <button key={tpl.id} type="button" disabled={busy} onClick={() => applyRemuxTemplate(tpl)}>
+                        ★ {tpl.name}
+                      </button>
+                    ))}
+                    <button type="button" disabled={busy} onClick={saveCurrentAsTemplate}>
+                      + Mevcut kuralı şablon kaydet
                     </button>
                   </div>
                 </details>
@@ -892,6 +1325,7 @@ export default function ReleaseMkv({
                 <th>Dil</th>
                 <th>Başlık</th>
                 <th>Varsayılan</th>
+                <th title="Ayrı dosyalar olarak kaydetmek için işaretleyin">Dışa aktar</th>
               </tr>
             </thead>
             <tbody>
@@ -911,8 +1345,14 @@ export default function ReleaseMkv({
                       ? file.defaultAudioId === entry.id
                       : file.defaultSubtitleId === entry.id;
                 return (
-                  <tr key={entry.id} data-selected={index === trackIndex}>
-                    <td>
+                  <tr
+                    key={entry.id}
+                    data-selected={index === trackIndex}
+                    onClick={() => {
+                      setTrackIndex(index);
+                    }}
+                  >
+                    <td onClick={(event) => event.stopPropagation()}>
                       <input
                         type="checkbox"
                         aria-label={`Parça #${entry.id} koru`}
@@ -946,10 +1386,7 @@ export default function ReleaseMkv({
                     <td>
                       <button
                         type="button"
-                        onClick={() => {
-                          setTrackIndex(index);
-                          setExtractFormat(exportFormatsForKind(entry.kind)[0]);
-                        }}
+                        aria-pressed={index === trackIndex}
                       >
                         {({ video: "Video", audio: "Ses", subtitles: "Altyazı", subtitle: "Altyazı" })[entry.kind] ??
                           entry.kind}
@@ -972,6 +1409,15 @@ export default function ReleaseMkv({
                       })()}
                     </td>
                     <td>{defFlag ? "Evet" : "Hayır"}</td>
+                    <td onClick={event => event.stopPropagation()}>
+                      <input type="checkbox" aria-label={`Parça #${entry.id} dışa aktar`}
+                        disabled={busy} checked={exportIds.includes(entry.id)}
+                        onChange={event => {
+                          const add = event.target.checked;
+                          if (add) setTrackIndex(index);
+                          setExportIds(ids => add ? [...ids, entry.id] : ids.filter(id => id !== entry.id));
+                        }} />
+                    </td>
                   </tr>
                 );
               })}
@@ -1047,12 +1493,28 @@ export default function ReleaseMkv({
                     />
                   </td>
                   <td><strong className="mkv-staged-badge">Evet (Gömülecek)</strong></td>
+                  <td>—</td>
+                </tr>
+              )}
+              {!file && (
+                <tr>
+                  <td colSpan={6} className="operation-hint">İncelemek için yukarıdan bir MKV dosyası seçin.</td>
                 </tr>
               )}
             </tbody>
           </table>
           </div>
         </section>
+
+        <div
+          className="mkv-col-splitter"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Parçalar ve Remux sütunlarını boyutlandır"
+          title="Sürükleyerek genişliği ayarla · Sıfırlamak için çift tıkla"
+          onPointerDown={startColumnsResize}
+          onDoubleClick={() => setTracksColPct(null)}
+        />
 
         <section className="release-data-panel mkv-inspector-card">
           <div className="mkv-card-head mkv-card-head-row">
@@ -1065,63 +1527,76 @@ export default function ReleaseMkv({
           </div>
           {track && file ? (
             <div className="mkv-inspector-body">
-              <dl className="release-properties">
-                <div>
-                  <dt>Codec</dt>
-                  <dd>{track.codec ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>Dil</dt>
-                  <dd>{file.trackLanguages[track.id] ?? track.language ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>Varsayılan parça</dt>
-                  <dd>{isDefault ? "Evet" : "Hayır"}</dd>
-                </div>
-                {track.channels !== undefined && (
-                  <div>
-                    <dt>Kanal</dt>
-                    <dd>{track.channels}</dd>
-                  </div>
+              <div className="mkv-track-meta-strip" aria-label="Seçili parça özeti">
+                <span className="mkv-meta-pill is-kind">
+                  #{track.id} · {({ video: "Video", audio: "Ses", subtitles: "Altyazı", subtitle: "Altyazı" })[track.kind] ?? track.kind}
+                </span>
+                {track.codec && <span className="mkv-meta-pill">{track.codec}</span>}
+                <span className="mkv-meta-pill">{file.trackLanguages[track.id] ?? track.language ?? "—"}</span>
+                {track.channels != null && Number(track.channels) > 0 && (
+                  <span className="mkv-meta-pill">{track.channels} kanal</span>
                 )}
-              </dl>
+                <span className={`mkv-meta-pill${isDefault ? " is-default" : ""}`}>
+                  {isDefault ? "Varsayılan" : "Varsayılan değil"}
+                </span>
+              </div>
 
               {(isAudio || isSub) && (
                 <div className="mkv-track-editor">
-                  <label>
-                    Dil kodu (ISO){" "}
-                    <input
-                      aria-label="Parça dili"
-                      className="compact-input"
-                      value={file.trackLanguages[track.id] ?? track.language ?? ""}
-                      placeholder="tur / eng"
-                      disabled={busy || !isKept}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateCurrentFile((cur) => ({
-                          ...cur,
-                          trackLanguages: { ...cur.trackLanguages, [track.id]: val },
-                        }));
-                      }}
-                    />
-                  </label>
-                  <label>
-                    Parça başlığı{" "}
-                    <input
-                      aria-label="Parça başlığı"
-                      value={file.trackNames[track.id] ?? track.name ?? ""}
-                      placeholder="İsteğe bağlı başlık"
-                      disabled={busy || !isKept}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateCurrentFile((cur) => ({
-                          ...cur,
-                          trackNames: { ...cur.trackNames, [track.id]: val },
-                        }));
-                      }}
-                    />
-                  </label>
-                  <label>
+                  <div className="mkv-track-editor-fields">
+                    <label className="mkv-field-stack mkv-field-lang">
+                      <span>Dil (ISO)</span>
+                      <input
+                        aria-label="Parça dili"
+                        className="compact-input"
+                        value={file.trackLanguages[track.id] ?? track.language ?? ""}
+                        placeholder="tur / eng"
+                        disabled={busy || !isKept}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateCurrentFile((cur) => ({
+                            ...cur,
+                            trackLanguages: { ...cur.trackLanguages, [track.id]: val },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <div className="mkv-field-stack">
+                      <span>Parça başlığı</span>
+                      <span className="mkv-clearable-input">
+                        <input
+                          aria-label="Parça başlığı"
+                          value={file.trackNames[track.id] ?? track.name ?? ""}
+                          placeholder="İsteğe bağlı başlık"
+                          disabled={busy || !isKept}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateCurrentFile((cur) => ({
+                              ...cur,
+                              trackNames: { ...cur.trackNames, [track.id]: val },
+                            }));
+                          }}
+                        />
+                        {Boolean((file.trackNames[track.id] ?? track.name ?? "").length) && !busy && isKept && (
+                          <button
+                            type="button"
+                            className="mkv-input-clear-btn"
+                            aria-label="Parça başlığını temizle"
+                            title="Başlığı temizle"
+                            onClick={() =>
+                              updateCurrentFile((cur) => ({
+                                ...cur,
+                                trackNames: { ...cur.trackNames, [track.id]: "" },
+                              }))
+                            }
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                  <label className="mkv-track-default-check">
                     <input
                       type="checkbox"
                       checked={isDefault}
@@ -1134,36 +1609,43 @@ export default function ReleaseMkv({
                             : { ...cur, defaultSubtitleId: checked ? track.id : undefined },
                         );
                       }}
-                    />{" "}
-                    Varsayılan parça olarak işaretle
+                    />
+                    <span>Varsayılan parça olarak işaretle</span>
                   </label>
                 </div>
               )}
 
               <div className="mkv-export-box">
-                <div className="action-row">
-                  <label>
-                    Biçim{" "}
-                    <select
-                      aria-label="Parça dışa aktarma biçimi"
-                      value={
-                        exportFormatsForKind(track.kind).includes(extractFormat)
-                          ? extractFormat
-                          : exportFormatsForKind(track.kind)[0]
-                      }
-                      onChange={(e) => setExtractFormat(e.target.value)}
-                      disabled={busy}
-                    >
-                      {exportFormatsForKind(track.kind).map((fmt) => (
-                        <option key={fmt} value={fmt}>
-                          {fmt}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="button" disabled={busy} onClick={() => void handleExtractTrack()}>
-                    <Download size={15} /> Parçayı dışa aktar
+                <div className={`mkv-export-formats${exportKinds.length === 1 ? " is-single" : ""}`}>
+                  {exportKinds.map(kind => {
+                    const title = kind === "video" ? "Video" : kind === "audio" ? "Ses" : "Altyazı";
+                    return <div className="mkv-export-format-row" key={kind}>
+                      <span>{exporting.length === 1 ? `Parça #${exporting[0].id} · Biçim` : title}</span>
+                      <select
+                        aria-label={exportKinds.length === 1 ? "Parça dışa aktarma biçimi" : `${title} biçimi`}
+                        value={chosenFormat(kind)}
+                        onChange={e => setFormats({ ...formats, [kind]: e.target.value })}
+                        disabled={busy}
+                      >
+                        {exportFormatsForKind(kind).map(fmt => (
+                          <option key={fmt} value={fmt}>
+                            {fmt === "MKV" ? "MKV (özgün)" : fmt === "Özgün ses" ? "MKA (özgün)" : fmt === "Özgün altyazı" ? "MKS (özgün)" : fmt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>;
+                  })}
+                </div>
+                <div className="action-row mkv-export-actions">
+                  <button type="button" disabled={busy || !exporting.length} onClick={() => void handleExtractTrack()}>
+                    <Download size={15} /> {exporting.length > 1 ? `${exporting.length} parçayı dışa aktar` : "Parçayı dışa aktar"}
                   </button>
+                  {onOpenSubtitleInStudio && (track.kind === "subtitles" || track.kind === "subtitle") && (
+                    <button type="button" className="mkv-teal-btn" disabled={busy} onClick={() => void handleOpenSubtitleInStudio()}>
+                      Stüdyoda düzenle
+                    </button>
+                  )}
+                  {marked.length > 0 && <button type="button" disabled={busy} onClick={() => setExportIds([])}>Seçimi kaldır</button>}
                   <button type="button" disabled={busy} onClick={handleAddToMergeBasket}>
                     <Layers size={15} /> Birleştirmeye ekle
                   </button>
@@ -1197,21 +1679,23 @@ export default function ReleaseMkv({
                       setConfirmRemux(true);
                     }}
                   >
-                    Remux uygula…
+                    Paketle
                   </button>
                   {files.length > 1 && (
                     <button
                       type="button"
                       className="mkv-teal-btn mkv-remux-btn"
+                      title={checkedFileCount > 0 ? `Seçili ${checkedFileCount} dosyayı remuxla` : `Tüm ${files.length} dosyayı remuxla`}
+                      aria-label={checkedFileCount > 0 ? `(${checkedFileCount}) Seçiliyi paketle` : `(${files.length}) Tümünü paketle`}
                       disabled={busy}
                       onClick={() => {
                         setRemuxScope("batch");
                         setConfirmRemux(true);
                       }}
                     >
-                      {checkedFileIds.filter((id) => files.some((f) => f.fileId === id)).length > 0
-                        ? `Seçili ${checkedFileIds.filter((id) => files.some((f) => f.fileId === id)).length} dosyayı Remuxla…`
-                        : `Tümünü Remuxla (${files.length} dosya)…`}
+                      {checkedFileCount > 0
+                        ? `(${checkedFileCount}) Seçiliyi paketle`
+                        : `(${files.length}) Tümünü paketle`}
                     </button>
                   )}
                 </div>
