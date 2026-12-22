@@ -16,6 +16,11 @@
   <img src="https://img.shields.io/badge/License-MIT-indigo" alt="MIT License" />
 </p>
 
+<p align="center">
+  <a href="README.md"><img src="https://img.shields.io/badge/Dil-Türkçe-E30A17?style=for-the-badge" alt="Türkçe" /></a>
+  <a href="README.en.md"><img src="https://img.shields.io/badge/Language-English-2563EB?style=for-the-badge" alt="English" /></a>
+</p>
+
 ---
 
 ## Öne Çıkan Özellikler
