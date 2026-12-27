@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-Stable-000000?logo=rust&logoColor=white" alt="Rust" />
+  <img src="docs/readme-assets/rust.svg" alt="Rust" />
   <img src="https://img.shields.io/badge/Tauri-2-FFC131?logo=tauri&logoColor=black" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/React%20%2B%20TypeScript-UI-3178C6?logo=typescript&logoColor=white" alt="React TypeScript" />
+  <img src="docs/readme-assets/react-typescript.svg" alt="React TypeScript" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white" alt="Windows x64" />
   <img src="https://img.shields.io/badge/License-MIT-indigo" alt="MIT License" />
 </p>
