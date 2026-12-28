@@ -1391,7 +1391,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     const appendTo = archive && choice === "append" && !plan?.transfer ? namingPlanId : undefined;
     if (choice === "append" && !appendTo) return;
     let planProfile: DevelopmentNamingProfile = effectiveProfile;
-    if (filePicker && !appendTo) {
+    if (appendTo && archive) {
+      planProfile = { ...withoutProductionYears(customDraft), countryFolders: countryRoutes };
+    } else if (filePicker && !appendTo) {
       const cleared = clearLookupInfo(!replacesBatch);
       if (archive) planProfile = cleared ?? customDraft;
       else if (cleared && customProfile) planProfile = cleared;
@@ -1478,7 +1480,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     setAction("prepare");
     setPreview("Bırakılan dosya veya klasör taranıyor…", "progress");
     const clearedDrop = appendTo ? undefined : clearLookupInfo(false);
-    const dropProfile: DevelopmentNamingProfile = archive ? clearedDrop ?? customDraft : clearedDrop && customProfile ? clearedDrop : effectiveProfile;
+    const dropProfile: DevelopmentNamingProfile = archive
+      ? clearedDrop ?? { ...withoutProductionYears(customDraft), countryFolders: countryRoutes }
+      : clearedDrop && customProfile ? clearedDrop : effectiveProfile;
     try {
       const result = await prepareDroppedRename(id, dropProfile, appendTo, archive && autoProduction);
       const batch = result.kind === "single"
