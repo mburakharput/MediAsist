@@ -1950,6 +1950,41 @@ fn same_production_title(value: &str, title: &str) -> bool {
 }
 
 #[allow(dead_code)]
+fn title_tokens_for_acronym(input: &str) -> Vec<String> {
+    input
+        .replace('&', " ")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_lowercase())
+        .filter(|w| w != "and")
+        .collect()
+}
+
+fn titles_match_with_acronym(a: &str, b: &str) -> bool {
+    let ta = title_tokens_for_acronym(a);
+    let tb = title_tokens_for_acronym(b);
+    if ta.is_empty() || tb.is_empty() {
+        return false;
+    }
+    let check = |short: &[String], full: &[String]| -> bool {
+        if short.len() < 2 || short.len() >= full.len() {
+            return false;
+        }
+        let prefix = short.len() - 1;
+        if short[..prefix] != full[..prefix] {
+            return false;
+        }
+        let acronym = &short[prefix];
+        let rest = &full[prefix..];
+        if acronym.len() < 2 || rest.len() != acronym.len() {
+            return false;
+        }
+        let initials: String = rest.iter().filter_map(|w| w.chars().next()).collect();
+        initials == *acronym
+    };
+    check(&ta, &tb) || check(&tb, &ta)
+}
+
 fn titles_refer_to_same_show(a: &str, b: &str) -> bool {
     let norm_a = normalized_title_key(a);
     let norm_b = normalized_title_key(b);
@@ -1957,6 +1992,9 @@ fn titles_refer_to_same_show(a: &str, b: &str) -> bool {
         return false;
     }
     if norm_a == norm_b {
+        return true;
+    }
+    if titles_match_with_acronym(a, b) {
         return true;
     }
     let core_a = core_title_key(a);
@@ -3469,6 +3507,26 @@ fn strip_part_number_suffix(name: &str) -> Option<&str> {
     (!base.is_empty()).then_some(base)
 }
 
+fn preserve_episode_apostrophes(existing: &str, provider: &str) -> String {
+    let existing = existing.trim();
+    let provider = provider.trim();
+    if existing.is_empty() || provider.is_empty() {
+        return provider.to_owned();
+    }
+    let count_apos = |s: &str| s.chars().filter(|c| matches!(c, '\'' | '\u{2019}')).count();
+    let key = |s: &str| {
+        s.chars()
+            .filter(|c| !matches!(c, '\'' | '\u{2019}'))
+            .flat_map(|c| c.to_lowercase())
+            .collect::<String>()
+    };
+    if count_apos(existing) > count_apos(provider) && key(existing) == key(provider) {
+        existing.replace('\u{2019}', "'")
+    } else {
+        provider.to_owned()
+    }
+}
+
 #[cfg(not(debug_assertions))]
 fn find_naming_episode(
     episodes: &serde_json::Value, season_field: &str, number_field: &str, season: u64, number: u64,
@@ -3691,7 +3749,9 @@ pub async fn inspect_naming_plan<R: Runtime>(
                         })
                     };
                     if let Some(name) = episode_name {
-                        filename.insert("episode_title".into(), crate::naming::title_case_production_title(&name));
+                        let existing_ep = filename.get("episode_title").map(String::as_str).unwrap_or("");
+                        let chosen = preserve_episode_apostrophes(existing_ep, &name);
+                        filename.insert("episode_title".into(), crate::naming::title_case_production_title(&chosen));
                         episode_from_provider = true;
                     }
                 }
@@ -4601,6 +4661,38 @@ fn cleanup_completed_nested_archives_only_removes_when_all_targets_exist() {
     assert!(standalone_warnings.is_empty());
     assert!(!standalone_arch.exists());
     assert!(origin_parents.is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn titles_refer_to_same_show_handles_subtitle_acronyms() {
+    assert!(titles_refer_to_same_show(
+        "Law and Order SVU",
+        "Law & Order: Special Victims Unit"
+    ));
+    assert!(titles_refer_to_same_show("CSI NY", "CSI: New York"));
+    assert!(!titles_refer_to_same_show("Law and Order SVU", "Law & Order: Criminal Intent"));
+}
+
+#[cfg(test)]
+#[test]
+fn preserve_episode_apostrophes_keeps_official_possessive() {
+    assert_eq!(
+        preserve_episode_apostrophes("The Devil's Patch", "The Devils Patch"),
+        "The Devil's Patch"
+    );
+    assert_eq!(
+        preserve_episode_apostrophes("The Devil’s Patch", "The Devils Patch"),
+        "The Devil's Patch"
+    );
+    assert_eq!(
+        preserve_episode_apostrophes("Pilot", "The Devil's Patch"),
+        "The Devil's Patch"
+    );
+    assert_eq!(
+        preserve_episode_apostrophes("Different Title", "The Devils Patch"),
+        "The Devils Patch"
+    );
 }
 
 #[cfg(test)]

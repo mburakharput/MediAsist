@@ -73,9 +73,27 @@ export function resolveProduction(source: string, tv?: ArchiveSeriesYearsDto, fi
   if (!evidence?.title) return { status: "unknown", detail: "Dosyadan güvenilir yapım adı çıkarılamadı." };
   const key = normalizeProduction(evidence.title);
   const altKey = evidence.altTitle ? normalizeProduction(evidence.altTitle) : "";
+  const matchesAcronym = (query: string, candidate: string) => {
+    const tokens = (s: string) => s.normalize("NFKC").toLowerCase().replace(/&/g, " ")
+      .split(/[^\p{L}\p{N}]+/gu).filter(w => w && w !== "and");
+    const check = (short: string[], full: string[]) => {
+      if (short.length < 2 || short.length >= full.length) return false;
+      const prefix = short.length - 1;
+      for (let i = 0; i < prefix; i++) if (short[i] !== full[i]) return false;
+      const acronym = short[prefix];
+      const rest = full.slice(prefix);
+      if (acronym.length < 2 || rest.length !== acronym.length) return false;
+      return rest.map(w => w[0]).join("") === acronym;
+    };
+    const qa = tokens(query);
+    const ca = tokens(candidate);
+    return check(qa, ca) || check(ca, qa);
+  };
   const matchesTitle = (candidateTitle: string) => {
     const norm = normalizeProduction(candidateTitle);
-    return norm === key || (Boolean(altKey) && norm === altKey);
+    return norm === key || (Boolean(altKey) && norm === altKey)
+      || matchesAcronym(evidence.title, candidateTitle)
+      || (Boolean(evidence.altTitle) && matchesAcronym(evidence.altTitle!, candidateTitle));
   };
   const valid = (result: ArchiveSeriesYearsDto | undefined) => Boolean(result?.provider && result.providerId && result.productionKind && !result.candidates?.length
     && (matchesTitle(result.matchedTitle) || result.identityMatched === true)

@@ -459,6 +459,21 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         id: revised?.id ?? namingPlanId,
         [analysisMode]: rows,
       }));
+      if (series && !revised) {
+        const currentMoves = batchPlan?.moves ?? (plan ? [plan] : []);
+        const pendingSources = rows.flatMap((row) => {
+          if (!row.filename.episode_title) return [];
+          const move = currentMoves.find((m) => m.source === row.source);
+          if (!move) return [];
+          const currentName = move.target.split(/[\\/]/).pop() ?? move.target;
+          const nextName = buildEpisodeFilename(move.target, row.filename.episode_title);
+          if (!nextName || nextName.toLowerCase() === currentName.toLowerCase()) return [];
+          return [row.source];
+        });
+        if (pendingSources.length > 0 && pendingSources.length < currentMoves.length) {
+          setCheckedRows(pendingSources);
+        }
+      }
       if (!revised) setPreview("Dosya bilgileri hazır.");
     } catch (error) {
       setPreview(errorMessage(error, "Dosya bilgileri okunamadı."), "error");
@@ -983,14 +998,15 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       try {
         result = await replanNamingProfile(batch.id, replanBase, profiles);
         if (detectSeqRef.current !== runSeq) return batch;
-      } catch {
+      } catch (err) {
         if (detectSeqRef.current !== runSeq) return batch;
+        const reason = errorMessage(err, "Tür profili uygulanamadı; hedefi kontrol edin.");
         // The previous target is not evidence that classification was applied successfully.
         for (const source of Object.keys(decisions)) {
-          decisions[source] = { ...decisions[source], status: "unknown", detail: "Tür profili uygulanamadı; hedefi kontrol edin." };
+          decisions[source] = { ...decisions[source], status: "unknown", detail: reason };
         }
         setProductionDecisions({ ...decisions });
-        setPreview("Yapım türü profilleri uygulanamadı. Eski hedefler korundu; kontrol gerekli.", "warning");
+        setPreview(`Yapım türü profilleri uygulanamadı: ${reason}`, "warning");
         return batch;
       }
     }
@@ -1139,10 +1155,21 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       const rest = withTrailingTags[3];
       const techMatch = rest.match(/(?:^|[.\s_\-∕∖])((?:\d{3,4}p|4K|8K|\d+bit|WEB(?:Rip|-?DL)?|BluRay|BDRip|HDTV|DVDRip|REMUX|x26[45]|H\.?26[45]|HEVC|AVC|AV1|AAC|AC3|EAC3|DDP|DTS|HDR|DoVi).*)$/i);
       const tail = techMatch ? techMatch[1] : rest;
-      if (!techMatch && rest.toLowerCase().startsWith(formattedEpisode.toLowerCase())) {
+      const existingEpisode = techMatch
+        ? rest.slice(0, techMatch.index).replace(/[.\s_\-]+$/g, "")
+        : "";
+      const normNoApos = (s: string) => s.replace(/['’]/g, "").toLowerCase();
+      const countApos = (s: string) => (s.match(/['’]/g) ?? []).length;
+      const chosenEpisode =
+        existingEpisode
+        && normNoApos(existingEpisode) === normNoApos(formattedEpisode)
+        && countApos(existingEpisode) > countApos(formattedEpisode)
+          ? existingEpisode.replace(/’/g, "'")
+          : formattedEpisode;
+      if (!techMatch && rest.toLowerCase().startsWith(chosenEpisode.toLowerCase())) {
         return `${withTrailingTags[1]}${separator}${rest}${suffix}`;
       }
-      return `${withTrailingTags[1]}${separator}${formattedEpisode}${separator}${tail}${suffix}`;
+      return `${withTrailingTags[1]}${separator}${chosenEpisode}${separator}${tail}${suffix}`;
     }
     return `${stem} - ${title}${suffix}`;
   }
