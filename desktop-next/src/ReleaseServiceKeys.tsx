@@ -11,7 +11,7 @@ import {
   type ServiceKeyStatus,
 } from "./services/native";
 
-const SERVICES = ["tmdb", "omdb", "google", "opensubtitles", "tvdb", "deepl"] as const;
+const SERVICES = ["tmdb", "omdb", "google", "opensubtitles", "tvdb", "deepl", "microsoft"] as const;
 
 const labels: Record<ReleaseService, string> = {
   tmdb: "TMDB",
@@ -20,6 +20,7 @@ const labels: Record<ReleaseService, string> = {
   opensubtitles: "OpenSubtitles",
   tvdb: "TheTVDB",
   deepl: "DeepL",
+  microsoft: "Microsoft Translator",
 };
 const statusText = { missing: "Anahtar yok", stored: "Kayıtlı", unreadable: "Anahtar okunamadı" };
 
@@ -241,7 +242,7 @@ export default function ReleaseServiceKeys({ revision }: { revision: number }) {
                 <input
                   type={showInput ? "text" : "password"}
                   aria-label={`Yeni ${labels[svc]} anahtarı`}
-                  placeholder={`${labels[svc]} API anahtarı`}
+                  placeholder={svc === "microsoft" ? "KEY1@westeurope" : `${labels[svc]} API anahtarı`}
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
                   autoComplete="off"

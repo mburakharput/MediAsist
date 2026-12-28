@@ -1657,7 +1657,7 @@ export function importReleaseUserData() {
   );
 }
 
-export type ReleaseService = "tmdb" | "omdb" | "google" | "opensubtitles" | "tvdb" | "deepl";
+export type ReleaseService = "tmdb" | "omdb" | "google" | "opensubtitles" | "tvdb" | "deepl" | "microsoft";
 export type ServiceKeyStatus = "missing" | "stored" | "unreadable";
 
 export interface OpenSubtitlesResultDto {

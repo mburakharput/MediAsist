@@ -363,7 +363,10 @@ export default function DevelopmentSubtitles({
     update();
     return () => query.removeEventListener("change", update);
   }, []);
-  const [auxTab, setAuxTab] = useState<"bul" | "kodlama" | "onceki" | "imza" | "word" | "">("");
+  const [auxTab, setAuxTab] = useState<"bul" | "kodlama" | "onceki" | "imza" | "word" | "ceviri" | "">("");
+  const [translateTargetLang, setTranslateTargetLang] = useState("tr");
+  const [translatePreview, setTranslatePreview] = useState("");
+  const [translateBusy, setTranslateBusy] = useState(false);
   const [videoCollapsed, setVideoCollapsed] = useState(false);
   const previewSeekTicketRef = useRef(0);
 
@@ -1302,19 +1305,42 @@ export default function DevelopmentSubtitles({
   }
 
   async function handleOpenTranslationModal() {
-    let activeNow = translationStatus.active;
+    setAuxTab((cur) => (cur === "ceviri" ? "" : "ceviri"));
     try {
       const st = await getTranslationSessionStatus();
       setTranslationStatus(st);
-      activeNow = st.active;
     } catch {
       // Keep local default if unavailable in mocked unit test
     }
-    if (activeNow && doc && cues[selectedIndex]) {
-      await handleTranslateSelectedCue();
+  }
+
+  async function handlePreviewTranslateSelectedCue() {
+    if (!doc || !cues[selectedIndex]) return;
+    if (!translationStatus.active) {
+      setTranslationModalOpen(true);
       return;
     }
-    setTranslationModalOpen(true);
+    setTranslateBusy(true);
+    setStatus("Seçili satır çevriliyor…");
+    try {
+      const next = await translateSubtitleCuesSession(cues, [selectedIndex], translateTargetLang);
+      const translated = next[selectedIndex]?.text ?? "";
+      setTranslatePreview(translated);
+      setStatus(`${selectedIndex + 1}. satır çevrildi. Uygulamak için "Satıra uygula" butonuna tıklayın.`);
+    } catch (error) {
+      setStatus(`Hata: ${extractError(error)}`);
+    } finally {
+      setTranslateBusy(false);
+    }
+  }
+
+  function handleApplyTranslatedCue() {
+    if (!doc || !cues[selectedIndex] || !translatePreview.trim()) return;
+    const nextCues = cues.map((c, i) =>
+      i === selectedIndex ? { ...c, text: translatePreview } : c,
+    );
+    pushCues(nextCues);
+    setStatus(`${selectedIndex + 1}. satıra çeviri uygulandı.`);
   }
 
   async function handleTranslateSelectedCue() {
@@ -1322,7 +1348,7 @@ export default function DevelopmentSubtitles({
     setBusy(true);
     setStatus("Seçili satır çevriliyor…");
     try {
-      const next = await translateSubtitleCuesSession(cues, [selectedIndex], "tr");
+      const next = await translateSubtitleCuesSession(cues, [selectedIndex], translateTargetLang);
       pushCues(next);
       setStatus(`${selectedIndex + 1}. satır oturum çeviri sağlayıcısıyla çevrildi.`);
     } catch (error) {
@@ -1918,6 +1944,96 @@ export default function DevelopmentSubtitles({
                       >
                         <FolderOpen size={13} aria-hidden="true" /> Klasör seç ve tüm SRT’lere ekle
                       </button>
+                    </div>
+                  </details>
+                  <details className={`studio-aux-pane${auxTab === "ceviri" ? " is-active" : ""}`} open={auxTab === "ceviri"}>
+                    <summary onClick={() => setAuxTab("ceviri")}>Çeviri</summary>
+                    <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                        <span style={{ fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>
+                          Çevirici:{" "}
+                          <strong style={{ color: "var(--text-heading)" }}>
+                            {translationStatus.active && translationStatus.provider
+                              ? translationStatus.provider === "gemini"
+                                ? "Google Gemini"
+                                : translationStatus.provider === "deepl"
+                                  ? "DeepL"
+                                  : "Microsoft Translator"
+                              : "Bağlı değil"}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy || translateBusy}
+                          onClick={() => setTranslationModalOpen(true)}
+                        >
+                          {translationStatus.active ? "Çevirici değiştir" : "Çevirici seç / bağla"}
+                        </button>
+                        <select
+                          aria-label="Hedef çeviri dili"
+                          value={translateTargetLang}
+                          disabled={busy || translateBusy}
+                          onChange={(e) => setTranslateTargetLang(e.target.value)}
+                        >
+                          <option value="tr">Türkçe</option>
+                          <option value="en">İngilizce</option>
+                          <option value="de">Almanca</option>
+                          <option value="fr">Fransızca</option>
+                          <option value="es">İspanyolca</option>
+                          <option value="it">İtalyanca</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="release-primary"
+                          disabled={busy || translateBusy || !cues[selectedIndex]}
+                          onClick={() => void handlePreviewTranslateSelectedCue()}
+                        >
+                          {translateBusy ? "Çevriliyor…" : "Çevir"}
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gap: 4 }}>
+                        <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)" }}>
+                          Seçili satır (#{selectedIndex + 1})
+                        </span>
+                        <div
+                          style={{
+                            padding: "5px 8px",
+                            borderRadius: 6,
+                            border: "1px solid var(--border-subtle)",
+                            background: "var(--bg-card-alt)",
+                            fontSize: "calc(12px * var(--font-scale))",
+                            whiteSpace: "pre-wrap",
+                          }}
+                        >
+                          {cues[selectedIndex]?.text || "—"}
+                        </div>
+                      </div>
+                      <textarea
+                        aria-label="Çeviri sonucu"
+                        placeholder="Çeviri burada görünecek; düzenleyip satıra uygulayabilirsiniz."
+                        rows={2}
+                        disabled={busy || translateBusy}
+                        value={translatePreview}
+                        onChange={(e) => setTranslatePreview(e.target.value)}
+                        style={{ width: "100%", boxSizing: "border-box", resize: "vertical", font: "inherit", padding: "5px 8px" }}
+                      />
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="release-primary"
+                          disabled={busy || translateBusy || !translatePreview.trim() || !cues[selectedIndex]}
+                          onClick={handleApplyTranslatedCue}
+                        >
+                          Satıra uygula
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || translateBusy}
+                          onClick={() => { setTranslatePreview(""); setAuxTab(""); }}
+                        >
+                          Kapat
+                        </button>
+                      </div>
                     </div>
                   </details>
                   <details className={`studio-aux-pane${auxTab === "word" ? " is-active" : ""}`} open={auxTab === "word"}>

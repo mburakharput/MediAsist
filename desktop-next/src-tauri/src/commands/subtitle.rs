@@ -1736,6 +1736,19 @@ fn ensure_translation_key_from_settings<R: tauri::Runtime>(
             &stored,
             None,
         );
+    } else if let Some(stored) = crate::commands::release_preferences::load_stored_service_key(
+        app,
+        crate::commands::release_preferences::ServiceKey::Microsoft,
+    ) {
+        let (key, region) = match stored.rsplit_once('@') {
+            Some((k, r)) if !k.trim().is_empty() && !r.trim().is_empty() => (k.trim(), Some(r.trim())),
+            _ => (stored.trim(), None),
+        };
+        let _ = state.set_session_key(
+            crate::subtitle::translation::TranslationProvider::MicrosoftTranslator,
+            key,
+            region,
+        );
     }
 }
 
