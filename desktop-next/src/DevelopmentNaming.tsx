@@ -32,7 +32,7 @@ import {
   type CustomNamingProfile, type DevelopmentNamingProfile, type DevelopmentRenameHistoryEntry, type StoredNamingPreset,
 } from "./services/native";
 import NativeDrop from "./NativeDrop";
-import { readCountryFoldersEnabled, saveCountryFoldersEnabled,
+import { readCountryFoldersEnabled,
   suggestedCountryCategory, type ArchiveCountryCategory } from "./archiveCountryFolders";
 import { choiceForDecision, manualProduction, productionEvidence, productionPage, readRememberedProduction, rememberProduction, resolveProduction, type ProductionChoice, type ProductionDecision } from "./productionDetection";
 import NamingLookupCards from "./NamingLookupCards";
@@ -342,6 +342,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     }
   }, [namingPlanId]);
   const [countryFoldersEnabled, setCountryFoldersEnabled] = useState(() => (archive ? false : readCountryFoldersEnabled()));
+  const [countryEnabledSources, setCountryEnabledSources] = useState<string[]>([]);
   const [countryCategory, setCountryCategory] = useState<ArchiveCountryCategory>();
   const [countryRoutes, setCountryRoutes] = useState<Record<string, ArchiveCountryCategory>>({});
   const [countryMatchSources, setCountryMatchSources] = useState<string[]>([]);
@@ -975,22 +976,13 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         }
       } catch { /* preserve the original preview */ }
     }
-    const autoRoutes: Record<string, ArchiveCountryCategory> = countryFoldersEnabled
-      ? Object.fromEntries(
-          Object.entries(decisions).flatMap(([source, decision]) => {
-            const cat = suggestedCountryCategory(decision.result?.productionCountries ?? []);
-            return cat ? [[source, cat]] : [];
-          }),
-        )
-      : {};
-    const replanBase = Object.keys(autoRoutes).length ? { ...base, countryFolders: autoRoutes } : base;
+    const replanBase = Object.keys(countryRoutes).length ? { ...base, countryFolders: countryRoutes } : base;
     const profiles = profilesForMoves(batch.moves, decisions, replanBase);
     let result = batch;
     if (Object.keys(profiles).length) {
       try {
         result = await replanNamingProfile(batch.id, replanBase, profiles);
         if (detectSeqRef.current !== runSeq) return batch;
-        if (Object.keys(autoRoutes).length) setCountryRoutes((prev) => ({ ...prev, ...autoRoutes }));
       } catch {
         if (detectSeqRef.current !== runSeq) return batch;
         // The previous target is not evidence that classification was applied successfully.
@@ -1033,7 +1025,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     setAction("prepare");
     setPreview(`${sources.length} dosya için ${choice} profili uygulanıyor…`, "progress");
     try {
-      const base = { ...withoutProductionYears(customDraft), countryFolders: countryFoldersEnabled ? countryRoutes : {}, episodeTitles: appliedEpisodeTitles };
+      const base = { ...withoutProductionYears(customDraft), countryFolders: countryRoutes, episodeTitles: appliedEpisodeTitles };
       const revised = await replanNamingProfile(namingPlanId, base, profilesForMoves(plannedMoves, next, base));
       setProductionDecisions(next); setConfirmedDrafts(false); setCollectionMapped([]);
       sources.forEach(move => rememberProduction(move.source, choice));
@@ -1191,7 +1183,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
 
   async function liveReplan(
     nextProfile: DevelopmentNamingProfile,
-    routes = countryFoldersEnabled ? countryRoutes : {},
+    routes = countryRoutes,
     automatic = autoProduction,
     groupOverrides?: Record<string, CustomNamingProfile>,
     episodeTitlesOverride?: Record<string, string>,
@@ -1353,6 +1345,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       setCountryCategory(undefined);
       setCountryMatchSources([]);
       setCountryRoutes({});
+      setCountryEnabledSources([]);
       setAppliedEpisodeTitles({});
       if (archive) setCountryFoldersEnabled(false);
     }
@@ -1578,13 +1571,15 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     const resolvedCategory = category || suggestedCountryCategory(matchedShow?.countries ?? []);
     const sources = activeMove && countryMatchSources.includes(activeMove.source) ? countryMatchSources
       : productionSources(activeMove?.source, !series);
-    const routes = enabled ? routesForCategory(resolvedCategory, sources) : {};
+    const routes = routesForCategory(enabled ? resolvedCategory : undefined, sources);
     setAction("lookup");
     try {
       await routeCountryPlan(routes);
-      setCountryFoldersEnabled(enabled);
+      setCountryEnabledSources(prev => enabled
+        ? [...new Set([...prev, ...sources])]
+        : prev.filter(s => !sources.includes(s)));
+      setCountryFoldersEnabled(enabled ? true : Object.keys(routes).length > 0);
       setCountryCategory(resolvedCategory);
-      saveCountryFoldersEnabled(enabled);
     } catch (error) {
       setPreview(errorMessage(error, "Ülke klasörü plana uygulanamadı."), "error");
     } finally { setAction(undefined); }
@@ -1635,9 +1630,10 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         setMatchedShowsByGroup(prev => ({ ...prev, [lookupGroup]: { show: builtShow, imdbId: nextImdbId } }));
       }
       const matchedSources = productionSources(source, movie);
-      const category = (source && countryMatchSources.includes(source) && countryRoutes[source])
+      const category = (source && countryRoutes[source])
         || suggestedCountryCategory(res.productionCountries ?? []);
-      const routes = countryFoldersEnabled ? routesForCategory(category, matchedSources) : {};
+      const enabledForThis = Boolean(source && countryEnabledSources.includes(source));
+      const routes = enabledForThis ? routesForCategory(category, matchedSources) : { ...countryRoutes };
       setCountryMatchSources(matchedSources);
       setCountryCategory(category);
       if (archive && autoProduction && source && res.productionKind && res.provider && res.providerId && res.seriesFirstYear) {
@@ -1856,14 +1852,16 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     setPreview("");
     try {
       const targetSources = actionableChecked;
-      const appliedMoves = targetSources.length < plannedMoves.length
-        ? plannedMoves.filter((m) => targetSources.includes(m.source))
-        : plannedMoves;
+      const checkedAll = checked.length >= plannedMoves.length;
+      const appliedMoves = checkedAll
+        ? plannedMoves
+        : plannedMoves.filter((m) => checked.includes(m.source));
       const { count, warnings, remaining } = await applyDevelopmentBatch(
-        batchPlan.id, syncInternalTitle, targetSources.length < plannedMoves.length ? targetSources : undefined,
+        batchPlan.id, syncInternalTitle, checkedAll ? undefined : checked,
       );
       const posterCount = await applyAutoFolderPosters(appliedMoves);
-      setPreview([`${count} dosya işlendi.`, ...(posterCount > 0 ? [`${posterCount} klasöre poster uygulandı.`] : []), ...warnings].join(" · "), warnings.length ? "warning" : "success");
+      const processedCount = targetSources.length || count;
+      setPreview([`${processedCount} dosya işlendi.`, ...(posterCount > 0 ? [`${posterCount} klasöre poster uygulandı.`] : []), ...warnings].join(" · "), warnings.length ? "warning" : "success");
       setLastMove(undefined);
       if (remaining) {
         setCheckedRows(undefined);
@@ -1871,8 +1869,8 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
         applyBatchToView(remaining);
         setAnalysis(current => current?.id === batchPlan.id ? {
           id: remaining.id,
-          series: current.series?.filter(row => !targetSources.includes(row.source)),
-          film: current.film?.filter(row => !targetSources.includes(row.source)),
+          series: current.series?.filter(row => !checked.includes(row.source)),
+          film: current.film?.filter(row => !checked.includes(row.source)),
         } : undefined);
       } else {
         setBatchPlan(undefined);
@@ -2136,10 +2134,13 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
           )}
           originalProductionTitle={activeMove ? extractAkaTitle(activeMove.source) : undefined}
           previewSeason={activeMove && (extractArchiveSeason(activeMove.target) ?? extractArchiveSeason(activeMove.source))}
-          countryFoldersEnabled={countryFoldersEnabled}
-          countryCategory={countryCategory}
-          onCountryFoldersEnabled={(enabled) => void changeCountryFolder(enabled, countryCategory)}
-          onCountryCategory={(category) => void changeCountryFolder(countryFoldersEnabled, category)}
+          countryFoldersEnabled={archive ? Boolean(activeMove && (countryRoutes[activeMove.source] || countryEnabledSources.includes(activeMove.source))) : countryFoldersEnabled}
+          countryCategory={(activeMove && countryRoutes[activeMove.source]) ?? suggestedCountryCategory(matchedShow?.countries ?? []) ?? countryCategory}
+          onCountryFoldersEnabled={(enabled) => void changeCountryFolder(enabled, (activeMove && countryRoutes[activeMove.source]) ?? countryCategory)}
+          onCountryCategory={(category) => {
+            const isEnabled = archive ? Boolean(activeMove && (countryRoutes[activeMove.source] || countryEnabledSources.includes(activeMove.source))) : countryFoldersEnabled;
+            void changeCountryFolder(isEnabled, category);
+          }}
           onSelectYearCandidate={(candidate) => void lookupProductionYears(candidate)}
           onAutoFillYears={() => void lookupProductionYears()}
           onSavePreset={() => {
@@ -2461,7 +2462,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
               const rows: ReactNode[] = [];
               const prodKey = production.title;
               const targetParts = move.target.split("/").filter(Boolean);
-              const prodDisplayTitle = targetParts.length >= 2 ? targetParts[0] : production.title;
+              const countryPrefix = countryRoutes[move.source];
+              const prodParts = countryPrefix && targetParts[0] === countryPrefix ? targetParts.slice(1) : targetParts;
+              const prodDisplayTitle = prodParts.length >= 2 ? prodParts[0] : production.title;
               const prodCollapsed = showProductionHeader && collapsedProductions.includes(prodKey);
               if (showProductionHeader && sortedMoves[index - 1]?.production !== production) {
                 rows.push(<tr key={`production-${move.source}`} className="naming-season-divider naming-production-divider">
@@ -2501,7 +2504,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
                 </tr>);
               }
               if (prodCollapsed) return rows;
-              const showSeasonDivider = Boolean(number && season && targetParts.length >= 3);
+              const showSeasonDivider = Boolean(number && season && prodParts.length >= 3);
               const collapsed = Boolean(showSeasonDivider && season && collapsedSeasons.includes(season));
               if (showSeasonDivider && season && sortedMoves[index - 1]?.season !== season) {
                 const seasonDisplayLabel = targetParts[targetParts.length - 2] ?? `Sezon ${number}`;

@@ -341,6 +341,15 @@ export default function ReleaseSettings({
                 />
               </label>
               <label>
+                <span>İşlem bitince kaynak arşivleri temizle (.zip, .rar)</span>
+                <input
+                  type="checkbox"
+                  checked={draft.deleteSourceArchives ?? true}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, deleteSourceArchives: e.target.checked })}
+                />
+              </label>
+              <label>
                 <span>Alt klasörleri tara</span>
                 <input
                   type="checkbox"

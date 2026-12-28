@@ -168,6 +168,7 @@ struct PreparedRename {
     root: PathBuf,
     archive_origin: Option<PathBuf>,
     items: Vec<BatchItem>,
+    nested_archives: Vec<(PathBuf, Vec<PathBuf>)>,
 }
 
 #[derive(serde::Serialize)]
@@ -460,7 +461,7 @@ fn extract_nested_archives_videos_in_targets<R: Runtime>(
     root: &Path,
     targets: &[PathBuf],
     rar_tools: Option<&Path>,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<(PathBuf, Vec<PathBuf>)>) {
     let is_video = |rel: &str| {
         Path::new(rel)
             .extension()
@@ -481,10 +482,12 @@ fn extract_nested_archives_videos_in_targets<R: Runtime>(
     archives.sort();
     archives.dedup();
     let mut extra_entries = Vec::new();
+    let mut nested_archives = Vec::new();
     for arch_abs in archives {
         let Some(tmp_dir) = extract_single_archive_to_temp(app, &arch_abs, rar_tools) else {
             continue;
         };
+        let mut extracted_from_this = Vec::new();
         if let Ok(inv) = crate::archive::inventory(&tmp_dir, &AtomicBool::new(false)) {
             let zip_videos: Vec<String> = inv
                 .entries
@@ -511,15 +514,19 @@ fn extract_nested_archives_videos_in_targets<R: Runtime>(
                                 extra_entries.push(
                                     rel_to_root.to_string_lossy().replace('\\', "/"),
                                 );
+                                extracted_from_this.push(dst_v);
                             }
                         }
                     }
                 }
             }
         }
+        if !extracted_from_this.is_empty() {
+            nested_archives.push((arch_abs, extracted_from_this));
+        }
         let _ = fs::remove_dir_all(&tmp_dir);
     }
-    extra_entries
+    (extra_entries, nested_archives)
 }
 
 #[cfg(not(debug_assertions))]
@@ -567,7 +574,7 @@ pub async fn prepare_dropped_rename<R: Runtime>(
             crate::commands::archive::rar_tools(&rar_state).ok()
         };
         let app_clone = app.clone();
-        let (folder, relative_files) = tauri::async_runtime::spawn_blocking(move || {
+        let (folder, relative_files, new_nested_archives) = tauri::async_runtime::spawn_blocking(move || {
             let is_video = |rel: &str| {
                 Path::new(rel)
                     .extension()
@@ -620,10 +627,10 @@ pub async fn prepare_dropped_rename<R: Runtime>(
                 }
                 (root, rels)
             };
-            let extra_entries = if !is_zip && rar_first.is_none() && !all_archives {
+            let (extra_entries, mut new_nested_archives) = if !is_zip && rar_first.is_none() && !all_archives {
                 extract_nested_archives_videos_in_targets(&app_clone, &folder, &paths, rar_tools.as_deref())
             } else {
-                Vec::new()
+                (Vec::new(), Vec::new())
             };
             let mut all_combined = all_entries;
             for item in extra_entries {
@@ -650,7 +657,15 @@ pub async fn prepare_dropped_rename<R: Runtime>(
             if files.is_empty() {
                 return Err(invalid("Arşiv Yöneticisi'ne altyazı dosyaları eklenemez; yalnızca medya dosyalarını seçin."));
             }
-            Ok::<_, AppError>((folder, files))
+            if is_zip || rar_first.is_some() || all_archives {
+                let extracted_abs: Vec<PathBuf> = files.iter().map(|rel| folder.join(rel)).collect();
+                for arch in &paths {
+                    if is_archive_path(arch) && arch.is_file() {
+                        new_nested_archives.push((arch.clone(), extracted_abs.clone()));
+                    }
+                }
+            }
+            Ok::<_, AppError>((folder, files, new_nested_archives))
         })
         .await
         .map_err(|_| invalid("Bırakılan kaynak çözümlenemedi."))??;
@@ -661,10 +676,10 @@ pub async fn prepare_dropped_rename<R: Runtime>(
                 let stored = state.prepared.lock().map_err(|_| invalid("Taşıma planı okunamadı."))?;
                 stored.as_ref().filter(|p| p.id == existing_id).map(|p| {
                     let fulls: Vec<PathBuf> = p.items.iter().map(|item| p.root.join(&item.rename.source)).collect();
-                    (p.root.clone(), p.archive_origin.clone(), fulls)
+                    (p.root.clone(), p.archive_origin.clone(), fulls, p.nested_archives.clone())
                 })
             };
-            if let Some((existing_root, existing_origin, existing_fulls)) = existing_info {
+            if let Some((existing_root, existing_origin, existing_fulls, existing_nested)) = existing_info {
                 let merged_origin = existing_origin
                     .or_else(|| archive_origin.clone())
                     .or_else(|| Some(existing_root.clone()));
@@ -718,12 +733,20 @@ pub async fn prepare_dropped_rename<R: Runtime>(
                     }
                 }
                 combined.truncate(500);
-                prepare_plan_with_options(merged_root, &state, combined, profile, true, merged_origin, None, automatic_kind.unwrap_or(false)).await?
+                let built = prepare_plan_with_options(merged_root, &state, combined, profile, true, merged_origin, None, automatic_kind.unwrap_or(false)).await?;
+                let mut all_nested = existing_nested;
+                all_nested.extend(new_nested_archives);
+                attach_nested_archives(&state, &built.id, all_nested);
+                built
             } else {
-                prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?
+                let built = prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?;
+                attach_nested_archives(&state, &built.id, new_nested_archives);
+                built
             }
         } else {
-            prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?
+            let built = prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?;
+            attach_nested_archives(&state, &built.id, new_nested_archives);
+            built
         };
         if plan.moves.len() == 1 {
             return Ok(DroppedRenamePlan::Single { plan: single_preview(plan) });
@@ -804,7 +827,7 @@ pub async fn prepare_selected_batch<R: Runtime>(
             crate::commands::archive::rar_tools(&rar_state).ok()
         };
         let app_clone = app.clone();
-        let (folder, relative_files) = tauri::async_runtime::spawn_blocking(move || {
+        let (folder, relative_files, new_nested_archives) = tauri::async_runtime::spawn_blocking(move || {
             let folder = if let Some(first) = rar_first {
                 emit_archive_extract_progress(&app_clone, &first);
                 let tools = rar_tools.expect("rar tools checked");
@@ -817,11 +840,20 @@ pub async fn prepare_selected_batch<R: Runtime>(
                 staging
             };
             let files = collect_folder_videos(&folder)?;
-            Ok::<_, AppError>((folder, files))
+            let extracted_abs: Vec<PathBuf> = files.iter().map(|rel| folder.join(rel)).collect();
+            let mut nested = Vec::new();
+            for arch in &selected {
+                if is_archive_path(arch) && arch.is_file() {
+                    nested.push((arch.clone(), extracted_abs.clone()));
+                }
+            }
+            Ok::<_, AppError>((folder, files, nested))
         })
         .await
         .map_err(|_| invalid("Seçilen arşiv çözümlenemedi."))??;
-        return prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await;
+        let built = prepare_plan_with_options(folder, &state, relative_files, profile, true, archive_origin, None, automatic_kind.unwrap_or(false)).await?;
+        attach_nested_archives(&state, &built.id, new_nested_archives);
+        return Ok(built);
     }
     let (root, names) = batch_selection(&selected)?;
     prepare_plan_with_options(root, &state, names, profile, false, None, None, automatic_kind.unwrap_or(false)).await
@@ -1486,6 +1518,7 @@ async fn prepare_plan_with_profiles(
             raw_targets.push((source, target, keep_in_source_dir));
         }
 
+        let dest_root_for_targets = archive_origin.as_deref().unwrap_or(&root);
         for (source, mut target, keep_in_source_dir) in raw_targets {
             if keep_in_source_dir
                 && archive_origin.is_none()
@@ -1493,6 +1526,7 @@ async fn prepare_plan_with_profiles(
             {
                 target = parent.join(&target).to_string_lossy().replace('\\', "/");
             }
+            let mut has_country_prefix = false;
             if let DevelopmentProfile::Custom(custom) = &profile
                 && let Some(category) = custom.country_folders.as_ref().and_then(|folders| folders.get(&source))
             {
@@ -1500,6 +1534,10 @@ async fn prepare_plan_with_profiles(
                     return Err(invalid("Geçersiz ülke klasörü."));
                 }
                 target = format!("{category}/{target}");
+                has_country_prefix = true;
+            }
+            if !keep_in_source_dir || has_country_prefix {
+                target = strip_existing_root_prefix(dest_root_for_targets, &target);
             }
             if !sources.insert(source.to_uppercase()) {
                 return Err(invalid("Aynı kaynak dosya iki kez seçildi."));
@@ -1574,7 +1612,7 @@ async fn prepare_plan_with_profiles(
                 rollback_journal: format!(".mediasist-rollback-{id}{LOG_SUFFIX}"),
             });
         }
-        let mut plan = PreparedRename { id: batch_id, root, archive_origin, items };
+        let mut plan = PreparedRename { id: batch_id, root, archive_origin, items, nested_archives: Vec::new() };
         if !known.is_empty() {
             renew_plan_id(&mut plan, timestamp);
         }
@@ -1592,6 +1630,12 @@ async fn prepare_plan_with_profiles(
         .map_err(|_| error(ErrorCode::Internal, "Taşıma planı saklanamadı.", false))?;
     if append_to.as_ref().or(expected_plan.as_ref()).is_some_and(|id| stored.as_ref().is_none_or(|plan| &plan.id != id)) {
         return Err(invalid("Plan değişti. Dosyaları yeniden seçin."));
+    }
+    let mut plan = plan;
+    if append_to.as_ref().or(expected_plan.as_ref()).is_some()
+        && let Some(existing) = stored.as_ref()
+    {
+        plan.nested_archives = existing.nested_archives.clone();
     }
     *state.selected_root.lock()
         .map_err(|_| error(ErrorCode::Internal, "Taşıma klasörü saklanamadı.", false))? =
@@ -3114,13 +3158,16 @@ pub async fn prepare_selected_folder<R: Runtime>(
     let rar_tools = crate::commands::archive::rar_tools(&rar_state).ok();
     let folder_scan = folder.clone();
     let app_clone = app.clone();
-    let relative_files = tauri::async_runtime::spawn_blocking(move || {
-        let _ = extract_nested_archives_videos_in_targets(&app_clone, &folder_scan, &[folder_scan.clone()], rar_tools.as_deref());
-        collect_folder_videos(&folder_scan)
+    let (relative_files, new_nested_archives) = tauri::async_runtime::spawn_blocking(move || {
+        let (_, nested) = extract_nested_archives_videos_in_targets(&app_clone, &folder_scan, &[folder_scan.clone()], rar_tools.as_deref());
+        let files = collect_folder_videos(&folder_scan)?;
+        Ok::<_, AppError>((files, nested))
     })
         .await
         .map_err(|_| invalid("Seçilen klasör taranamadı."))??;
-    prepare_plan_with_options(folder, &state, relative_files, profile, true, None, None, automatic_kind.unwrap_or(false)).await
+    let built = prepare_plan_with_options(folder, &state, relative_files, profile, true, None, None, automatic_kind.unwrap_or(false)).await?;
+    attach_nested_archives(&state, &built.id, new_nested_archives);
+    Ok(built)
 }
 
 #[cfg(not(debug_assertions))]
@@ -3177,8 +3224,13 @@ pub async fn revise_naming_targets_batch(
                 {
                     return Err(invalid("Yalnızca dosya adını değiştirin ve uzantıyı koruyun."));
                 }
-                let new_target = if archive_season.unwrap_or(false) { target_path }
-                    else { old_target.with_file_name(&target_path) }.to_string_lossy().replace('\\', "/");
+                let dest_root = plan.archive_origin.as_deref().unwrap_or(&plan.root);
+                let new_target = if archive_season.unwrap_or(false) {
+                    let raw = target_path.to_string_lossy().replace('\\', "/");
+                    strip_existing_root_prefix(dest_root, &raw)
+                } else {
+                    old_target.with_file_name(&target_path).to_string_lossy().replace('\\', "/")
+                };
                 entries.push(RenameEntry { source: item.rename.source.clone(), target: new_target });
             } else {
                 entries.push(RenameEntry {
@@ -3686,16 +3738,16 @@ pub async fn inspect_naming_plan<R: Runtime>(
     }).await.map_err(|_| error(ErrorCode::Internal, "Dosya incelemesi tamamlanamadı.", false))?
 }
 
-fn read_backup_and_log_preferences<R: Runtime>(app: &tauri::AppHandle<R>) -> (bool, bool) {
+fn read_backup_and_log_preferences<R: Runtime>(app: &tauri::AppHandle<R>) -> (bool, bool, bool) {
     let Ok(dir) = app.path().app_local_data_dir() else {
-        return (false, false);
+        return (false, false, true);
     };
     let path = dir.join("Ayarlar").join("uygulama.json");
     if !path.is_file() {
-        return (false, false);
+        return (false, false, true);
     }
     let prefs = crate::settings::load_preferences(&path);
-    (prefs.mkv_backup, prefs.mkv_log)
+    (prefs.mkv_backup, prefs.mkv_log, prefs.delete_source_archives)
 }
 
 #[tauri::command]
@@ -3705,12 +3757,12 @@ pub async fn apply_development_rename<R: Runtime>(
     id: String,
     sync_internal_title: Option<bool>,
 ) -> Result<AppliedRename, AppError> {
-    let (keep_backup, keep_log) = read_backup_and_log_preferences(&app);
+    let (keep_backup, keep_log, delete_source_archives) = read_backup_and_log_preferences(&app);
     let app_emit = app.clone();
     let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
         let _ = app_emit.emit("mediasist-naming-progress", msg);
     }));
-    let (plan, warnings, _) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app), emit, None).await?;
+    let (plan, warnings, _) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, archive_history_root(&app), emit, None).await?;
     Ok(AppliedRename {
         schema_version: 1,
         id: plan.id,
@@ -3734,12 +3786,12 @@ pub async fn apply_development_batch<R: Runtime>(
     sync_internal_title: Option<bool>,
     sources: Option<Vec<String>>,
 ) -> Result<AppliedBatch, AppError> {
-    let (keep_backup, keep_log) = read_backup_and_log_preferences(&app);
+    let (keep_backup, keep_log, delete_source_archives) = read_backup_and_log_preferences(&app);
     let app_emit = app.clone();
     let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
         let _ = app_emit.emit("mediasist-naming-progress", msg);
     }));
-    let (plan, warnings, remaining) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, archive_history_root(&app), emit, sources).await?;
+    let (plan, warnings, remaining) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, archive_history_root(&app), emit, sources).await?;
     Ok(AppliedBatch { count: plan.items.len(), warnings, remaining })
 }
 
@@ -3793,6 +3845,7 @@ async fn apply_plan(
     sync_title: bool,
     keep_backup: bool,
     keep_log: bool,
+    delete_source_archives: bool,
     archive_history: Option<PathBuf>,
     progress: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>>,
     sources: Option<Vec<String>>,
@@ -3820,7 +3873,8 @@ async fn apply_plan(
         plan.items = chosen;
         if !rest.is_empty() {
             let mut next = PreparedRename {
-                id: String::new(), root: plan.root.clone(), archive_origin: plan.archive_origin.clone(), items: rest,
+                id: String::new(), root: plan.root.clone(), archive_origin: plan.archive_origin.clone(),
+                items: rest, nested_archives: plan.nested_archives.clone(),
             };
             renew_plan_id(&mut next, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
             remaining = Some(next);
@@ -3978,6 +4032,17 @@ async fn apply_plan(
         } else {
             plan.root.clone()
         };
+        if delete_source_archives {
+            let removed_archive_dirs = cleanup_completed_nested_archives(
+                &plan.root,
+                plan.archive_origin.as_deref(),
+                &output_root,
+                &plan.items,
+                &plan.nested_archives,
+                &mut warnings,
+            );
+            cleanup_empty_dirs_under_root(&plan.root, &removed_archive_dirs);
+        }
         Ok((plan, output_root, warnings))
     }).await.map_err(|_| error(ErrorCode::Internal, "Taşıma tamamlanamadı.", false))??;
     if let Ok(mut guard) = state.last_output_dir.lock() {
@@ -4272,7 +4337,7 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         let full = add_naming_sidecars(state.clone(), titles.id).await.unwrap();
         assert_eq!(full.moves.len(), 10);
 
-        let (applied, warnings, _) = apply_plan(&state, full.id, false, false, false, true, None, None, None).await.unwrap();
+        let (applied, warnings, _) = apply_plan(&state, full.id, false, false, false, true, true, None, None, None).await.unwrap();
         assert!(warnings.is_empty());
         assert!(!root.0.join("Incoming").exists());
         assert!(applied.items.iter().all(|item| root.0.join(&item.rename.target).is_file()));
@@ -4286,6 +4351,123 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         }
         assert!(applied.items.iter().all(|item| !root.0.join(&item.rename.target).exists()));
     });
+}
+
+fn attach_nested_archives(
+    state: &DevelopmentRenameState,
+    plan_id: &str,
+    nested: Vec<(PathBuf, Vec<PathBuf>)>,
+) {
+    if nested.is_empty() {
+        return;
+    }
+    if let Ok(mut stored) = state.prepared.lock()
+        && let Some(plan) = stored.as_mut().filter(|p| p.id == plan_id)
+    {
+        for (arch, files) in nested {
+            if !plan.nested_archives.iter().any(|(a, _)| a == &arch) {
+                plan.nested_archives.push((arch, files));
+            }
+        }
+    }
+}
+
+fn cleanup_empty_dirs_under_root(root: &Path, dirs: &[PathBuf]) {
+    let mut dirs = dirs.to_vec();
+    dirs.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
+    dirs.dedup();
+    for mut dir in dirs {
+        while dir != root && dir.starts_with(root) {
+            if fs::read_dir(&dir).ok().and_then(|mut it| it.next()).is_some() {
+                break;
+            }
+            if fs::remove_dir(&dir).is_err() {
+                break;
+            }
+            let Some(parent) = dir.parent() else { break };
+            dir = parent.to_path_buf();
+        }
+    }
+}
+
+fn cleanup_completed_nested_archives(
+    root: &Path,
+    archive_origin: Option<&Path>,
+    output_root: &Path,
+    applied_items: &[BatchItem],
+    nested_archives: &[(PathBuf, Vec<PathBuf>)],
+    warnings: &mut Vec<String>,
+) -> Vec<PathBuf> {
+    if nested_archives.is_empty() || applied_items.is_empty() {
+        return Vec::new();
+    }
+    let norm = |p: &Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+    let applied_map: std::collections::HashMap<String, &str> = applied_items
+        .iter()
+        .map(|item| (norm(&root.join(&item.rename.source)), item.rename.target.as_str()))
+        .collect();
+    let mut removed_parents = Vec::new();
+    for (arch_path, extracted_files) in nested_archives {
+        let allowed_root = arch_path.starts_with(root)
+            || archive_origin.is_some_and(|origin| arch_path.starts_with(origin));
+        if extracted_files.is_empty() || !allowed_root || !arch_path.is_file() {
+            continue;
+        }
+        let all_done = extracted_files.iter().all(|src_abs| {
+            let key = norm(src_abs);
+            applied_map
+                .get(&key)
+                .is_some_and(|target| output_root.join(target).is_file())
+        });
+        if !all_done {
+            continue;
+        }
+        match fs::remove_file(arch_path) {
+            Ok(()) => {
+                if let Some(parent) = arch_path.parent()
+                    && parent.starts_with(root)
+                {
+                    removed_parents.push(parent.to_path_buf());
+                }
+            }
+            Err(_) => {
+                let name = arch_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("arşiv");
+                warnings.push(format!("Kaynak arşiv temizlenemedi: {name}"));
+            }
+        }
+    }
+    removed_parents
+}
+
+fn strip_existing_root_prefix(dest_root: &Path, target: &str) -> String {
+    let normalized = target.replace('\\', "/");
+    let parts: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() <= 1 {
+        return normalized;
+    }
+    let dir_parts = &parts[..parts.len() - 1];
+    let root_parts: Vec<String> = dest_root
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(os) => os.to_str().map(|s| s.to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let max_k = root_parts.len().min(dir_parts.len());
+    for k in (1..=max_k).rev() {
+        let root_tail = &root_parts[root_parts.len() - k..];
+        let matches = root_tail
+            .iter()
+            .zip(&dir_parts[..k])
+            .all(|(r, d)| *r == d.to_lowercase());
+        if matches {
+            return parts[k..].join("/");
+        }
+    }
+    normalized
 }
 
 fn valid_imdb_id(id: &str) -> bool {
@@ -4330,6 +4512,138 @@ pub fn open_production_page(site: String, id: String) -> Result<(), AppError> {
     }
     #[cfg(not(windows))]
     { let _ = url; Err(invalid("Tarayıcı bağlantısı Windows sürümünde kullanılabilir.")) }
+}
+
+#[cfg(test)]
+#[test]
+fn cleanup_completed_nested_archives_only_removes_when_all_targets_exist() {
+    use crate::file_safety::tests::TestDirectory;
+    let dir = TestDirectory::new();
+    let root = &dir.0;
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let done_arch = sub.join("done.zip");
+    let partial_arch = sub.join("partial.zip");
+    let missing_arch = sub.join("missing.zip");
+    fs::write(&done_arch, b"zip").unwrap();
+    fs::write(&partial_arch, b"zip").unwrap();
+    fs::write(&missing_arch, b"zip").unwrap();
+    let done_target = root.join("Season 01/ep1.mkv");
+    fs::create_dir_all(done_target.parent().unwrap()).unwrap();
+    fs::write(&done_target, b"mkv").unwrap();
+
+    let fp = open_existing_file(root, "Season 01/ep1.mkv")
+        .unwrap()
+        .fast_fingerprint(&AtomicBool::new(false))
+        .unwrap();
+    let items = vec![
+        BatchItem {
+            rename: RenameEntry { source: "done/ep1.mkv".into(), target: "Season 01/ep1.mkv".into() },
+            expected: fp,
+            journal: String::new(),
+            rollback_journal: String::new(),
+        },
+        BatchItem {
+            rename: RenameEntry { source: "missing/ep2.mkv".into(), target: "Season 01/ep2.mkv".into() },
+            expected: fp,
+            journal: String::new(),
+            rollback_journal: String::new(),
+        },
+    ];
+    let nested = vec![
+        (done_arch.clone(), vec![root.join("done/ep1.mkv")]),
+        (partial_arch.clone(), vec![root.join("done/ep1.mkv"), root.join("not_applied/ep3.mkv")]),
+        (missing_arch.clone(), vec![root.join("missing/ep2.mkv")]),
+    ];
+    let mut warnings = Vec::new();
+    let parents = cleanup_completed_nested_archives(root, None, root, &items, &nested, &mut warnings);
+    assert!(warnings.is_empty());
+    assert!(!done_arch.exists());
+    assert!(partial_arch.exists());
+    assert!(missing_arch.exists());
+    assert_eq!(parents, vec![sub]);
+
+    // Standalone archive under archive_origin is removed only once target exists at output_root.
+    let origin_dir = TestDirectory::new();
+    let standalone_arch = origin_dir.0.join("standalone.zip");
+    fs::write(&standalone_arch, b"zip").unwrap();
+    let standalone_target = origin_dir.0.join("Season 01/ep1.mkv");
+    fs::create_dir_all(standalone_target.parent().unwrap()).unwrap();
+    fs::write(&standalone_target, b"mkv").unwrap();
+    let standalone_nested = vec![(standalone_arch.clone(), vec![root.join("done/ep1.mkv")])];
+    let mut standalone_warnings = Vec::new();
+    let origin_parents = cleanup_completed_nested_archives(
+        root,
+        Some(&origin_dir.0),
+        &origin_dir.0,
+        &items,
+        &standalone_nested,
+        &mut standalone_warnings,
+    );
+    assert!(standalone_warnings.is_empty());
+    assert!(!standalone_arch.exists());
+    assert!(origin_parents.is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn strip_existing_root_prefix_avoids_duplicate_nested_folders() {
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\The Gilded Age (2022)"),
+            "The Gilded Age (2022)/Season 01/The Gilded Age S01E01.mkv",
+        ),
+        "Season 01/The Gilded Age S01E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\The Gilded Age (2022)\Season 01"),
+            "The Gilded Age (2022)/Season 01/The Gilded Age S01E01.mkv",
+        ),
+        "The Gilded Age S01E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\The Gilded Age (2022)\season 01"),
+            "Season 01/The Gilded Age S01E01.mkv",
+        ),
+        "The Gilded Age S01E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Filmler\Inception (2010)"),
+            "Inception (2010)/Inception (2010).mkv",
+        ),
+        "Inception (2010).mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\US\The Gilded Age (2022)\Season 01"),
+            "US/The Gilded Age (2022)/Season 01/The Gilded Age S01E01.mkv",
+        ),
+        "The Gilded Age S01E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Indirilenler"),
+            "The Gilded Age (2022)/Season 01/The Gilded Age S01E01.mkv",
+        ),
+        "The Gilded Age (2022)/Season 01/The Gilded Age S01E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\The Gilded Age (2022)\Season 01"),
+            "The Gilded Age (2022)/Season 02/The Gilded Age S02E01.mkv",
+        ),
+        "The Gilded Age (2022)/Season 02/The Gilded Age S02E01.mkv"
+    );
+    assert_eq!(
+        strip_existing_root_prefix(
+            Path::new(r"D:\Diziler\The Gilded Age (2022)"),
+            "The Gilded Age S01E01.mkv",
+        ),
+        "The Gilded Age S01E01.mkv"
+    );
 }
 
 #[cfg(test)]

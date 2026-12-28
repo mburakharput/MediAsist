@@ -102,6 +102,7 @@ pub struct AppPreferences {
     pub subtitle_tags: bool,
     pub mkv_log: bool,
     pub mkv_backup: bool,
+    pub delete_source_archives: bool,
     pub ui_font_size: String,
     pub subtitle_preview_size: String,
     pub subtitle_preview_contrast: bool,
@@ -124,6 +125,7 @@ impl Default for AppPreferences {
             subtitle_tags: true,
             mkv_log: false,
             mkv_backup: false,
+            delete_source_archives: true,
             ui_font_size: "Normal".to_owned(),
             subtitle_preview_size: "Normal".to_owned(),
             subtitle_preview_contrast: true,
@@ -145,6 +147,7 @@ const KNOWN_PREF_KEYS: &[&str] = &[
     "subtitle_tags",
     "mkv_log",
     "mkv_backup",
+    "delete_source_archives",
     "ui_font_size",
     "subtitle_preview_size",
     "subtitle_preview_contrast",
@@ -202,6 +205,9 @@ pub fn clean_preferences(raw: &Value) -> AppPreferences {
     }
     if let Some(b) = obj.get("mkv_backup").and_then(|v| v.as_bool()) {
         pref.mkv_backup = b;
+    }
+    if let Some(b) = obj.get("delete_source_archives").and_then(|v| v.as_bool()) {
+        pref.delete_source_archives = b;
     }
     if let Some(b) = obj
         .get("subtitle_preview_contrast")

@@ -1585,6 +1585,7 @@ export interface ReleasePreferences {
   subtitleTags?: boolean;
   mkvBackup?: boolean;
   mkvLog?: boolean;
+  deleteSourceArchives?: boolean;
 }
 
 export interface ReleaseTrustInfoDto {
