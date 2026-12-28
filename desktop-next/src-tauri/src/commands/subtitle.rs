@@ -489,6 +489,7 @@ pub struct SelectedSubtitle {
     selected: Arc<Mutex<SubtitleSelections>>,
     batch_files: Mutex<Vec<(String, PathBuf)>>,
     embedded_origins: Mutex<std::collections::HashMap<PathBuf, EmbeddedSubtitleOrigin>>,
+    source_archives: Mutex<std::collections::HashMap<PathBuf, PathBuf>>,
     waveform_tools: Mutex<Option<PathBuf>>,
     recap_sources: Mutex<Option<RecapSelection>>,
 }
@@ -785,11 +786,12 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     paths: &[PathBuf],
     rar_tools: Option<&Path>,
-) -> Result<(Vec<(String, PathBuf)>, Option<PathBuf>, Vec<(PathBuf, EmbeddedSubtitleOrigin)>), AppError> {
+) -> Result<(Vec<(String, PathBuf)>, Option<PathBuf>, Vec<(PathBuf, EmbeddedSubtitleOrigin)>, Vec<(PathBuf, PathBuf)>), AppError> {
     let mut subs: Vec<(String, PathBuf)> = Vec::new();
     let mut video: Option<PathBuf> = None;
     let mut archive_output_dir: Option<PathBuf> = None;
     let mut source_archive_path: Option<PathBuf> = None;
+    let mut extracted_archive_map: Vec<(PathBuf, PathBuf)> = Vec::new();
 
     let extract_archive = |arch: &Path| -> Result<PathBuf, AppError> {
         let ext = arch
@@ -825,6 +827,9 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     if let Some(first) = rar_first {
         let extracted = extract_archive(&first)?;
         collect_subtitles_in_dir_recursive(&extracted, &extracted, &mut subs, 0);
+        for (_, sub_path) in &subs {
+            extracted_archive_map.push((sub_path.clone(), first.clone()));
+        }
         if let Ok(inv) = crate::archive::inventory(&extracted, &AtomicBool::new(false)) {
             video = inv.entries.into_iter().map(|e| extracted.join(&e.relative)).find(|p| is_video_ext(p));
             if video.is_some() {
@@ -845,6 +850,9 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
                 let extracted = extract_archive(p)?;
                 let mut arch_subs = Vec::new();
                 collect_subtitles_in_dir_recursive(&extracted, &extracted, &mut arch_subs, 0);
+                for (_, sub_path) in &arch_subs {
+                    extracted_archive_map.push((sub_path.clone(), p.clone()));
+                }
                 subs.extend(arch_subs);
                 if video.is_none()
                     && let Ok(inv) = crate::archive::inventory(&extracted, &AtomicBool::new(false))
@@ -881,7 +889,7 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
             return Err(err_invalid("Seçilen kaynakta SRT/SUB altyazı dosyası bulunamadı."));
         }
     }
-    Ok((subs, video, embedded_origins))
+    Ok((subs, video, embedded_origins, extracted_archive_map))
 }
 
 #[cfg(not(debug_assertions))]
@@ -929,7 +937,7 @@ pub async fn open_selected_subtitle<R: tauri::Runtime>(
     let picked = crate::commands::folder_picker::pick_files(window, 100).await?;
     let rar_tools = crate::commands::archive::rar_tools(&rar_state).ok();
     let app_clone = app.clone();
-    let (subs, video_path, embedded_origins) = tauri::async_runtime::spawn_blocking(move || {
+    let (subs, video_path, embedded_origins, extracted_archive_map) = tauri::async_runtime::spawn_blocking(move || {
         collect_subtitle_sources_from_paths(&app_clone, &picked, rar_tools.as_deref())
     })
     .await
@@ -943,6 +951,11 @@ pub async fn open_selected_subtitle<R: tauri::Runtime>(
     if let Ok(mut map) = state.embedded_origins.lock() {
         for (p, origin) in embedded_origins {
             map.insert(p, origin);
+        }
+    }
+    if let Ok(mut arch_map) = state.source_archives.lock() {
+        for (sub_path, arch_path) in extracted_archive_map {
+            arch_map.insert(sub_path, arch_path);
         }
     }
     let mut opened = open_subtitle_selection(first_path, &state, fps, false, available_files, 0).await?;
@@ -964,7 +977,7 @@ pub async fn open_dropped_subtitle<R: tauri::Runtime>(
     let files = dropped.take(id).ok_or_else(|| err_invalid("Dosya seçiminin süresi doldu. Yeniden bırakın."))?;
     let rar_tools = crate::commands::archive::rar_tools(&rar_state).ok();
     let app_clone = app.clone();
-    let (subs, video_path, embedded_origins) = tauri::async_runtime::spawn_blocking(move || {
+    let (subs, video_path, embedded_origins, extracted_archive_map) = tauri::async_runtime::spawn_blocking(move || {
         collect_subtitle_sources_from_paths(&app_clone, &files, rar_tools.as_deref())
     })
     .await
@@ -978,6 +991,11 @@ pub async fn open_dropped_subtitle<R: tauri::Runtime>(
     if let Ok(mut map) = state.embedded_origins.lock() {
         for (p, origin) in embedded_origins {
             map.insert(p, origin);
+        }
+    }
+    if let Ok(mut arch_map) = state.source_archives.lock() {
+        for (sub_path, arch_path) in extracted_archive_map {
+            arch_map.insert(sub_path, arch_path);
         }
     }
     let mut opened = open_subtitle_selection(first_path, &state, fps, false, available_files, 0).await?;
@@ -1308,7 +1326,8 @@ fn selected_path(path: &Path) -> Result<(&Path, &str), AppError> {
 
 #[cfg(not(debug_assertions))]
 #[tauri::command]
-pub async fn write_selected_subtitle(
+pub async fn write_selected_subtitle<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     state: State<'_, SelectedSubtitle>,
     selection_id: u32,
     expected_sha256: String,
@@ -1316,6 +1335,24 @@ pub async fn write_selected_subtitle(
     format: Option<String>,
     encoding: Option<String>,
 ) -> Result<String, AppError> {
+    let (delete_source_archives, archive_cleanup_mode) = {
+        use tauri::Manager;
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|d| crate::settings::read_archive_cleanup_prefs(&d))
+            .unwrap_or((true, "permanent".to_owned()))
+    };
+    let arch_for_cleanup = {
+        let sel_guard = state.selected.lock().ok();
+        let arch_guard = state.source_archives.lock().ok();
+        sel_guard
+            .zip(arch_guard)
+            .and_then(|(sel, map)| {
+                let p = resolve_selection(&sel, selection_id).ok()?;
+                map.get(p).cloned()
+            })
+    };
     let state = Arc::clone(&state.selected);
     tauri::async_runtime::spawn_blocking(move || {
         let selections = state.lock().map_err(|_| err_io("Dosya seçimi okunamadı."))?;
@@ -1349,6 +1386,15 @@ pub async fn write_selected_subtitle(
             }
             _ => return Err(err_invalid("Geçersiz dışa aktarma biçimi.")),
         }.map_err(|message| err_invalid(&message))?;
+        if output.is_file()
+            && let Some(ref arch) = arch_for_cleanup
+        {
+            let _ = crate::settings::cleanup_source_archive_if_enabled(
+                arch,
+                delete_source_archives,
+                &archive_cleanup_mode,
+            );
+        }
         Ok(output.file_name().expect("subtitle output filename").to_string_lossy().into_owned())
     }).await.map_err(|_| err_io("Altyazı kaydedilemedi."))?
 }
@@ -1546,7 +1592,8 @@ pub struct SavedInPlaceSubtitleDto {
 
 #[cfg(not(debug_assertions))]
 #[tauri::command]
-pub async fn save_selected_subtitle_in_place(
+pub async fn save_selected_subtitle_in_place<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     state: State<'_, SelectedSubtitle>,
     selection_id: u32,
     expected_sha256: String,
@@ -1557,6 +1604,24 @@ pub async fn save_selected_subtitle_in_place(
     if !confirmed {
         return Err(err_invalid("Kaynak SRT üzerine yazmak için açık onay gerekli."));
     }
+    let (delete_source_archives, archive_cleanup_mode) = {
+        use tauri::Manager;
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|d| crate::settings::read_archive_cleanup_prefs(&d))
+            .unwrap_or((true, "permanent".to_owned()))
+    };
+    let arch_for_cleanup = {
+        let sel_guard = state.selected.lock().ok();
+        let arch_guard = state.source_archives.lock().ok();
+        sel_guard
+            .zip(arch_guard)
+            .and_then(|(sel, map)| {
+                let p = resolve_selection(&sel, selection_id).ok()?;
+                map.get(p).cloned()
+            })
+    };
     let state = Arc::clone(&state.selected);
     tauri::async_runtime::spawn_blocking(move || {
         let selections = state.lock().map_err(|_| err_io("Dosya seçimi okunamadı."))?;
@@ -1580,6 +1645,13 @@ pub async fn save_selected_subtitle_in_place(
             .transpose().map_err(|message| err_invalid(&message))?;
         let saved_bytes = crate::subtitle::model::save_srt_in_place_with_encoding(selected, &raw, &cues, target_encoding)
             .map_err(|message| err_invalid(&message))?;
+        if let Some(ref arch) = arch_for_cleanup {
+            let _ = crate::settings::cleanup_source_archive_if_enabled(
+                arch,
+                delete_source_archives,
+                &archive_cleanup_mode,
+            );
+        }
         Ok(SavedInPlaceSubtitleDto {
             file_name: name.to_owned(),
             sha256: sha256_bytes(&saved_bytes),
@@ -1652,6 +1724,15 @@ fn ensure_translation_key_from_settings<R: tauri::Runtime>(
     if let Some(stored) = crate::commands::release_preferences::load_stored_google_api_key(app) {
         let _ = state.set_session_key(
             crate::subtitle::translation::TranslationProvider::Gemini,
+            &stored,
+            None,
+        );
+    } else if let Some(stored) = crate::commands::release_preferences::load_stored_service_key(
+        app,
+        crate::commands::release_preferences::ServiceKey::Deepl,
+    ) {
+        let _ = state.set_session_key(
+            crate::subtitle::translation::TranslationProvider::DeepL,
             &stored,
             None,
         );
@@ -3388,4 +3469,169 @@ mod real_studio_tests {
         let word_diag = crate::subtitle::word_com::diagnose_word_com(&cancel);
         assert!(!word_diag.status.is_empty());
     }
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenSubtitlesResultDto {
+    pub file_id: i64,
+    pub file_name: String,
+    pub language: String,
+    pub release: String,
+    pub download_count: i64,
+    pub fps: f64,
+    pub hearing_impaired: bool,
+}
+
+#[tauri::command]
+pub async fn search_opensubtitles<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    query: String,
+    language: String,
+) -> Result<Vec<OpenSubtitlesResultDto>, AppError> {
+    let trimmed = query.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(err_invalid("Arama için bir yapım veya dosya adı girin."));
+    }
+    let api_key = crate::commands::release_preferences::load_stored_service_key(
+        &app,
+        crate::commands::release_preferences::ServiceKey::Opensubtitles,
+    )
+    .ok_or_else(|| err_invalid("Önce Ayarlar → Servis Anahtarları bölümünden OpenSubtitles anahtarını kaydedin."))?;
+    let lang = match language.trim().to_ascii_lowercase().as_str() {
+        "en" | "eng" => "en",
+        "de" | "ger" => "de",
+        "fr" | "fre" => "fr",
+        "es" | "spa" => "es",
+        _ => "tr",
+    };
+    let encoded = crate::winhttp::url_encode_component(&trimmed);
+    let url = format!("https://api.opensubtitles.com/api/v1/subtitles?query={encoded}&languages={lang}&order_by=download_count&order_direction=desc");
+    tauri::async_runtime::spawn_blocking(move || {
+        let headers = [
+            ("Api-Key", api_key.as_str()),
+            ("User-Agent", "MediAsist v0.1.2"),
+            ("Accept", "application/json"),
+        ];
+        let resp = crate::winhttp::https_get(
+            &url,
+            &["api.opensubtitles.com"],
+            &headers,
+            12_000,
+            2 * 1024 * 1024,
+        )
+        .map_err(|_| err_io("OpenSubtitles araması başarısız oldu."))?;
+        if matches!(resp.status, 401 | 403) {
+            return Err(err_invalid("OpenSubtitles API anahtarı geçersiz veya yetkisiz."));
+        }
+        if resp.status != 200 {
+            return Err(err_io(&format!("OpenSubtitles HTTP {} döndürdü.", resp.status)));
+        }
+        let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+            .map_err(|_| err_io("OpenSubtitles yanıtı okunamadı."))?;
+        let mut results = Vec::new();
+        if let Some(items) = parsed["data"].as_array() {
+            for item in items.iter().take(25) {
+                let attrs = &item["attributes"];
+                let Some(file) = attrs["files"].as_array().and_then(|arr| arr.first()) else {
+                    continue;
+                };
+                let Some(file_id) = file["file_id"].as_i64() else {
+                    continue;
+                };
+                let file_name = file["file_name"]
+                    .as_str()
+                    .unwrap_or("altyazi.srt")
+                    .to_owned();
+                results.push(OpenSubtitlesResultDto {
+                    file_id,
+                    file_name,
+                    language: attrs["language"].as_str().unwrap_or(lang).to_owned(),
+                    release: attrs["release"].as_str().unwrap_or("").to_owned(),
+                    download_count: attrs["download_count"].as_i64().unwrap_or(0),
+                    fps: attrs["fps"].as_f64().unwrap_or(0.0),
+                    hearing_impaired: attrs["hearing_impaired"].as_bool().unwrap_or(false),
+                });
+            }
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|_| err_io("OpenSubtitles araması tamamlanamadı."))?
+}
+
+#[tauri::command]
+pub async fn download_opensubtitles_subtitle<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    file_id: i64,
+    file_name: String,
+) -> Result<String, AppError> {
+    if file_id <= 0 {
+        return Err(err_invalid("Geçersiz OpenSubtitles dosya kimliği."));
+    }
+    let api_key = crate::commands::release_preferences::load_stored_service_key(
+        &app,
+        crate::commands::release_preferences::ServiceKey::Opensubtitles,
+    )
+    .ok_or_else(|| err_invalid("Önce Ayarlar → Servis Anahtarları bölümünden OpenSubtitles anahtarını kaydedin."))?;
+    let target_dir = crate::commands::folder_picker::pick_folder(window).await?;
+    let safe_name = file_name
+        .chars()
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() { '_' } else { c })
+        .collect::<String>();
+    let final_name = if safe_name.trim().is_empty() {
+        format!("opensubtitles-{file_id}.srt")
+    } else if safe_name.to_ascii_lowercase().ends_with(".srt") {
+        safe_name
+    } else {
+        format!("{safe_name}.srt")
+    };
+    let dest_path = target_dir.join(&final_name);
+    tauri::async_runtime::spawn_blocking(move || {
+        let body = serde_json::to_vec(&serde_json::json!({ "file_id": file_id }))
+            .map_err(|_| err_io("İstek hazırlanamadı."))?;
+        let headers = [
+            ("Api-Key", api_key.as_str()),
+            ("User-Agent", "MediAsist v0.1.2"),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json"),
+        ];
+        let resp = crate::winhttp::https_post(
+            "https://api.opensubtitles.com/api/v1/download",
+            &["api.opensubtitles.com"],
+            &headers,
+            &body,
+            12_000,
+            1024 * 1024,
+        )
+        .map_err(|_| err_io("OpenSubtitles indirme bağlantısı alınamadı."))?;
+        if matches!(resp.status, 401 | 403) {
+            return Err(err_invalid("OpenSubtitles anahtarı geçersiz veya günlük indirme kotası doldu."));
+        }
+        if resp.status != 200 {
+            return Err(err_io(&format!("OpenSubtitles HTTP {} döndürdü.", resp.status)));
+        }
+        let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+            .map_err(|_| err_io("OpenSubtitles indirme yanıtı okunamadı."))?;
+        let link = parsed["link"]
+            .as_str()
+            .ok_or_else(|| err_io("OpenSubtitles indirme bağlantısı bulunamadı."))?;
+        let file_host = link
+            .strip_prefix("https://")
+            .and_then(|s| s.split('/').next())
+            .filter(|h| h.ends_with("opensubtitles.com") || h.ends_with("opensubtitles.org"))
+            .ok_or_else(|| err_io("Güvenilmeyen altyazı indirme sunucusu."))?;
+        let dl_headers = [("User-Agent", "MediAsist v0.1.2")];
+        let dl = crate::winhttp::https_get(link, &[file_host], &dl_headers, 15_000, 4 * 1024 * 1024)
+            .map_err(|_| err_io("Altyazı dosyası indirilemedi."))?;
+        if dl.status != 200 || dl.body.is_empty() {
+            return Err(err_io("İndirilen altyazı dosyası boş veya geçersiz."));
+        }
+        std::fs::write(&dest_path, &dl.body)
+            .map_err(|_| err_io("Altyazı dosyası hedef klasöre kaydedilemedi."))?;
+        Ok(dest_path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|_| err_io("Altyazı indirme tamamlanamadı."))?
 }

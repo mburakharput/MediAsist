@@ -24,6 +24,10 @@ const GUIDE_URLS: Record<TranslationProviderId, { label: string; url: string }> 
     label: "Microsoft Azure · Translator kaynağı ve anahtar rehberi",
     url: "https://learn.microsoft.com/azure/ai-services/translator/create-translator-resource",
   },
+  deepl: {
+    label: "DeepL API Free (aylık 500.000 karakter ücretsiz)",
+    url: "https://www.deepl.com/pro-api",
+  },
 };
 
 export default function TranslationConnectionModal({
@@ -39,13 +43,15 @@ export default function TranslationConnectionModal({
   const [geminiDraft, setGeminiDraft] = useState("");
   const [msKeyDraft, setMsKeyDraft] = useState("");
   const [msRegionDraft, setMsRegionDraft] = useState("");
+  const [deeplDraft, setDeeplDraft] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
   if (!open) return null;
 
-  const currentKey = provider === "gemini" ? geminiDraft : msKeyDraft;
+  const currentKey =
+    provider === "gemini" ? geminiDraft : provider === "deepl" ? deeplDraft : msKeyDraft;
   const guide = GUIDE_URLS[provider];
 
   function extractError(err: unknown): string {
@@ -66,9 +72,16 @@ export default function TranslationConnectionModal({
       );
       setGeminiDraft("");
       setMsKeyDraft("");
+      setDeeplDraft("");
+      const providerLabel =
+        provider === "gemini"
+          ? "Gemini"
+          : provider === "deepl"
+            ? "DeepL"
+            : "Microsoft Translator";
       onUpdated(
         next,
-        `${provider === "gemini" ? "Gemini" : "Microsoft Translator"} anahtarı yalnız bu oturum için bellekte tutuldu.`,
+        `${providerLabel} anahtarı yalnız bu oturum için bellekte tutuldu.`,
       );
       onClose();
     } catch (err) {
@@ -86,6 +99,7 @@ export default function TranslationConnectionModal({
       setGeminiDraft("");
       setMsKeyDraft("");
       setMsRegionDraft("");
+      setDeeplDraft("");
       onUpdated(next, "Oturum çeviri bilgileri bellekten temizlendi.");
       onClose();
     } catch (err) {
@@ -157,6 +171,18 @@ export default function TranslationConnectionModal({
               />{" "}
               Microsoft Translator
             </label>
+            <label>
+              <input
+                type="radio"
+                name="translationProvider"
+                checked={provider === "deepl"}
+                onChange={() => {
+                  setProvider("deepl");
+                  setError(undefined);
+                }}
+              />{" "}
+              DeepL
+            </label>
           </fieldset>
 
           <div className="studio-secret-row">
@@ -169,9 +195,16 @@ export default function TranslationConnectionModal({
                 spellCheck={false}
                 value={currentKey}
                 disabled={busy}
-                placeholder={provider === "gemini" ? "AIza..." : "Azure Translator anahtarı"}
+                placeholder={
+                  provider === "gemini"
+                    ? "AIza..."
+                    : provider === "deepl"
+                      ? "...:fx (DeepL API Free/Pro)"
+                      : "Azure Translator anahtarı"
+                }
                 onChange={(e) => {
                   if (provider === "gemini") setGeminiDraft(e.target.value);
+                  else if (provider === "deepl") setDeeplDraft(e.target.value);
                   else setMsKeyDraft(e.target.value);
                 }}
                 required

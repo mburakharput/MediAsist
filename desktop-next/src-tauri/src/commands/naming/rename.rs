@@ -4568,6 +4568,91 @@ fn production_page_url(site: &str, id: &str) -> Option<String> {
     Some(format!("https://www.themoviedb.org/{kind}/{id}"))
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TvdbSeriesHitDto {
+    pub tvdb_id: String,
+    pub name: String,
+    pub year: String,
+    pub overview: String,
+}
+
+#[tauri::command]
+pub async fn search_tvdb_series<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    query: String,
+) -> Result<Vec<TvdbSeriesHitDto>, AppError> {
+    let trimmed = query.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(invalid("TheTVDB araması için bir yapım adı girin."));
+    }
+    let api_key = crate::commands::release_preferences::load_stored_service_key(
+        &app,
+        crate::commands::release_preferences::ServiceKey::Tvdb,
+    )
+    .ok_or_else(|| invalid("Önce Ayarlar → Servis Anahtarları bölümünden TheTVDB anahtarını kaydedin."))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let login_body = serde_json::to_vec(&serde_json::json!({ "apikey": api_key }))
+            .map_err(|_| error(ErrorCode::Internal, "TheTVDB giriş isteği hazırlanamadı.", false))?;
+        let login_resp = crate::winhttp::https_post(
+            "https://api4.thetvdb.com/v4/login",
+            &["api4.thetvdb.com"],
+            &[("Content-Type", "application/json"), ("Accept", "application/json")],
+            &login_body,
+            10_000,
+            512 * 1024,
+        )
+        .map_err(|_| error(ErrorCode::ExternalTool, "TheTVDB girişi başarısız oldu.", true))?;
+        if matches!(login_resp.status, 401 | 403) {
+            return Err(invalid("TheTVDB API anahtarı geçersiz."));
+        }
+        if login_resp.status != 200 {
+            return Err(error(ErrorCode::ExternalTool, &format!("TheTVDB HTTP {} döndürdü.", login_resp.status), true));
+        }
+        let login_json: serde_json::Value = serde_json::from_slice(&login_resp.body)
+            .map_err(|_| error(ErrorCode::ExternalTool, "TheTVDB giriş yanıtı okunamadı.", true))?;
+        let token = login_json["data"]["token"]
+            .as_str()
+            .ok_or_else(|| error(ErrorCode::ExternalTool, "TheTVDB oturum anahtarı alınamadı.", true))?;
+        let auth = format!("Bearer {token}");
+        let encoded = crate::winhttp::url_encode_component(&trimmed);
+        let url = format!("https://api4.thetvdb.com/v4/search?query={encoded}&type=series");
+        let resp = crate::winhttp::https_get(
+            &url,
+            &["api4.thetvdb.com"],
+            &[("Authorization", auth.as_str()), ("Accept", "application/json")],
+            10_000,
+            1024 * 1024,
+        )
+        .map_err(|_| error(ErrorCode::ExternalTool, "TheTVDB araması başarısız oldu.", true))?;
+        if resp.status != 200 {
+            return Err(error(ErrorCode::ExternalTool, &format!("TheTVDB arama HTTP {} döndürdü.", resp.status), true));
+        }
+        let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+            .map_err(|_| error(ErrorCode::ExternalTool, "TheTVDB arama yanıtı okunamadı.", true))?;
+        let mut out = Vec::new();
+        if let Some(items) = parsed["data"].as_array() {
+            for item in items.iter().take(15) {
+                let tvdb_id = item["tvdb_id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| item["tvdb_id"].as_i64().map(|v| v.to_string()))
+                    .unwrap_or_default();
+                let name = item["name"].as_str().unwrap_or("").trim().to_owned();
+                if tvdb_id.is_empty() || name.is_empty() {
+                    continue;
+                }
+                let year = item["year"].as_str().unwrap_or("").to_owned();
+                let overview = item["overview"].as_str().unwrap_or("").to_owned();
+                out.push(TvdbSeriesHitDto { tvdb_id, name, year, overview });
+            }
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|_| error(ErrorCode::Internal, "TheTVDB araması tamamlanamadı.", false))?
+}
+
 #[tauri::command]
 pub fn open_production_page(site: String, id: String) -> Result<(), AppError> {
     let url = production_page_url(&site, &id).ok_or_else(|| invalid("Geçersiz yapım kimliği."))?;

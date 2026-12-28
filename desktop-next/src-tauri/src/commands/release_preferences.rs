@@ -438,8 +438,8 @@ pub fn remove_release_service_key<R: Runtime>(
     Ok(ServiceKeyStatus::Missing)
 }
 
-pub(crate) fn load_stored_google_api_key<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    let (path, _directories) = settings_path(app, ServiceKey::Google.file()).ok()?;
+pub(crate) fn load_stored_service_key<R: Runtime>(app: &AppHandle<R>, service: ServiceKey) -> Option<String> {
+    let (path, _directories) = settings_path(app, service.file()).ok()?;
     let token = dpapi_load_token(&path);
     let trimmed = token.trim();
     if trimmed.is_empty() {
@@ -447,6 +447,10 @@ pub(crate) fn load_stored_google_api_key<R: Runtime>(app: &AppHandle<R>) -> Opti
     } else {
         Some(trimmed.to_owned())
     }
+}
+
+pub(crate) fn load_stored_google_api_key<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    load_stored_service_key(app, ServiceKey::Google)
 }
 
 #[tauri::command]

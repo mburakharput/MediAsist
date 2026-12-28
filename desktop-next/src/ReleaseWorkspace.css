@@ -8500,12 +8500,12 @@ progress.metric-bar-track::-webkit-progress-value {
   }
 }
 @media (max-width: 1620px) {
-  .release-studio[data-studio-tab="Düzenleme"] .studio-header-icon {
+  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left:has(.studio-file-select, .studio-file-name) .studio-header-icon {
     width: 32px;
     min-width: 32px;
     padding: 0;
   }
-  .release-studio[data-studio-tab="Düzenleme"] .studio-header-icon .studio-header-icon-label {
+  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left:has(.studio-file-select, .studio-file-name) .studio-header-icon .studio-header-icon-label {
     display: none;
   }
 }
@@ -8737,10 +8737,10 @@ progress.metric-bar-track::-webkit-progress-value {
   }
 }
 @media (max-width: 1620px) {
-  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left .studio-header-icon {
+  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left:has(.studio-file-select, .studio-file-name) .studio-header-icon {
     width: 32px; min-width: 32px; padding: 0; justify-content: center;
   }
-  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left .studio-header-icon .studio-header-icon-label {
+  .release-studio[data-studio-tab="Düzenleme"] .studio-header-left:has(.studio-file-select, .studio-file-name) .studio-header-icon .studio-header-icon-label {
     display: none;
   }
 }
@@ -9292,16 +9292,33 @@ progress.metric-bar-track::-webkit-progress-value {
   font-size: calc(12px * var(--font-scale));
 }
 .settings-shell .settings-key-list {
-  gap: 6px;
+  gap: 5px;
 }
 .settings-shell .settings-key-row {
-  padding: 7px 9px;
-  gap: 6px;
+  padding: 3px 8px;
+  gap: 4px;
+  min-height: 36px;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+.settings-shell .settings-key-row .service-key-actions {
+  margin: 0;
+  gap: 4px;
 }
 .settings-shell .settings-key-row button {
-  min-height: 28px;
-  padding: 4px 8px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
   font-size: calc(11.5px * var(--font-scale));
+}
+.settings-shell .settings-key-row .service-key-actions button {
+  width: 26px;
+  min-width: 26px;
+  padding: 0;
 }
 .settings-shell .settings-service-list {
   gap: 6px;
@@ -9314,13 +9331,13 @@ progress.metric-bar-track::-webkit-progress-value {
   gap: 6px;
 }
 .settings-shell .settings-group-label {
-  margin-top: 4px;
-  padding: 2px 0 1px;
-  font-size: calc(10.5px * var(--font-scale));
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--accent, #0d7c74);
+  margin-top: 6px;
+  padding: 2px 0 3px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-heading);
   border-bottom: 1px solid var(--border-subtle);
 }
 .settings-shell .settings-group-label:first-child { margin-top: 0; }
@@ -10456,9 +10473,9 @@ progress.metric-bar-track::-webkit-progress-value {
 }
 
 .release-workspace .page-content > .settings-shell .settings-card-grid {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
 }
 
 .release-workspace .page-content > .settings-shell .settings-updates-card {
@@ -11186,7 +11203,7 @@ progress.metric-bar-track::-webkit-progress-value {
   justify-content: center;
 }
 
-.release-studio[data-studio-tab="Düzenleme"] .studio-header-left .studio-header-icon .studio-header-icon-label {
+.release-studio[data-studio-tab="Düzenleme"] .studio-header-left:has(.studio-file-select, .studio-file-name) .studio-header-icon .studio-header-icon-label {
   display: none;
 }
 

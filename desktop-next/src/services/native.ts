@@ -982,7 +982,7 @@ export function inspectWordSubtitleCues(cues: SubtitleCue[]) {
   return invoke<NativeTurkishProposalDto[]>("inspect_word_subtitle_cues", { cues });
 }
 
-export type TranslationProviderId = "gemini" | "microsoft_translator";
+export type TranslationProviderId = "gemini" | "microsoft_translator" | "deepl";
 
 export interface TranslationSessionStatusDto {
   active: boolean;
@@ -1659,6 +1659,35 @@ export function importReleaseUserData() {
 
 export type ReleaseService = "tmdb" | "omdb" | "google" | "opensubtitles" | "tvdb" | "deepl";
 export type ServiceKeyStatus = "missing" | "stored" | "unreadable";
+
+export interface OpenSubtitlesResultDto {
+  fileId: number;
+  fileName: string;
+  language: string;
+  release: string;
+  downloadCount: number;
+  fps: number;
+  hearingImpaired: boolean;
+}
+
+export function searchOpenSubtitles(query: string, language = "tr") {
+  return invoke<OpenSubtitlesResultDto[]>("search_opensubtitles", { query, language });
+}
+
+export function downloadOpenSubtitlesSubtitle(fileId: number, fileName: string) {
+  return invoke<string>("download_opensubtitles_subtitle", { fileId, fileName });
+}
+
+export interface TvdbSeriesHitDto {
+  tvdbId: string;
+  name: string;
+  year: string;
+  overview: string;
+}
+
+export function searchTvdbSeries(query: string) {
+  return invoke<TvdbSeriesHitDto[]>("search_tvdb_series", { query });
+}
 
 export function loadReleaseServiceKeys() {
   return invoke<Record<ReleaseService, ServiceKeyStatus>>("load_release_service_keys");

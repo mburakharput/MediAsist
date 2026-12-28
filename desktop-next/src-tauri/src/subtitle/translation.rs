@@ -12,6 +12,8 @@ use std::sync::Mutex;
 pub enum TranslationProvider {
     Gemini,
     MicrosoftTranslator,
+    #[serde(rename = "deepl")]
+    DeepL,
 }
 
 struct SessionCredentials {
@@ -147,6 +149,9 @@ impl TranslationSessionState {
             TranslationProvider::Gemini => {
                 translate_via_gemini(&api_key, &selected_texts, target_lang)?
             }
+            TranslationProvider::DeepL => {
+                translate_via_deepl(&api_key, &selected_texts, target_lang)?
+            }
         };
 
         if translated.len() != indices.len() {
@@ -161,6 +166,72 @@ impl TranslationSessionState {
         }
         Ok(updated)
     }
+}
+
+fn translate_via_deepl(
+    api_key: &str,
+    texts: &[String],
+    target_lang: &str,
+) -> Result<Vec<String>, String> {
+    let trimmed_key = api_key.trim();
+    let is_free = trimmed_key.ends_with(":fx");
+    let host = if is_free { "api-free.deepl.com" } else { "api.deepl.com" };
+    let url = format!("https://{host}/v2/translate");
+    let norm_lang = match target_lang.trim().to_ascii_lowercase().as_str() {
+        "" | "tr" | "tur" | "turkish" | "türkçe" => "TR",
+        "en" | "eng" | "english" | "ingilizce" => "EN-US",
+        "de" | "ger" | "german" | "almanca" => "DE",
+        "fr" | "fre" | "french" | "fransızca" => "FR",
+        "es" | "spa" | "spanish" | "ispanyolca" => "ES",
+        "it" | "ita" | "italian" | "italyanca" => "IT",
+        other => {
+            if other.len() >= 2 && other.len() <= 5 {
+                // Use uppercase ISO code if caller supplied one (e.g. "tr", "en-gb")
+                return Err(format!("DeepL için desteklenmeyen dil kodu: {other}"));
+            }
+            "TR"
+        }
+    };
+    let payload = serde_json::json!({
+        "text": texts,
+        "target_lang": norm_lang,
+    });
+    let body_bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    let auth_header = format!("DeepL-Auth-Key {trimmed_key}");
+    let headers = [
+        ("Content-Type", "application/json; charset=UTF-8"),
+        ("Authorization", auth_header.as_str()),
+    ];
+    let resp = https_post(
+        &url,
+        &[host],
+        &headers,
+        &body_bytes,
+        15_000,
+        2 * 1024 * 1024,
+    )?;
+    if matches!(resp.status, 401 | 403) {
+        return Err("DeepL API anahtarı geçersiz veya yetkisiz.".to_owned());
+    }
+    if resp.status == 456 {
+        return Err("DeepL aylık karakter kotası doldu.".to_owned());
+    }
+    if resp.status != 200 {
+        return Err(format!("DeepL HTTP {} döndürdü.", resp.status));
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+        .map_err(|_| "DeepL yanıtı çözümlenemedi.".to_owned())?;
+    let arr = parsed["translations"]
+        .as_array()
+        .ok_or_else(|| "DeepL çeviri dizisi geçersiz.".to_owned())?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let tr = item["text"]
+            .as_str()
+            .ok_or_else(|| "DeepL çeviri metni eksik.".to_owned())?;
+        out.push(tr.to_owned());
+    }
+    Ok(out)
 }
 
 fn translate_via_microsoft(
