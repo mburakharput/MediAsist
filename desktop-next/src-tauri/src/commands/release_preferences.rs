@@ -41,6 +41,8 @@ pub struct ReleasePreferences {
     pub mkv_log: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_source_archives: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_cleanup_mode: Option<String>,
 }
 
 impl From<AppPreferences> for ReleasePreferences {
@@ -62,6 +64,7 @@ impl From<AppPreferences> for ReleasePreferences {
             mkv_backup: Some(preferences.mkv_backup),
             mkv_log: Some(preferences.mkv_log),
             delete_source_archives: Some(preferences.delete_source_archives),
+            archive_cleanup_mode: Some(preferences.archive_cleanup_mode),
         }
     }
 }
@@ -287,6 +290,11 @@ pub fn save_release_preferences<R: Runtime>(
     }
     if let Some(dsa) = preferences.delete_source_archives {
         all.delete_source_archives = dsa;
+    }
+    if let Some(m) = preferences.archive_cleanup_mode
+        && matches!(m.as_str(), "permanent" | "recycle")
+    {
+        all.archive_cleanup_mode = m;
     }
     let values = serde_json::to_value(&all).map_err(|_| settings_error("Ayarlar hazırlanamadı."))?;
     let saved = save_preferences_atomic(&path, &values).map_err(|message| settings_error(&message))?;

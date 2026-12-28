@@ -3738,16 +3738,21 @@ pub async fn inspect_naming_plan<R: Runtime>(
     }).await.map_err(|_| error(ErrorCode::Internal, "Dosya incelemesi tamamlanamadı.", false))?
 }
 
-fn read_backup_and_log_preferences<R: Runtime>(app: &tauri::AppHandle<R>) -> (bool, bool, bool) {
+fn read_backup_and_log_preferences<R: Runtime>(app: &tauri::AppHandle<R>) -> (bool, bool, bool, bool) {
     let Ok(dir) = app.path().app_local_data_dir() else {
-        return (false, false, true);
+        return (false, false, true, false);
     };
     let path = dir.join("Ayarlar").join("uygulama.json");
     if !path.is_file() {
-        return (false, false, true);
+        return (false, false, true, false);
     }
     let prefs = crate::settings::load_preferences(&path);
-    (prefs.mkv_backup, prefs.mkv_log, prefs.delete_source_archives)
+    (
+        prefs.mkv_backup,
+        prefs.mkv_log,
+        prefs.delete_source_archives,
+        prefs.archive_cleanup_mode == "recycle",
+    )
 }
 
 #[tauri::command]
@@ -3757,12 +3762,12 @@ pub async fn apply_development_rename<R: Runtime>(
     id: String,
     sync_internal_title: Option<bool>,
 ) -> Result<AppliedRename, AppError> {
-    let (keep_backup, keep_log, delete_source_archives) = read_backup_and_log_preferences(&app);
+    let (keep_backup, keep_log, delete_source_archives, recycle_source_archives) = read_backup_and_log_preferences(&app);
     let app_emit = app.clone();
     let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
         let _ = app_emit.emit("mediasist-naming-progress", msg);
     }));
-    let (plan, warnings, _) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, archive_history_root(&app), emit, None).await?;
+    let (plan, warnings, _) = apply_plan(&state, id, true, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, recycle_source_archives, archive_history_root(&app), emit, None).await?;
     Ok(AppliedRename {
         schema_version: 1,
         id: plan.id,
@@ -3786,12 +3791,12 @@ pub async fn apply_development_batch<R: Runtime>(
     sync_internal_title: Option<bool>,
     sources: Option<Vec<String>>,
 ) -> Result<AppliedBatch, AppError> {
-    let (keep_backup, keep_log, delete_source_archives) = read_backup_and_log_preferences(&app);
+    let (keep_backup, keep_log, delete_source_archives, recycle_source_archives) = read_backup_and_log_preferences(&app);
     let app_emit = app.clone();
     let emit: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>> = Some(std::sync::Arc::new(move |msg: String| {
         let _ = app_emit.emit("mediasist-naming-progress", msg);
     }));
-    let (plan, warnings, remaining) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, archive_history_root(&app), emit, sources).await?;
+    let (plan, warnings, remaining) = apply_plan(&state, id, false, sync_internal_title.unwrap_or(false), keep_backup, keep_log, delete_source_archives, recycle_source_archives, archive_history_root(&app), emit, sources).await?;
     Ok(AppliedBatch { count: plan.items.len(), warnings, remaining })
 }
 
@@ -3846,6 +3851,7 @@ async fn apply_plan(
     keep_backup: bool,
     keep_log: bool,
     delete_source_archives: bool,
+    recycle_source_archives: bool,
     archive_history: Option<PathBuf>,
     progress: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>>,
     sources: Option<Vec<String>>,
@@ -4039,6 +4045,7 @@ async fn apply_plan(
                 &output_root,
                 &plan.items,
                 &plan.nested_archives,
+                recycle_source_archives,
                 &mut warnings,
             );
             cleanup_empty_dirs_under_root(&plan.root, &removed_archive_dirs);
@@ -4337,7 +4344,7 @@ fn season_naming_add_lookup_sidecars_apply_and_undo() {
         let full = add_naming_sidecars(state.clone(), titles.id).await.unwrap();
         assert_eq!(full.moves.len(), 10);
 
-        let (applied, warnings, _) = apply_plan(&state, full.id, false, false, false, true, true, None, None, None).await.unwrap();
+        let (applied, warnings, _) = apply_plan(&state, full.id, false, false, false, true, true, false, None, None, None).await.unwrap();
         assert!(warnings.is_empty());
         assert!(!root.0.join("Incoming").exists());
         assert!(applied.items.iter().all(|item| root.0.join(&item.rename.target).is_file()));
@@ -4390,12 +4397,62 @@ fn cleanup_empty_dirs_under_root(root: &Path, dirs: &[PathBuf]) {
     }
 }
 
+fn send_file_to_recycle_bin(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[repr(C)]
+        struct ShFileOpStructW {
+            hwnd: *mut core::ffi::c_void,
+            w_func: u32,
+            p_from: *const u16,
+            p_to: *const u16,
+            f_flags: u16,
+            f_any_operations_aborted: i32,
+            h_name_mappings: *mut core::ffi::c_void,
+            lpsz_progress_title: *const u16,
+        }
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn SHFileOperationW(lp_file_op: *mut ShFileOpStructW) -> i32;
+        }
+        const FO_DELETE: u32 = 3;
+        const FOF_SILENT: u16 = 0x0004;
+        const FOF_NOCONFIRMATION: u16 = 0x0010;
+        const FOF_ALLOWUNDO: u16 = 0x0040;
+        const FOF_NOERRORUI: u16 = 0x0400;
+        let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+        from.push(0);
+        from.push(0);
+        let mut op = ShFileOpStructW {
+            hwnd: std::ptr::null_mut(),
+            w_func: FO_DELETE,
+            p_from: from.as_ptr(),
+            p_to: std::ptr::null(),
+            f_flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            f_any_operations_aborted: 0,
+            h_name_mappings: std::ptr::null_mut(),
+            lpsz_progress_title: std::ptr::null(),
+        };
+        let code = unsafe { SHFileOperationW(&mut op) };
+        if code != 0 || op.f_any_operations_aborted != 0 {
+            return Err(io::Error::other(format!("SHFileOperationW failed: {code}")));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(path)
+    }
+}
+
 fn cleanup_completed_nested_archives(
     root: &Path,
     archive_origin: Option<&Path>,
     output_root: &Path,
     applied_items: &[BatchItem],
     nested_archives: &[(PathBuf, Vec<PathBuf>)],
+    recycle: bool,
     warnings: &mut Vec<String>,
 ) -> Vec<PathBuf> {
     if nested_archives.is_empty() || applied_items.is_empty() {
@@ -4422,7 +4479,12 @@ fn cleanup_completed_nested_archives(
         if !all_done {
             continue;
         }
-        match fs::remove_file(arch_path) {
+        let removed = if recycle {
+            send_file_to_recycle_bin(arch_path)
+        } else {
+            fs::remove_file(arch_path)
+        };
+        match removed {
             Ok(()) => {
                 if let Some(parent) = arch_path.parent()
                     && parent.starts_with(root)
@@ -4556,7 +4618,7 @@ fn cleanup_completed_nested_archives_only_removes_when_all_targets_exist() {
         (missing_arch.clone(), vec![root.join("missing/ep2.mkv")]),
     ];
     let mut warnings = Vec::new();
-    let parents = cleanup_completed_nested_archives(root, None, root, &items, &nested, &mut warnings);
+    let parents = cleanup_completed_nested_archives(root, None, root, &items, &nested, false, &mut warnings);
     assert!(warnings.is_empty());
     assert!(!done_arch.exists());
     assert!(partial_arch.exists());
@@ -4578,6 +4640,7 @@ fn cleanup_completed_nested_archives_only_removes_when_all_targets_exist() {
         &origin_dir.0,
         &items,
         &standalone_nested,
+        false,
         &mut standalone_warnings,
     );
     assert!(standalone_warnings.is_empty());

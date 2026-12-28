@@ -1586,6 +1586,7 @@ export interface ReleasePreferences {
   mkvBackup?: boolean;
   mkvLog?: boolean;
   deleteSourceArchives?: boolean;
+  archiveCleanupMode?: "permanent" | "recycle";
 }
 
 export interface ReleaseTrustInfoDto {

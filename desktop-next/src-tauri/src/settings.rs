@@ -103,6 +103,7 @@ pub struct AppPreferences {
     pub mkv_log: bool,
     pub mkv_backup: bool,
     pub delete_source_archives: bool,
+    pub archive_cleanup_mode: String,
     pub ui_font_size: String,
     pub subtitle_preview_size: String,
     pub subtitle_preview_contrast: bool,
@@ -126,6 +127,7 @@ impl Default for AppPreferences {
             mkv_log: false,
             mkv_backup: false,
             delete_source_archives: true,
+            archive_cleanup_mode: "permanent".to_owned(),
             ui_font_size: "Normal".to_owned(),
             subtitle_preview_size: "Normal".to_owned(),
             subtitle_preview_contrast: true,
@@ -148,6 +150,7 @@ const KNOWN_PREF_KEYS: &[&str] = &[
     "mkv_log",
     "mkv_backup",
     "delete_source_archives",
+    "archive_cleanup_mode",
     "ui_font_size",
     "subtitle_preview_size",
     "subtitle_preview_contrast",
@@ -208,6 +211,11 @@ pub fn clean_preferences(raw: &Value) -> AppPreferences {
     }
     if let Some(b) = obj.get("delete_source_archives").and_then(|v| v.as_bool()) {
         pref.delete_source_archives = b;
+    }
+    if let Some(m) = obj.get("archive_cleanup_mode").and_then(|v| v.as_str())
+        && matches!(m, "permanent" | "recycle")
+    {
+        pref.archive_cleanup_mode = m.to_owned();
     }
     if let Some(b) = obj
         .get("subtitle_preview_contrast")

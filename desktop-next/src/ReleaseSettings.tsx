@@ -349,6 +349,25 @@ export default function ReleaseSettings({
                   onChange={(e) => setDraft({ ...draft, deleteSourceArchives: e.target.checked })}
                 />
               </label>
+              {(draft.deleteSourceArchives ?? true) && (
+                <label>
+                  <span>Arşiv temizleme yöntemi</span>
+                  <select
+                    aria-label="Arşiv temizleme yöntemi"
+                    value={draft.archiveCleanupMode ?? "permanent"}
+                    disabled={busy}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        archiveCleanupMode: e.target.value as "permanent" | "recycle",
+                      })
+                    }
+                  >
+                    <option value="permanent">Kalıcı olarak sil</option>
+                    <option value="recycle">Çöp Kutusu'na gönder</option>
+                  </select>
+                </label>
+              )}
               <label>
                 <span>Alt klasörleri tara</span>
                 <input

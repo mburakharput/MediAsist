@@ -1,6 +1,6 @@
 [package]
 name = "desktop-next"
-version = "0.1.0"
+version = "0.1.2"
 authors = ["Mehmet Burak Harput"]
 license = "MIT"
 description = "MediAsist Windows media archive and subtitle workspace"
