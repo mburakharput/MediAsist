@@ -329,6 +329,7 @@ pub fn run() {
             commands::subtitle::embed_studio_subtitle_to_mkv,
             commands::subtitle::search_opensubtitles,
             commands::subtitle::download_opensubtitles_subtitle,
+            commands::subtitle::download_opensubtitles_for_pairing,
             commands::subtitle::save_selected_subtitle_pair,
             commands::subtitle::transform_development_cues,
             commands::subtitle::suggest_development_overlaps,

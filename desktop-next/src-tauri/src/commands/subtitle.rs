@@ -3635,3 +3635,323 @@ pub async fn download_opensubtitles_subtitle<R: tauri::Runtime>(
     .await
     .map_err(|_| err_io("Altyazı indirme tamamlanamadı."))?
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchOpenSubtitlesResultDto {
+    pub downloaded: usize,
+    pub skipped: usize,
+    pub not_found: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+fn parse_video_search_target(file_name: &str) -> (String, Option<(u32, u32)>) {
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
+    let chars: Vec<char> = stem.chars().collect();
+    let mut ep: Option<(usize, u32, u32)> = None;
+    for i in 0..chars.len() {
+        if chars[i].eq_ignore_ascii_case(&'s') {
+            let mut j = i + 1;
+            let s_start = j;
+            while j < chars.len() && chars[j].is_ascii_digit() && j - s_start < 2 {
+                j += 1;
+            }
+            if j > s_start && j < chars.len() && chars[j].eq_ignore_ascii_case(&'e') {
+                let s_end = j;
+                j += 1;
+                let e_start = j;
+                while j < chars.len() && chars[j].is_ascii_digit() && j - e_start < 3 {
+                    j += 1;
+                }
+                if j > e_start {
+                    let prev_ok = i == 0 || matches!(chars[i - 1], '.' | '_' | '-' | ' ' | '[' | '(');
+                    let next_ok = j == chars.len() || matches!(chars[j], '.' | '_' | '-' | ' ' | ']' | ')');
+                    if prev_ok && next_ok {
+                        let s_str: String = chars[s_start..s_end].iter().collect();
+                        let e_str: String = chars[e_start..j].iter().collect();
+                        if let (Ok(s), Ok(e)) = (s_str.parse::<u32>(), e_str.parse::<u32>()) {
+                            ep = Some((i, s, e));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some((idx, season, episode)) = ep {
+        let prefix: String = chars[..idx].iter().collect();
+        let title = prefix
+            .replace(['.', '_', '-'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (title, Some((season, episode)));
+    }
+    let clean = stem
+        .replace(['.', '_'], " ")
+        .split_whitespace()
+        .take_while(|tok| {
+            let lower = tok.to_ascii_lowercase();
+            !matches!(
+                lower.as_str(),
+                "2160p" | "1080p" | "720p" | "480p" | "4k" | "uhd" | "webrip" | "web-dl"
+                    | "bluray" | "bdrip" | "brrip" | "hdrip" | "hdtv" | "x264" | "x265" | "hevc"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    (clean, None)
+}
+
+fn score_opensubtitles_item(
+    video_lower: &str,
+    release: &str,
+    file_name: &str,
+    hearing_impaired: bool,
+    download_count: u64,
+) -> (i32, u64) {
+    let hay = format!("{} {}", release, file_name).to_ascii_lowercase();
+    let mut score = 0i32;
+    for tok in ["1080p", "720p", "2160p", "webrip", "web-dl", "bluray", "hdtv", "x265", "x264", "hevc", "psa", "ntb", "amzn", "nf", "yify", "rarbg"] {
+        if video_lower.contains(tok) && hay.contains(tok) {
+            score += 10;
+        }
+    }
+    if !hearing_impaired {
+        score += 3;
+    }
+    (score, download_count)
+}
+
+fn fetch_best_opensubtitles_file(
+    api_key: &str,
+    lang: &str,
+    video_name: &str,
+) -> Result<Option<(i64, String)>, AppError> {
+    let (title, ep) = parse_video_search_target(video_name);
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let encoded_title = crate::winhttp::url_encode_component(&title);
+    let urls = if let Some((s, e)) = ep {
+        let ep_tag = format!("{} S{s:02}E{e:02}", title);
+        let encoded_ep = crate::winhttp::url_encode_component(&ep_tag);
+        vec![
+            format!("https://api.opensubtitles.com/api/v1/subtitles?query={encoded_title}&languages={lang}&season_number={s}&episode_number={e}&order_by=download_count&order_direction=desc"),
+            format!("https://api.opensubtitles.com/api/v1/subtitles?query={encoded_ep}&languages={lang}&order_by=download_count&order_direction=desc"),
+        ]
+    } else {
+        vec![format!("https://api.opensubtitles.com/api/v1/subtitles?query={encoded_title}&languages={lang}&order_by=download_count&order_direction=desc")]
+    };
+    let headers = [
+        ("Api-Key", api_key),
+        ("User-Agent", "MediAsist v0.1.2"),
+        ("Accept", "application/json"),
+    ];
+    let video_lower = video_name.to_ascii_lowercase();
+    for url in urls {
+        let resp = crate::winhttp::https_get(
+            &url,
+            &["api.opensubtitles.com"],
+            &headers,
+            12_000,
+            2 * 1024 * 1024,
+        )
+        .map_err(|_| err_io("OpenSubtitles araması yapılamadı."))?;
+        if matches!(resp.status, 401 | 403) {
+            return Err(err_invalid("OpenSubtitles anahtarı geçersiz veya erişim reddedildi."));
+        }
+        if resp.status != 200 {
+            continue;
+        }
+        let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+            .map_err(|_| err_io("OpenSubtitles yanıtı okunamadı."))?;
+        let Some(items) = parsed["data"].as_array() else {
+            continue;
+        };
+        let mut best: Option<((i32, u64), i64, String)> = None;
+        for item in items {
+            let attr = &item["attributes"];
+            let Some(file) = attr["files"].as_array().and_then(|arr| arr.first()) else {
+                continue;
+            };
+            let Some(file_id) = file["file_id"].as_i64().filter(|id| *id > 0) else {
+                continue;
+            };
+            let fname = file["file_name"].as_str().unwrap_or("subtitle.srt").to_owned();
+            let release = attr["release"].as_str().unwrap_or("");
+            let sdh = attr["hearing_impaired"].as_bool().unwrap_or(false);
+            let downloads = attr["download_count"].as_u64().unwrap_or(0);
+            let key = score_opensubtitles_item(&video_lower, release, &fname, sdh, downloads);
+            if best.as_ref().map(|(b, _, _)| key > *b).unwrap_or(true) {
+                best = Some((key, file_id, fname));
+            }
+        }
+        if let Some((_, file_id, fname)) = best {
+            return Ok(Some((file_id, fname)));
+        }
+    }
+    Ok(None)
+}
+
+fn download_opensubtitles_bytes(api_key: &str, file_id: i64) -> Result<Vec<u8>, AppError> {
+    let body = serde_json::to_vec(&serde_json::json!({ "file_id": file_id }))
+        .map_err(|_| err_io("İstek hazırlanamadı."))?;
+    let headers = [
+        ("Api-Key", api_key),
+        ("User-Agent", "MediAsist v0.1.2"),
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json"),
+    ];
+    let resp = crate::winhttp::https_post(
+        "https://api.opensubtitles.com/api/v1/download",
+        &["api.opensubtitles.com"],
+        &headers,
+        &body,
+        12_000,
+        1024 * 1024,
+    )
+    .map_err(|_| err_io("OpenSubtitles indirme bağlantısı alınamadı."))?;
+    if matches!(resp.status, 401 | 403) {
+        return Err(err_invalid("OpenSubtitles anahtarı geçersiz veya günlük indirme kotası doldu."));
+    }
+    if resp.status != 200 {
+        return Err(err_io(&format!("OpenSubtitles HTTP {} döndürdü.", resp.status)));
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+        .map_err(|_| err_io("OpenSubtitles indirme yanıtı okunamadı."))?;
+    let link = parsed["link"]
+        .as_str()
+        .ok_or_else(|| err_io("OpenSubtitles indirme bağlantısı bulunamadı."))?;
+    let file_host = link
+        .strip_prefix("https://")
+        .and_then(|s| s.split('/').next())
+        .filter(|h| h.ends_with("opensubtitles.com") || h.ends_with("opensubtitles.org"))
+        .ok_or_else(|| err_io("Güvenilmeyen altyazı indirme sunucusu."))?;
+    let dl_headers = [("User-Agent", "MediAsist v0.1.2")];
+    let dl = crate::winhttp::https_get(link, &[file_host], &dl_headers, 15_000, 4 * 1024 * 1024)
+        .map_err(|_| err_io("Altyazı dosyası indirilemedi."))?;
+    if dl.status != 200 || dl.body.is_empty() {
+        return Err(err_io("İndirilen altyazı dosyası boş veya geçersiz."));
+    }
+    Ok(dl.body)
+}
+
+#[tauri::command]
+pub async fn download_opensubtitles_for_pairing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    extras: State<'_, SubtitleStudioExtras>,
+    video_names: Vec<String>,
+    language: String,
+) -> Result<BatchOpenSubtitlesResultDto, AppError> {
+    if video_names.is_empty() {
+        return Ok(BatchOpenSubtitlesResultDto {
+            downloaded: 0,
+            skipped: 0,
+            not_found: Vec::new(),
+            errors: Vec::new(),
+        });
+    }
+    let api_key = crate::commands::release_preferences::load_stored_service_key(
+        &app,
+        crate::commands::release_preferences::ServiceKey::Opensubtitles,
+    )
+    .ok_or_else(|| err_invalid("Önce Ayarlar → Servis Anahtarları bölümünden OpenSubtitles anahtarını kaydedin."))?;
+    let lang = match language.trim().to_ascii_lowercase().as_str() {
+        "en" | "eng" => "en",
+        "de" | "ger" => "de",
+        "fr" | "fre" => "fr",
+        "es" | "spa" => "es",
+        _ => "tr",
+    }
+    .to_owned();
+    let targets: Vec<(String, PathBuf)> = {
+        let guard = extras.pairing_files.lock().map_err(|_| err_io("Eşleştirme listesi okunamadı."))?;
+        let all_files = guard.as_ref().ok_or_else(|| err_invalid("Önce eşleştirme listesine video ekleyin."))?;
+        video_names
+            .iter()
+            .filter_map(|name| {
+                all_files
+                    .iter()
+                    .find(|p| p.file_name().and_then(|n| n.to_str()) == Some(name.as_str()))
+                    .map(|p| (name.clone(), p.clone()))
+            })
+            .collect()
+    };
+    if targets.is_empty() {
+        return Err(err_invalid("Eşleştirme listesinde uygun video bulunamadı."));
+    }
+    let (result, added_paths) = tauri::async_runtime::spawn_blocking(move || {
+        let mut downloaded = 0usize;
+        let mut skipped = 0usize;
+        let mut not_found = Vec::new();
+        let mut errors = Vec::new();
+        let mut added = Vec::new();
+        for (name, video_path) in targets {
+            let Some(parent) = video_path.parent() else {
+                skipped += 1;
+                continue;
+            };
+            let stem = video_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("subtitle");
+            let dest_path = parent.join(format!("{stem}.{lang}.srt"));
+            if dest_path.exists() {
+                added.push(dest_path);
+                skipped += 1;
+                continue;
+            }
+            match fetch_best_opensubtitles_file(&api_key, &lang, &name) {
+                Ok(Some((file_id, _))) => match download_opensubtitles_bytes(&api_key, file_id) {
+                    Ok(bytes) => {
+                        if let Err(err) = std::fs::write(&dest_path, &bytes) {
+                            errors.push(format!("{name}: kaydedilemedi ({err})"));
+                        } else {
+                            added.push(dest_path);
+                            downloaded += 1;
+                        }
+                    }
+                    Err(e) => {
+                        errors.push(format!("{name}: {}", e.message));
+                        if matches!(e.code, ErrorCode::InvalidInput) {
+                            break;
+                        }
+                    }
+                },
+                Ok(None) => not_found.push(name),
+                Err(e) => {
+                    errors.push(format!("{name}: {}", e.message));
+                    if matches!(e.code, ErrorCode::InvalidInput) {
+                        break;
+                    }
+                }
+            }
+        }
+        (
+            BatchOpenSubtitlesResultDto {
+                downloaded,
+                skipped,
+                not_found,
+                errors,
+            },
+            added,
+        )
+    })
+    .await
+    .map_err(|_| err_io("Toplu altyazı indirme tamamlanamadı."))?;
+
+    if !added_paths.is_empty() {
+        let mut guard = extras.pairing_files.lock().map_err(|_| err_io("Eşleştirme listesi güncellenemedi."))?;
+        let files = guard.get_or_insert_with(Vec::new);
+        for path in added_paths {
+            if !files.iter().any(|existing| existing == &path) {
+                files.push(path);
+            }
+        }
+    }
+    Ok(result)
+}

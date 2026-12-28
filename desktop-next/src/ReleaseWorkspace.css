@@ -6549,7 +6549,7 @@ progress.metric-bar-track::-webkit-progress-value {
 .studio-pair-table th { position: sticky; top: 0; z-index: 1; }
 .studio-pair-table table { table-layout: fixed; width: 100%; }
 .studio-pair-table th:first-child { width: 5.2em; }
-.studio-pair-table th:last-child { width: 8.5em; }
+.studio-pair-table th:last-child { width: 11em; }
 .studio-pair-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-pair-table select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .studio-pair-table td[data-pair-target="changed"] {
@@ -6568,8 +6568,8 @@ progress.metric-bar-track::-webkit-progress-value {
   .studio-pair-plan > h2 { padding: 0 0 4px; }
   .studio-pair-plan > .studio-subpanel-pad { padding: 2px 0 4px; gap: 4px; }
   .studio-pair-table :is(th, td) { padding: 4px 6px; }
-  .studio-pair-table th:first-child { width: 5.5em; }
-  .studio-pair-table th:last-child { width: 7em; }
+  .studio-pair-table th:first-child { width: 5.2em; }
+  .studio-pair-table th:last-child { width: 10.5em; }
 }
 .studio-pair-table [data-pair-state] { padding: 2px 5px; border-radius: 4px; background: var(--bg-card-alt); }
 .studio-pair-table [data-pair-state="ready"] { color: var(--text-teal, #08756e); }
@@ -8533,7 +8533,8 @@ progress.metric-bar-track::-webkit-progress-value {
   flex: 0 1 auto;
 }
 .release-studio .studio-header-tabs {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-inline-start: auto;
 }
 
@@ -10476,6 +10477,36 @@ progress.metric-bar-track::-webkit-progress-value {
   flex: 1 0 auto;
   min-height: 0;
   grid-template-rows: auto auto;
+}
+
+@media (max-height: 740px) {
+  .release-workspace .page-content > .settings-shell .settings-card-grid {
+    gap: 8px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-card-panel {
+    padding: 8px 10px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-card-head {
+    margin-bottom: 5px;
+    padding-bottom: 4px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-key-list {
+    gap: 4px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-key-row {
+    min-height: 32px;
+    padding: 2px 7px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-key-row button,
+  .release-workspace .page-content > .settings-shell .settings-key-row .service-key-actions button {
+    height: 24px;
+    min-height: 24px;
+    width: 24px;
+    min-width: 24px;
+  }
+  .release-workspace .page-content > .settings-shell .settings-key-row > div:first-child {
+    min-height: 26px !important;
+  }
 }
 
 .release-workspace .page-content > .settings-shell .settings-updates-card {

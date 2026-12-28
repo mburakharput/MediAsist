@@ -1678,6 +1678,20 @@ export function downloadOpenSubtitlesSubtitle(fileId: number, fileName: string) 
   return invoke<string>("download_opensubtitles_subtitle", { fileId, fileName });
 }
 
+export interface BatchOpenSubtitlesResultDto {
+  downloaded: number;
+  skipped: number;
+  notFound: string[];
+  errors: string[];
+}
+
+export function downloadOpenSubtitlesForPairing(videoNames: string[], language: string) {
+  return invoke<BatchOpenSubtitlesResultDto>("download_opensubtitles_for_pairing", {
+    videoNames,
+    language,
+  });
+}
+
 export interface TvdbSeriesHitDto {
   tvdbId: string;
   name: string;

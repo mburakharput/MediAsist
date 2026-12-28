@@ -37,6 +37,7 @@ import {
   saveSelectedSubtitlePair,
   searchOpenSubtitles,
   downloadOpenSubtitlesSubtitle,
+  downloadOpenSubtitlesForPairing,
   type OpenSubtitlesResultDto,
   saveStudioDraftSession,
   seekStudioPreviewVideo,
@@ -105,8 +106,26 @@ interface Props {
 }
 
 function pairRowStatus(row: SubtitlePairingPreviewDto["rows"][number]) {
+  if (!row.sourceName) return "unmatched";
   if (!row.blocked && row.videoName) return "ready";
   return row.state.startsWith("Birden fazla") || row.videoName ? "ambiguous" : "unmatched";
+}
+
+function deriveOpenSubtitlesQuery(videoNames: string[]): string {
+  const first = videoNames[0]?.trim();
+  if (!first) return "";
+  const base = first.replace(/\.[^.]+$/, "");
+  const epMatch = base.match(/^(.*?)[.\s_-]+(S\d{1,2}E\d{1,3})\b/i);
+  if (epMatch) {
+    const title = epMatch[1].replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!title) return epMatch[2].toUpperCase();
+    return videoNames.length === 1 ? `${title} ${epMatch[2].toUpperCase()}` : title;
+  }
+  return base
+    .replace(/\b(2160p|1080p|720p|480p|4k|uhd|webrip|web-dl|web|bluray|bdrip|brrip|hdrip|hdtv|x264|x265|hevc|h\.?264|h\.?265|aac|ac3|dts|ddp?\d\.?\d|remux|proper|repack).*$/i, "")
+    .replace(/[._]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const STANDARD_SUBTITLE_FPS: ReadonlyArray<{ label: string; rate: number }> = [
@@ -1394,8 +1413,17 @@ export default function DevelopmentSubtitles({
       if (clearSources || preview.videos.length === 0) {
         setPairSelectedVideo("");
         setPairPreviewVideo(undefined);
+        if (clearSources) {
+          setOsQuery("");
+          setOsResults([]);
+          setOsNotice(undefined);
+        }
       } else {
         setPairSelectedVideo((cur) => (cur && preview.videos.includes(cur) ? cur : preview.videos[0]));
+        const suggested = deriveOpenSubtitlesQuery(preview.videos);
+        if (suggested) {
+          setOsQuery((cur) => (cur.trim() ? cur : suggested));
+        }
       }
       if (pickNewFolder || clearSources) {
         setPairFilter("all");
@@ -2344,16 +2372,16 @@ export default function DevelopmentSubtitles({
           </div>
           {active && <NativeDrop hint="Bölüm numarasına göre eşleştirmek için video, altyazı, klasör, ZIP veya RAR bırakın."
             disabled={busy} hidden={Boolean(pairingPreview)} onChoose={(drop) => void handleAddPairingSources(drop.id)} />}
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-              <strong style={{ fontSize: "calc(12px * var(--font-scale))" }}>OpenSubtitles İndir</strong>
+          <div style={{ marginTop: 8, padding: "8px 10px 0", borderTop: "1px solid var(--border-subtle)", minWidth: 0, boxSizing: "border-box" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
+              <strong style={{ fontSize: "calc(12px * var(--font-scale))", flexShrink: 0 }}>Altyazı bul</strong>
               <input
                 type="text"
                 aria-label="OpenSubtitles arama"
                 placeholder="Dizi / film veya bölüm adı (ör. Chernobyl S01E01)"
                 value={osQuery}
                 disabled={osBusy}
-                style={{ flex: "1 1 200px", minWidth: 160, height: 28, padding: "2px 8px" }}
+                style={{ flex: "1 1 140px", minWidth: 0, height: 28, padding: "2px 8px", boxSizing: "border-box" }}
                 onChange={(e) => setOsQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && osQuery.trim()) {
@@ -2398,8 +2426,44 @@ export default function DevelopmentSubtitles({
                     .finally(() => setOsBusy(false));
                 }}
               >
-                Altyazı ara
+                Ara
               </button>
+              {(() => {
+                const unmatchedVideos = pairingPreview
+                  ? pairingPreview.rows
+                      .filter((r) => !r.sourceName && Boolean(r.videoName))
+                      .map((r) => r.videoName as string)
+                  : [];
+                if (unmatchedVideos.length === 0) return null;
+                return (
+                  <button
+                    type="button"
+                    className="release-primary"
+                    disabled={osBusy || busy}
+                    title="Eşleşmeyen tüm bölümler için en uygun altyazıyı indirip videoların yanına ve eşleştirme listesine ekler."
+                    onClick={() => {
+                      setOsBusy(true);
+                      setOsNotice(`${unmatchedVideos.length} bölüm için altyazı aranıyor ve indiriliyor…`);
+                      void downloadOpenSubtitlesForPairing(unmatchedVideos, osLang)
+                        .then(async (res) => {
+                          const parts: string[] = [];
+                          if (res.downloaded > 0) parts.push(`${res.downloaded} indirildi ve eklendi`);
+                          if (res.skipped > 0) parts.push(`${res.skipped} zaten mevcut (eklendi)`);
+                          if (res.notFound.length > 0) parts.push(`${res.notFound.length} bulunamadı`);
+                          if (res.errors.length > 0) parts.push(`Hata: ${res.errors[0]}`);
+                          setOsNotice(parts.join(" · ") || "İşlem tamamlandı.");
+                          if (res.downloaded > 0 || res.skipped > 0) {
+                            await handlePreviewPairing(false);
+                          }
+                        })
+                        .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Toplu indirme başarısız."))
+                        .finally(() => setOsBusy(false));
+                    }}
+                  >
+                    Hepsini bul ve ekle ({unmatchedVideos.length})
+                  </button>
+                );
+              })()}
             </div>
             {osNotice && <div style={{ marginTop: 6, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>{osNotice}</div>}
             {osResults.length > 0 && (
