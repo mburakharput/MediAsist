@@ -1143,10 +1143,16 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   function buildEpisodeFilename(targetPath: string, episodeName: string): string | undefined {
     const target = targetPath.split(/[\\/]/).pop();
     if (!target) return undefined;
-    const title = episodeName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
-    if (!title) return undefined;
+    const rawTrimmed = episodeName.replace(/\s+/g, " ").trim();
+    if (!rawTrimmed) return undefined;
     const separator = typeof effectiveProfile === "string" ? "." : effectiveProfile.separator;
-    const formattedEpisode = filenameTitleSlug(title, separator);
+    // Run title-casing before stripping ':' so words after ':' (e.g. "Scene V: In ...") stay capitalized.
+    const safeTitle = rawTrimmed.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+    if (!safeTitle) return undefined;
+    const formattedEpisode = filenameTitleSlug(
+      rawTrimmed.replace(/[<>"/\\|?*\u0000-\u001f]/g, " "),
+      separator,
+    ).replace(/:/g, "");
     const extension = target.lastIndexOf(".");
     const stem = extension > 0 ? target.slice(0, extension) : target;
     const suffix = extension > 0 ? target.slice(extension) : "";
@@ -1171,7 +1177,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
       }
       return `${withTrailingTags[1]}${separator}${chosenEpisode}${separator}${tail}${suffix}`;
     }
-    return `${stem} - ${title}${suffix}`;
+    return `${stem} - ${safeTitle}${suffix}`;
   }
 
   function proposeEpisodeName(source: string, episodeName: string) {

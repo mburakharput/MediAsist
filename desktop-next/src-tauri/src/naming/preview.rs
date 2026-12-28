@@ -517,11 +517,14 @@ pub fn preview_target(
         }
         if matches!(separator, "." | "_") {
             if matches!(field.as_str(), "title" | "episode_title") {
-                let cleaned = value
+                let joined = value
                     .split(python_space)
                     .filter(|part| !part.is_empty() && !matches!(*part, "-" | "–" | "—"))
                     .collect::<Vec<_>>()
                     .join(separator);
+                let cleaned = joined
+                    .replace(&format!(",{separator}"), ",")
+                    .replace(&format!(";{separator}"), ";");
                 filename.push_str(&cleaned);
             } else {
                 filename.push_str(&value.replace(' ', separator));

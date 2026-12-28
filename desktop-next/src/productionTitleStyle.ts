@@ -93,10 +93,11 @@ export function titleCaseProductionTitle(title: string): string {
 export function filenameTitleSlug(title: string, separator = "."): string {
   const cased = titleCaseProductionTitle(title);
   if (separator === "." || separator === "_") {
-    return cased
+    const joined = cased
       .split(/\s+/)
       .filter((part) => part && part !== "-" && part !== "–" && part !== "—")
       .join(separator);
+    return joined.replace(new RegExp(`([,;])\\${separator}+`, "g"), "$1");
   }
   return cased;
 }
