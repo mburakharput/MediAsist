@@ -1367,6 +1367,9 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     if (commit) {
       setCheckedRows(undefined);
       setProductionDecisions({});
+      if (archive) {
+        window.dispatchEvent(new Event("mediasist-naming-cleared"));
+      }
       setDetectingProduction(false);
       setConfirmedDrafts(false);
       setMatchedShow(undefined);
@@ -1604,7 +1607,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
   }
 
   async function changeCountryFolder(enabled: boolean, category: ArchiveCountryCategory | undefined) {
-    if (pending) return;
+    if (pending || (archive && !activeMove)) return;
     const resolvedCategory = category || suggestedCountryCategory(matchedShow?.countries ?? []);
     const sources = activeMove && countryMatchSources.includes(activeMove.source) ? countryMatchSources
       : productionSources(activeMove?.source, !series);

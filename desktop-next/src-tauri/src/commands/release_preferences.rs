@@ -333,6 +333,9 @@ pub enum ServiceKey {
     Tmdb,
     Omdb,
     Google,
+    Opensubtitles,
+    Tvdb,
+    Deepl,
 }
 
 impl ServiceKey {
@@ -341,6 +344,9 @@ impl ServiceKey {
             Self::Tmdb => "tmdb.dpapi",
             Self::Omdb => "omdb.dpapi",
             Self::Google => "google.dpapi",
+            Self::Opensubtitles => "opensubtitles.dpapi",
+            Self::Tvdb => "tvdb.dpapi",
+            Self::Deepl => "deepl.dpapi",
         }
     }
 }
@@ -358,6 +364,9 @@ pub struct ServiceKeyStatuses {
     tmdb: ServiceKeyStatus,
     omdb: ServiceKeyStatus,
     google: ServiceKeyStatus,
+    opensubtitles: ServiceKeyStatus,
+    tvdb: ServiceKeyStatus,
+    deepl: ServiceKeyStatus,
 }
 
 fn key_status<R: Runtime>(app: &AppHandle<R>, service: ServiceKey) -> Result<ServiceKeyStatus, AppError> {
@@ -382,6 +391,9 @@ pub fn load_release_service_keys<R: Runtime>(
         tmdb: key_status(&app, ServiceKey::Tmdb)?,
         omdb: key_status(&app, ServiceKey::Omdb)?,
         google: key_status(&app, ServiceKey::Google)?,
+        opensubtitles: key_status(&app, ServiceKey::Opensubtitles)?,
+        tvdb: key_status(&app, ServiceKey::Tvdb)?,
+        deepl: key_status(&app, ServiceKey::Deepl)?,
     })
 }
 

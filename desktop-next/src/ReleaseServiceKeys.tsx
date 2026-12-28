@@ -10,6 +10,9 @@ const labels: Record<ReleaseService, string> = {
   tmdb: "TMDB",
   omdb: "OMDb",
   google: "Gemini API",
+  opensubtitles: "OpenSubtitles",
+  tvdb: "TheTVDB",
+  deepl: "DeepL",
 };
 const statusText = { missing: "Anahtar yok", stored: "Kayıtlı", unreadable: "Anahtar okunamadı" };
 
@@ -98,7 +101,7 @@ export default function ReleaseServiceKeys({ revision }: { revision: number }) {
 
   return (
     <div className="settings-key-list">
-      {(["tmdb", "omdb", "google"] as const).map((svc) => {
+      {(["tmdb", "omdb", "google", "opensubtitles", "tvdb", "deepl"] as const).map((svc) => {
         const st = keys[svc];
         const visibleValue = revealed[svc];
         return (
@@ -153,7 +156,19 @@ export default function ReleaseServiceKeys({ revision }: { revision: number }) {
         <label>Servis
           <select value={service} disabled={busy} onChange={(event) => {
             const val = event.target.value;
-            setService(val === "omdb" ? "omdb" : val === "google" ? "google" : "tmdb");
+            setService(
+              val === "omdb"
+                ? "omdb"
+                : val === "google"
+                  ? "google"
+                  : val === "opensubtitles"
+                    ? "opensubtitles"
+                    : val === "tvdb"
+                      ? "tvdb"
+                      : val === "deepl"
+                        ? "deepl"
+                        : "tmdb",
+            );
             setToken("");
             setConfirmRemoval(false);
             setMessage(undefined);
@@ -161,6 +176,9 @@ export default function ReleaseServiceKeys({ revision }: { revision: number }) {
             <option value="tmdb">TMDB</option>
             <option value="omdb">OMDb</option>
             <option value="google">Gemini API</option>
+            <option value="opensubtitles">OpenSubtitles</option>
+            <option value="tvdb">TheTVDB</option>
+            <option value="deepl">DeepL</option>
           </select>
         </label>
         <label>Yeni {labels[service]} anahtarı

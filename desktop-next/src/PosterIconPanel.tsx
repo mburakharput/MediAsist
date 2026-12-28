@@ -483,6 +483,23 @@ export default function PosterIconPanel({ active = true, onClose, unified }: Pro
   }, [queryMenuOpen]);
 
   useEffect(() => {
+    const onNamingCleared = () => {
+      suggestedOnceRef.current = true;
+      setEntries((prev) => (prev.some((e) => e.autoSuggested) ? [createEmptyEntry()] : prev));
+      setActiveKey((prev) => {
+        const current = entries.find((e) => e.key === prev);
+        return current?.autoSuggested ? "scratch" : prev;
+      });
+      setSelectAllMode(false);
+      setStyledPreviewUrl("");
+      setStatus("");
+      setIsError(false);
+    };
+    window.addEventListener("mediasist-naming-cleared", onNamingCleared);
+    return () => window.removeEventListener("mediasist-naming-cleared", onNamingCleared);
+  }, [entries]);
+
+  useEffect(() => {
     if (!active || suggestedOnceRef.current) return;
     if (entries.some((e) => e.folder)) return;
     suggestedOnceRef.current = true;

@@ -268,22 +268,33 @@ export default function ReleaseSettings({
                   </select>
                 </label>
                 <label>
-                  Altyazı önizleme boyutu
+                  Kaynak arşivler (.zip, .rar)
                   <select
-                    value={draft.subtitlePreviewSize ?? "Normal"}
-                    disabled={busy}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        subtitlePreviewSize: event.target.value as NonNullable<
-                          ReleasePreferences["subtitlePreviewSize"]
-                        >,
-                      })
+                    aria-label="İşlem bitince kaynak arşivler (.zip, .rar)"
+                    value={
+                      !(draft.deleteSourceArchives ?? true)
+                        ? "keep"
+                        : (draft.archiveCleanupMode ?? "permanent") === "recycle"
+                          ? "recycle"
+                          : "permanent"
                     }
+                    disabled={busy}
+                    onChange={(e) => {
+                      const mode = e.target.value;
+                      if (mode === "keep") {
+                        setDraft({ ...draft, deleteSourceArchives: false });
+                      } else {
+                        setDraft({
+                          ...draft,
+                          deleteSourceArchives: true,
+                          archiveCleanupMode: mode as "permanent" | "recycle",
+                        });
+                      }
+                    }}
                   >
-                    <option>Normal</option>
-                    <option>Büyük</option>
-                    <option>Çok büyük</option>
+                    <option value="keep">Sakla (dokunma)</option>
+                    <option value="recycle">Çöp Kutusu'na gönder</option>
+                    <option value="permanent">Kalıcı olarak sil</option>
                   </select>
                 </label>
               </div>
@@ -295,8 +306,12 @@ export default function ReleaseSettings({
               <h3>Sistem, Altyazı ve MKV Tercihleri</h3>
             </div>
             <div className="settings-checkbox-list settings-toggle-list">
+              <div className="settings-group-label">Sistem &amp; Tarama</div>
               <label>
-                <span>Windows sağ tık menüsüne “MediAsist ile Aç” ekle (.mkv, .srt, .rar, .zip, klasör)</span>
+                <span className="settings-toggle-text">
+                  Sağ tıkta “MediAsist ile Aç”
+                  <small>.mkv, .srt, .rar, .zip, klasör</small>
+                </span>
                 <input
                   type="checkbox"
                   checked={contextMenuEnabled}
@@ -305,7 +320,38 @@ export default function ReleaseSettings({
                 />
               </label>
               <label>
-                <span>Yüksek kontrastlı altyazı önizlemesi</span>
+                <span>Alt klasörleri tara</span>
+                <input
+                  type="checkbox"
+                  checked={draft.recursive ?? true}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, recursive: e.target.checked })}
+                />
+              </label>
+              <div className="settings-group-label">Altyazı</div>
+              <label>
+                <span>Önizleme boyutu</span>
+                <select
+                  aria-label="Altyazı önizleme boyutu"
+                  className="settings-inline-select"
+                  value={draft.subtitlePreviewSize ?? "Normal"}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      subtitlePreviewSize: event.target.value as NonNullable<
+                        ReleasePreferences["subtitlePreviewSize"]
+                      >,
+                    })
+                  }
+                >
+                  <option>Normal</option>
+                  <option>Büyük</option>
+                  <option>Çok büyük</option>
+                </select>
+              </label>
+              <label>
+                <span>Yüksek kontrastlı önizleme</span>
                 <input
                   type="checkbox"
                   checked={draft.subtitlePreviewContrast ?? true}
@@ -314,7 +360,7 @@ export default function ReleaseSettings({
                 />
               </label>
               <label>
-                <span>Altyazı dil/SDH etiketlerini koru</span>
+                <span>Dil / SDH etiketlerini koru</span>
                 <input
                   type="checkbox"
                   checked={draft.subtitleTags ?? true}
@@ -322,8 +368,9 @@ export default function ReleaseSettings({
                   onChange={(e) => setDraft({ ...draft, subtitleTags: e.target.checked })}
                 />
               </label>
+              <div className="settings-group-label">MKV</div>
               <label>
-                <span>Temizleme sonrası orijinal video yedeğini (.backup) sakla</span>
+                <span>Orijinal video yedeğini (.backup) sakla</span>
                 <input
                   type="checkbox"
                   checked={draft.mkvBackup ?? false}
@@ -332,52 +379,12 @@ export default function ReleaseSettings({
                 />
               </label>
               <label>
-                <span>MKV işlem günlüğü oluştur</span>
+                <span>İşlem günlüğü oluştur</span>
                 <input
                   type="checkbox"
                   checked={draft.mkvLog ?? true}
                   disabled={busy}
                   onChange={(e) => setDraft({ ...draft, mkvLog: e.target.checked })}
-                />
-              </label>
-              <label>
-                <span>İşlem bitince kaynak arşivler (.zip, .rar)</span>
-                <select
-                  aria-label="İşlem bitince kaynak arşivler (.zip, .rar)"
-                  style={{ width: "auto", minWidth: "160px", height: "28px", padding: "2px 8px", fontSize: "calc(12px * var(--font-scale))" }}
-                  value={
-                    !(draft.deleteSourceArchives ?? true)
-                      ? "keep"
-                      : (draft.archiveCleanupMode ?? "permanent") === "recycle"
-                        ? "recycle"
-                        : "permanent"
-                  }
-                  disabled={busy}
-                  onChange={(e) => {
-                    const mode = e.target.value;
-                    if (mode === "keep") {
-                      setDraft({ ...draft, deleteSourceArchives: false });
-                    } else {
-                      setDraft({
-                        ...draft,
-                        deleteSourceArchives: true,
-                        archiveCleanupMode: mode as "permanent" | "recycle",
-                      });
-                    }
-                  }}
-                >
-                  <option value="keep">Sakla (dokunma)</option>
-                  <option value="recycle">Çöp Kutusu'na gönder</option>
-                  <option value="permanent">Kalıcı olarak sil</option>
-                </select>
-              </label>
-              <label>
-                <span>Alt klasörleri tara</span>
-                <input
-                  type="checkbox"
-                  checked={draft.recursive ?? true}
-                  disabled={busy}
-                  onChange={(e) => setDraft({ ...draft, recursive: e.target.checked })}
                 />
               </label>
             </div>
