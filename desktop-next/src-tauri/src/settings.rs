@@ -246,6 +246,84 @@ pub fn clean_preferences(raw: &Value) -> AppPreferences {
     pref
 }
 
+/// Read `(delete_source_archives, archive_cleanup_mode)` from `Ayarlar/uygulama.json`.
+pub fn read_archive_cleanup_prefs(app_local_data: &Path) -> (bool, String) {
+    let path = app_local_data.join("Ayarlar").join("uygulama.json");
+    if !path.is_file() {
+        return (true, "permanent".to_owned());
+    }
+    let prefs = load_preferences(&path);
+    (prefs.delete_source_archives, prefs.archive_cleanup_mode)
+}
+
+/// Send a single file to the Windows Recycle Bin (no prompt, no error dialog).
+pub fn send_file_to_recycle_bin(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[repr(C)]
+        struct ShFileOpStructW {
+            hwnd: *mut core::ffi::c_void,
+            w_func: u32,
+            p_from: *const u16,
+            p_to: *const u16,
+            f_flags: u16,
+            f_any_operations_aborted: i32,
+            h_name_mappings: *mut core::ffi::c_void,
+            lpsz_progress_title: *const u16,
+        }
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn SHFileOperationW(lp_file_op: *mut ShFileOpStructW) -> i32;
+        }
+        const FO_DELETE: u32 = 3;
+        const FOF_SILENT: u16 = 0x0004;
+        const FOF_NOCONFIRMATION: u16 = 0x0010;
+        const FOF_ALLOWUNDO: u16 = 0x0040;
+        const FOF_NOERRORUI: u16 = 0x0400;
+        let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+        from.push(0);
+        from.push(0);
+        let mut op = ShFileOpStructW {
+            hwnd: std::ptr::null_mut(),
+            w_func: FO_DELETE,
+            p_from: from.as_ptr(),
+            p_to: std::ptr::null(),
+            f_flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            f_any_operations_aborted: 0,
+            h_name_mappings: std::ptr::null_mut(),
+            lpsz_progress_title: std::ptr::null(),
+        };
+        let code = unsafe { SHFileOperationW(&mut op) };
+        if code != 0 || op.f_any_operations_aborted != 0 {
+            return Err(std::io::Error::other(format!("SHFileOperationW failed: {code}")));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(path)
+    }
+}
+
+/// Remove a verified source archive according to the user's Settings preference.
+/// Returns `Ok(true)` if the archive was removed/recycled, `Ok(false)` if skipped.
+pub fn cleanup_source_archive_if_enabled(
+    path: &Path,
+    delete_enabled: bool,
+    mode: &str,
+) -> std::io::Result<bool> {
+    if !delete_enabled || !path.is_file() {
+        return Ok(false);
+    }
+    if mode == "recycle" {
+        send_file_to_recycle_bin(path)?;
+    } else {
+        fs::remove_file(path)?;
+    }
+    Ok(true)
+}
+
 /// Compute initial window dimensions matching `UygulamaAyarlari.py::startup_size()`.
 pub fn startup_window_size(pref: &AppPreferences, area_width: i64, area_height: i64) -> (i64, i64) {
     let (w, h) = match pref.window.as_str() {

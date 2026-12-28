@@ -341,33 +341,36 @@ export default function ReleaseSettings({
                 />
               </label>
               <label>
-                <span>İşlem bitince kaynak arşivleri temizle (.zip, .rar)</span>
-                <input
-                  type="checkbox"
-                  checked={draft.deleteSourceArchives ?? true}
+                <span>İşlem bitince kaynak arşivler (.zip, .rar)</span>
+                <select
+                  aria-label="İşlem bitince kaynak arşivler (.zip, .rar)"
+                  style={{ width: "auto", minWidth: "160px", height: "28px", padding: "2px 8px", fontSize: "calc(12px * var(--font-scale))" }}
+                  value={
+                    !(draft.deleteSourceArchives ?? true)
+                      ? "keep"
+                      : (draft.archiveCleanupMode ?? "permanent") === "recycle"
+                        ? "recycle"
+                        : "permanent"
+                  }
                   disabled={busy}
-                  onChange={(e) => setDraft({ ...draft, deleteSourceArchives: e.target.checked })}
-                />
-              </label>
-              {(draft.deleteSourceArchives ?? true) && (
-                <label>
-                  <span>Arşiv temizleme yöntemi</span>
-                  <select
-                    aria-label="Arşiv temizleme yöntemi"
-                    value={draft.archiveCleanupMode ?? "permanent"}
-                    disabled={busy}
-                    onChange={(e) =>
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    if (mode === "keep") {
+                      setDraft({ ...draft, deleteSourceArchives: false });
+                    } else {
                       setDraft({
                         ...draft,
-                        archiveCleanupMode: e.target.value as "permanent" | "recycle",
-                      })
+                        deleteSourceArchives: true,
+                        archiveCleanupMode: mode as "permanent" | "recycle",
+                      });
                     }
-                  >
-                    <option value="permanent">Kalıcı olarak sil</option>
-                    <option value="recycle">Çöp Kutusu'na gönder</option>
-                  </select>
-                </label>
-              )}
+                  }}
+                >
+                  <option value="keep">Sakla (dokunma)</option>
+                  <option value="recycle">Çöp Kutusu'na gönder</option>
+                  <option value="permanent">Kalıcı olarak sil</option>
+                </select>
+              </label>
               <label>
                 <span>Alt klasörleri tara</span>
                 <input

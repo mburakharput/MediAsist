@@ -4398,52 +4398,7 @@ fn cleanup_empty_dirs_under_root(root: &Path, dirs: &[PathBuf]) {
 }
 
 fn send_file_to_recycle_bin(path: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        #[repr(C)]
-        struct ShFileOpStructW {
-            hwnd: *mut core::ffi::c_void,
-            w_func: u32,
-            p_from: *const u16,
-            p_to: *const u16,
-            f_flags: u16,
-            f_any_operations_aborted: i32,
-            h_name_mappings: *mut core::ffi::c_void,
-            lpsz_progress_title: *const u16,
-        }
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn SHFileOperationW(lp_file_op: *mut ShFileOpStructW) -> i32;
-        }
-        const FO_DELETE: u32 = 3;
-        const FOF_SILENT: u16 = 0x0004;
-        const FOF_NOCONFIRMATION: u16 = 0x0010;
-        const FOF_ALLOWUNDO: u16 = 0x0040;
-        const FOF_NOERRORUI: u16 = 0x0400;
-        let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
-        from.push(0);
-        from.push(0);
-        let mut op = ShFileOpStructW {
-            hwnd: std::ptr::null_mut(),
-            w_func: FO_DELETE,
-            p_from: from.as_ptr(),
-            p_to: std::ptr::null(),
-            f_flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
-            f_any_operations_aborted: 0,
-            h_name_mappings: std::ptr::null_mut(),
-            lpsz_progress_title: std::ptr::null(),
-        };
-        let code = unsafe { SHFileOperationW(&mut op) };
-        if code != 0 || op.f_any_operations_aborted != 0 {
-            return Err(io::Error::other(format!("SHFileOperationW failed: {code}")));
-        }
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        fs::remove_file(path)
-    }
+    crate::settings::send_file_to_recycle_bin(path)
 }
 
 fn cleanup_completed_nested_archives(

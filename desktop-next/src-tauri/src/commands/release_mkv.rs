@@ -38,7 +38,7 @@ pub struct ReleaseMkvTools {
     next_id: AtomicU32,
     selected_files: Mutex<HashMap<u32, PathBuf>>,
     staged_srt: Mutex<HashMap<u32, (PathBuf, String)>>,
-    archive_roots: Mutex<HashMap<PathBuf, PathBuf>>,
+    archive_roots: Mutex<HashMap<PathBuf, (PathBuf, PathBuf)>>,
 }
 
 impl ReleaseMkvTools {
@@ -87,7 +87,7 @@ fn import_mkv_archive<R: Runtime>(
     };
     app.state::<ReleaseMkvTools>().archive_roots.lock()
         .map_err(|_| failure("Arşiv kaynak klasörü saklanamadı."))?
-        .insert(imported.folder.clone(), parent.to_path_buf());
+        .insert(imported.folder.clone(), (parent.to_path_buf(), archive.to_path_buf()));
     Ok(imported)
 }
 
@@ -1631,7 +1631,8 @@ fn map_export_err(err: ExportError) -> AppError {
 }
 
 #[tauri::command]
-pub async fn apply_release_mkv_remux(
+pub async fn apply_release_mkv_remux<R: Runtime>(
+    app: AppHandle<R>,
     file_id: u32,
     request: ReleaseRemuxRequest,
     confirmed: bool,
@@ -1641,6 +1642,12 @@ pub async fn apply_release_mkv_remux(
     if !confirmed {
         return Err(invalid("MKV remux işlemini başlatmak için açık onay gerekli."));
     }
+    let (delete_source_archives, archive_cleanup_mode) = app
+        .path()
+        .app_local_data_dir()
+        .ok()
+        .map(|d| crate::settings::read_archive_cleanup_prefs(&d))
+        .unwrap_or((true, "permanent".to_owned()));
     let mkv_dir = state.resolve_mkvtoolnix()?;
     let source = state.lookup_file(file_id)?;
     let archive_origin = state.archive_roots.lock()
@@ -1675,7 +1682,7 @@ pub async fn apply_release_mkv_remux(
     );
 
     let run_res = tauri::async_runtime::spawn_blocking(move || {
-        if let Some((_, destination)) = &archive_origin {
+        if let Some((_, (destination, _))) = &archive_origin {
             crate::file_safety::check_destination(destination, &file_name)
                 .map_err(|_| failure("Arşivin yanında aynı adlı dosya var veya hedef klasöre yazılamıyor."))?;
         }
@@ -1731,7 +1738,7 @@ pub async fn apply_release_mkv_remux(
         let remux_res = outcome.map_err(map_remux_err)?;
         let refreshed = inspect_mkvmerge(&mkv_dir, &root, &file_name, &AtomicBool::new(false))
             .map_err(|_| failure("Güncellenen MKV yeniden okunamadı."))?;
-        let output_path = if let Some((extracted, destination)) = archive_origin {
+        let output_path = if let Some((extracted, (destination, source_archive))) = archive_origin {
             let cancel = AtomicBool::new(false);
             let mut output = open_existing_file(&root, &file_name)
                 .map_err(|_| failure("Remux çıktısı okunamadı."))?;
@@ -1752,7 +1759,15 @@ pub async fn apply_release_mkv_remux(
                 .map_err(|_| failure(&format!("Remux çıktısı arşivin yanına taşınamadı. Geçici kaynak: {}", root.display())))?;
             let _ = fs::remove_file(root.join(journal));
             super::subtitle::prune_empty_pairing_extract(&extracted);
-            Some(destination.join(&file_name))
+            let final_out = destination.join(&file_name);
+            if final_out.is_file() {
+                let _ = crate::settings::cleanup_source_archive_if_enabled(
+                    &source_archive,
+                    delete_source_archives,
+                    &archive_cleanup_mode,
+                );
+            }
+            Some(final_out)
         } else {
             None
         };

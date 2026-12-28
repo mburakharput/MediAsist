@@ -479,6 +479,7 @@ struct EmbeddedSubtitleOrigin {
     lang: String,
     title: String,
     output_dir: Option<PathBuf>,
+    source_archive: Option<PathBuf>,
 }
 
 #[cfg(not(debug_assertions))]
@@ -625,6 +626,7 @@ fn collect_subtitles_in_dir_recursive(
 fn extract_embedded_subtitles_from_video(
     video: &Path,
     output_dir: Option<PathBuf>,
+    source_archive: Option<PathBuf>,
 ) -> Result<(Vec<(String, PathBuf)>, Vec<(PathBuf, EmbeddedSubtitleOrigin)>), AppError> {
     let ffmpeg_dir = crate::video_preview::discover_verified_tool_folder("ffmpeg", None)
         .ok_or_else(|| err_invalid("Medya dosyasındaki gömülü altyazıyı okumak için Bileşenler'den FFmpeg aracını doğrulayın."))?;
@@ -765,6 +767,7 @@ fn extract_embedded_subtitles_from_video(
                     lang,
                     title,
                     output_dir: output_dir.clone(),
+                    source_archive: source_archive.clone(),
                 },
             ));
             extracted.push((label, out_path));
@@ -786,6 +789,7 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     let mut subs: Vec<(String, PathBuf)> = Vec::new();
     let mut video: Option<PathBuf> = None;
     let mut archive_output_dir: Option<PathBuf> = None;
+    let mut source_archive_path: Option<PathBuf> = None;
 
     let extract_archive = |arch: &Path| -> Result<PathBuf, AppError> {
         let ext = arch
@@ -825,6 +829,7 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
             video = inv.entries.into_iter().map(|e| extracted.join(&e.relative)).find(|p| is_video_ext(p));
             if video.is_some() {
                 archive_output_dir = first.parent().map(Path::to_path_buf);
+                source_archive_path = Some(first.clone());
             }
         }
     } else {
@@ -847,6 +852,7 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
                     video = inv.entries.into_iter().map(|e| extracted.join(&e.relative)).find(|v| is_video_ext(v));
                     if video.is_some() {
                         archive_output_dir = p.parent().map(Path::to_path_buf);
+                        source_archive_path = Some(p.clone());
                     }
                 }
             } else if p.is_file() && is_subtitle_ext(p) {
@@ -868,7 +874,7 @@ fn collect_subtitle_sources_from_paths<R: tauri::Runtime>(
     let mut embedded_origins = Vec::new();
     if subs.is_empty() {
         if let Some(ref video_path) = video {
-            let (extracted, origins) = extract_embedded_subtitles_from_video(video_path, archive_output_dir)?;
+            let (extracted, origins) = extract_embedded_subtitles_from_video(video_path, archive_output_dir, source_archive_path)?;
             subs = extracted;
             embedded_origins = origins;
         } else {
@@ -1041,12 +1047,21 @@ pub struct EmbedStudioMkvResult {
 
 #[cfg(not(debug_assertions))]
 #[tauri::command]
-pub async fn embed_studio_subtitle_to_mkv(
+pub async fn embed_studio_subtitle_to_mkv<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     selection_id: u32,
     cues: Vec<Cue>,
     state: State<'_, SelectedSubtitle>,
     native_player: State<'_, crate::native_player::NativeVideoPlayerState>,
 ) -> Result<EmbedStudioMkvResult, AppError> {
+    let (delete_source_archives, archive_cleanup_mode) = {
+        use tauri::Manager;
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|d| crate::settings::read_archive_cleanup_prefs(&d))
+            .unwrap_or((true, "permanent".to_owned()))
+    };
     let selected_path = {
         let guard = state.selected.lock().map_err(|_| err_io("Dosya seçimi okunamadı."))?;
         guard
@@ -1205,6 +1220,15 @@ pub async fn embed_studio_subtitle_to_mkv(
             (candidate, false)
         };
 
+        if final_path.is_file()
+            && let Some(ref arch) = origin.source_archive
+        {
+            let _ = crate::settings::cleanup_source_archive_if_enabled(
+                arch,
+                delete_source_archives,
+                &archive_cleanup_mode,
+            );
+        }
         Ok(EmbedStudioMkvResult {
             output_path: final_path.to_string_lossy().into_owned(),
             replaced_in_place,
