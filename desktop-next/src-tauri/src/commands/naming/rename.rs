@@ -1576,7 +1576,7 @@ async fn prepare_plan_with_profiles(
                 let len = dest_root.join(&entry.target).as_os_str().to_string_lossy().chars().count();
                 format!("Hedef yol çok uzun ({len} krk). Sezon stilini 'S01' gibi daha kısa bir biçim yapın veya üst klasörü kısaltın.")
             } else if issues.contains(&PlanIssue::ExistingTarget) {
-                "Hedef konumda aynı adda bir dosya zaten var.".to_owned()
+                format!("Hedef konumda aynı adda bir dosya zaten var: {}", entry.target)
             } else if issues.contains(&PlanIssue::DuplicateTarget) {
                 "Birden fazla dosya aynı hedef adına denk geliyor.".to_owned()
             } else if issues.contains(&PlanIssue::MissingSource) {

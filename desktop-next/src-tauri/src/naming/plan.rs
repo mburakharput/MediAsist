@@ -75,7 +75,9 @@ pub fn check_rename_plan(root: &Path, entries: &[RenameEntry]) -> Vec<Vec<PlanIs
         match validate_parent(root, &target) {
             Err(error) => issues.push(error),
             Ok(()) => match inspect_existing(root, target_text) {
-                Ok(_) if source.as_ref().ok() != Some(&target) => issues.push(PlanIssue::ExistingTarget),
+                Ok(_) if source.as_ref().ok().and_then(|p| key(p)) != key(&target) => {
+                    issues.push(PlanIssue::ExistingTarget);
+                }
                 Ok(_) => {}
                 Err(ref error) if absent(error) => {}
                 Err(_) => issues.push(PlanIssue::UnsafeTarget),
