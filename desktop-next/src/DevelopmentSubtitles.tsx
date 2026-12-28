@@ -1,6 +1,6 @@
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Link2, PenLine, Save, Sparkles, X } from "lucide-react";
+import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Link2, PenLine, Save, Search, Sparkles, X } from "lucide-react";
 import {
   analyzeBatchAutoSync,
   analyzeSelectedAutoSync,
@@ -188,7 +188,7 @@ export default function DevelopmentSubtitles({
   const [pairDetails, setPairDetails] = useState(false);
   const [pairSelectedVideo, setPairSelectedVideo] = useState("");
   const [pairPreviewVideo, setPairPreviewVideo] = useState<StudioVideoPreviewDto>();
-  const [studioTab, setStudioTab] = useState<"Düzenleme" | "Eşleştirme" | "Senkron">("Düzenleme");
+  const [studioTab, setStudioTab] = useState<"Düzenleme" | "Eşleştirme" | "Senkron" | "Altyazı Bul">("Düzenleme");
   const [relative, setRelative] = useState("ornek.srt");
   const [compareRelative, setCompareRelative] = useState("kaynak.en.srt");
   const [videoRelative, setVideoRelative] = useState("Bölüm.mkv");
@@ -2096,7 +2096,7 @@ export default function DevelopmentSubtitles({
         {filePicker && (
           <div className="studio-tab-row">
             <nav className="archive-seg-tabs workspace-header-tabs" aria-label="Altyazı çalışma alanı">
-              {(["Düzenleme", "Senkron", "Eşleştirme"] as const).map((tab) => (
+              {(["Düzenleme", "Senkron", "Eşleştirme", "Altyazı Bul"] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -2107,7 +2107,7 @@ export default function DevelopmentSubtitles({
                   disabled={busy}
                   onClick={() => { setToolbarMenuOpen(false); setTimingToolsOpen(false); setStudioTab(tab); }}
                 >
-                  {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
+                  {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : tab === "Altyazı Bul" ? <Search size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
                 </button>
               ))}
             </nav>
@@ -2313,13 +2313,13 @@ export default function DevelopmentSubtitles({
       </div>
 
       <div ref={workScrollRef} className="studio-work-scroll">
-      {filePicker && active && studioTab !== "Eşleştirme" && (
+      {filePicker && active && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && (
         <NativeDrop hint={studioTab === "Senkron" ? "Zamanlamak için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın." : "Düzenlemek için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın."}
           action="Bırakılan altyazıyı aç" disabled={busy} hidden={Boolean(doc)}
           onChoose={(drop) => void handleOpen(drop.id)} />
       )}
 
-      {filePicker && !doc && studioTab !== "Eşleştirme" && (
+      {filePicker && !doc && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && (
         <div className="wire-studio-empty-grid">
           <div className="release-data-panel">
             <table>
@@ -2372,49 +2372,23 @@ export default function DevelopmentSubtitles({
           </div>
           {active && <NativeDrop hint="Bölüm numarasına göre eşleştirmek için video, altyazı, klasör, ZIP veya RAR bırakın."
             disabled={busy} hidden={Boolean(pairingPreview)} onChoose={(drop) => void handleAddPairingSources(drop.id)} />}
-          <div style={{ marginTop: 8, padding: "8px 10px 0", borderTop: "1px solid var(--border-subtle)", minWidth: 0, boxSizing: "border-box" }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
-              <strong style={{ fontSize: "calc(12px * var(--font-scale))", flexShrink: 0 }}>Altyazı bul</strong>
-              <input
-                type="text"
-                aria-label="OpenSubtitles arama"
-                placeholder="Dizi / film veya bölüm adı (ör. Chernobyl S01E01)"
-                value={osQuery}
-                disabled={osBusy}
-                style={{ flex: "1 1 140px", minWidth: 0, height: 28, padding: "2px 8px", boxSizing: "border-box" }}
-                onChange={(e) => setOsQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && osQuery.trim()) {
-                    e.preventDefault();
-                    setOsBusy(true);
-                    setOsNotice(undefined);
-                    void searchOpenSubtitles(osQuery, osLang)
-                      .then((rows) => {
-                        setOsResults(rows);
-                        if (rows.length === 0) setOsNotice("Sonuç bulunamadı.");
-                      })
-                      .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız."))
-                      .finally(() => setOsBusy(false));
-                  }
-                }}
-              />
-              <select
-                aria-label="OpenSubtitles dili"
-                value={osLang}
-                disabled={osBusy}
-                style={{ height: 28, padding: "2px 6px" }}
-                onChange={(e) => setOsLang(e.target.value)}
-              >
-                <option value="tr">Türkçe</option>
-                <option value="en">İngilizce</option>
-                <option value="de">Almanca</option>
-                <option value="fr">Fransızca</option>
-                <option value="es">İspanyolca</option>
-              </select>
-              <button
-                type="button"
-                disabled={osBusy || !osQuery.trim()}
-                onClick={() => {
+        </section>
+      )}
+
+      {filePicker && studioTab === "Altyazı Bul" && (
+        <section className="release-data-panel studio-subpanel" aria-label="Çevrimiçi altyazı arama" style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
+            <input
+              type="text"
+              aria-label="OpenSubtitles arama"
+              placeholder="Dizi / film veya bölüm adı (ör. Chernobyl S01E01)"
+              value={osQuery}
+              disabled={osBusy}
+              style={{ flex: "1 1 200px", minWidth: 0, height: 32, padding: "2px 10px", boxSizing: "border-box" }}
+              onChange={(e) => setOsQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && osQuery.trim()) {
+                  e.preventDefault();
                   setOsBusy(true);
                   setOsNotice(undefined);
                   void searchOpenSubtitles(osQuery, osLang)
@@ -2424,89 +2398,134 @@ export default function DevelopmentSubtitles({
                     })
                     .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız."))
                     .finally(() => setOsBusy(false));
-                }}
-              >
-                Ara
-              </button>
-              {(() => {
-                const unmatchedVideos = pairingPreview
-                  ? pairingPreview.rows
-                      .filter((r) => !r.sourceName && Boolean(r.videoName))
-                      .map((r) => r.videoName as string)
-                  : [];
-                if (unmatchedVideos.length === 0) return null;
-                return (
+                }
+              }}
+            />
+            <select
+              aria-label="OpenSubtitles dili"
+              value={osLang}
+              disabled={osBusy}
+              style={{ height: 32, padding: "2px 8px" }}
+              onChange={(e) => setOsLang(e.target.value)}
+            >
+              <option value="tr">Türkçe</option>
+              <option value="en">İngilizce</option>
+              <option value="de">Almanca</option>
+              <option value="fr">Fransızca</option>
+              <option value="es">İspanyolca</option>
+            </select>
+            <button
+              type="button"
+              className="release-primary"
+              disabled={osBusy || !osQuery.trim()}
+              style={{ height: 32, padding: "0 12px" }}
+              onClick={() => {
+                setOsBusy(true);
+                setOsNotice(undefined);
+                void searchOpenSubtitles(osQuery, osLang)
+                  .then((rows) => {
+                    setOsResults(rows);
+                    if (rows.length === 0) setOsNotice("Sonuç bulunamadı.");
+                  })
+                  .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız."))
+                  .finally(() => setOsBusy(false));
+              }}
+            >
+              Ara
+            </button>
+            {(() => {
+              const unmatchedVideos = pairingPreview
+                ? pairingPreview.rows
+                    .filter((r) => !r.sourceName && Boolean(r.videoName))
+                    .map((r) => r.videoName as string)
+                : [];
+              if (unmatchedVideos.length === 0) return null;
+              return (
+                <button
+                  type="button"
+                  disabled={osBusy || busy}
+                  style={{ height: 32, padding: "0 10px" }}
+                  title="Eşleştirme listesindeki eksik bölümler için en uygun altyazıyı indirip videoların yanına ve eşleştirme listesine ekler."
+                  onClick={() => {
+                    setOsBusy(true);
+                    setOsNotice(`${unmatchedVideos.length} bölüm için altyazı aranıyor ve indiriliyor…`);
+                    void downloadOpenSubtitlesForPairing(unmatchedVideos, osLang)
+                      .then(async (res) => {
+                        const parts: string[] = [];
+                        if (res.downloaded > 0) parts.push(`${res.downloaded} indirildi ve eklendi`);
+                        if (res.skipped > 0) parts.push(`${res.skipped} zaten mevcut (eklendi)`);
+                        if (res.notFound.length > 0) parts.push(`${res.notFound.length} bulunamadı`);
+                        if (res.errors.length > 0) parts.push(`Hata: ${res.errors[0]}`);
+                        setOsNotice(parts.join(" · ") || "İşlem tamamlandı.");
+                        if (res.downloaded > 0 || res.skipped > 0) {
+                          await handlePreviewPairing(false);
+                        }
+                      })
+                      .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Toplu indirme başarısız."))
+                      .finally(() => setOsBusy(false));
+                  }}
+                >
+                  Hepsini bul ve ekle ({unmatchedVideos.length})
+                </button>
+              );
+            })()}
+          </div>
+          {osResults.length > 0 ? (
+            <div style={{ display: "grid", gap: 5, maxHeight: "55vh", overflowY: "auto" }}>
+              {osResults.slice(0, 30).map((hit) => (
+                <div
+                  key={hit.fileId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "6px 10px",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: 7,
+                    fontSize: "calc(12px * var(--font-scale))",
+                  }}
+                >
+                  <div style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <strong>{hit.release || hit.fileName}</strong>
+                    <span style={{ color: "var(--text-muted)" }}> · {hit.language.toUpperCase()} · {hit.downloadCount} indirme{hit.hearingImpaired ? " · SDH" : ""}</span>
+                  </div>
                   <button
                     type="button"
-                    className="release-primary"
-                    disabled={osBusy || busy}
-                    title="Eşleşmeyen tüm bölümler için en uygun altyazıyı indirip videoların yanına ve eşleştirme listesine ekler."
+                    disabled={osBusy}
+                    style={{ flexShrink: 0, height: 26, padding: "0 10px" }}
                     onClick={() => {
                       setOsBusy(true);
-                      setOsNotice(`${unmatchedVideos.length} bölüm için altyazı aranıyor ve indiriliyor…`);
-                      void downloadOpenSubtitlesForPairing(unmatchedVideos, osLang)
-                        .then(async (res) => {
-                          const parts: string[] = [];
-                          if (res.downloaded > 0) parts.push(`${res.downloaded} indirildi ve eklendi`);
-                          if (res.skipped > 0) parts.push(`${res.skipped} zaten mevcut (eklendi)`);
-                          if (res.notFound.length > 0) parts.push(`${res.notFound.length} bulunamadı`);
-                          if (res.errors.length > 0) parts.push(`Hata: ${res.errors[0]}`);
-                          setOsNotice(parts.join(" · ") || "İşlem tamamlandı.");
-                          if (res.downloaded > 0 || res.skipped > 0) {
-                            await handlePreviewPairing(false);
-                          }
-                        })
-                        .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Toplu indirme başarısız."))
+                      setOsNotice(undefined);
+                      void downloadOpenSubtitlesSubtitle(hit.fileId, hit.fileName)
+                        .then((savedPath) => setOsNotice(`Kaydedildi: ${savedPath}`))
+                        .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "İndirme başarısız."))
                         .finally(() => setOsBusy(false));
                     }}
                   >
-                    Hepsini bul ve ekle ({unmatchedVideos.length})
+                    İndir
                   </button>
-                );
-              })()}
+                </div>
+              ))}
             </div>
-            {osNotice && <div style={{ marginTop: 6, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>{osNotice}</div>}
-            {osResults.length > 0 && (
-              <div style={{ marginTop: 8, display: "grid", gap: 4, maxHeight: 200, overflowY: "auto" }}>
-                {osResults.slice(0, 12).map((hit) => (
-                  <div
-                    key={hit.fileId}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "4px 8px",
-                      border: "1px solid var(--border-subtle)",
-                      borderRadius: 6,
-                      fontSize: "calc(11.5px * var(--font-scale))",
-                    }}
-                  >
-                    <div style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      <strong>{hit.release || hit.fileName}</strong>
-                      <span style={{ color: "var(--text-muted)" }}> · {hit.language.toUpperCase()} · {hit.downloadCount} indirme{hit.hearingImpaired ? " · SDH" : ""}</span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={osBusy}
-                      style={{ flexShrink: 0, height: 24, padding: "0 8px" }}
-                      onClick={() => {
-                        setOsBusy(true);
-                        setOsNotice(undefined);
-                        void downloadOpenSubtitlesSubtitle(hit.fileId, hit.fileName)
-                          .then((savedPath) => setOsNotice(`Kaydedildi: ${savedPath}`))
-                          .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "İndirme başarısız."))
-                          .finally(() => setOsBusy(false));
-                      }}
-                    >
-                      İndir
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          ) : (
+            <p className="operation-hint" style={{ margin: 0 }}>
+              OpenSubtitles üzerinden dizi, film veya bölüm adı yazarak altyazı arayabilir; Eşleştirme sekmesindeki eksik bölümler için tek tıkla indirebilirsiniz.
+            </p>
+          )}
         </section>
+      )}
+
+      {filePicker && osNotice && (
+        <FeedbackNotice
+          as="div"
+          role="status"
+          tone={osNotice.startsWith("Hata:") || osNotice.includes("başarısız") ? "error" : osBusy ? "progress" : undefined}
+          dismissLabel="Altyazı arama bildirimini kapat"
+          onDismiss={() => setOsNotice(undefined)}
+        >
+          {osNotice}
+        </FeedbackNotice>
       )}
 
       {filePicker && studioTab === "Eşleştirme" && pairingNotice && (
