@@ -38,6 +38,8 @@ import {
   searchOpenSubtitles,
   downloadOpenSubtitlesSubtitle,
   downloadOpenSubtitlesForPairing,
+  searchTmdbPosters,
+  fetchTmdbPosterPreview,
   type OpenSubtitlesResultDto,
   saveStudioDraftSession,
   seekStudioPreviewVideo,
@@ -342,6 +344,7 @@ export default function DevelopmentSubtitles({
   const [osResults, setOsResults] = useState<OpenSubtitlesResultDto[]>([]);
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
+  const [osPoster, setOsPoster] = useState<{ title: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string }>();
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
   const [pairKeepForced, setPairKeepForced] = useState(true);
@@ -1419,6 +1422,57 @@ export default function DevelopmentSubtitles({
     }
   }
 
+  async function runOpenSubtitlesSearch(rawQuery: string, preferSeries?: boolean) {
+    const q = rawQuery.trim();
+    if (!q) return;
+    setOsBusy(true);
+    setOsNotice(`${q} için altyazı aranıyor…`);
+    const looksSeries = preferSeries ?? /\bS\d{1,2}E\d{1,3}\b/i.test(q);
+    const primaryKind: "Dizi" | "Film" = looksSeries ? "Dizi" : "Film";
+    const secondaryKind: "Dizi" | "Film" = looksSeries ? "Film" : "Dizi";
+    void searchTmdbPosters(q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim(), primaryKind)
+      .then(async (hits) => {
+        let kind: "Dizi" | "Film" = primaryKind;
+        let list = hits;
+        if (list.length === 0) {
+          list = await searchTmdbPosters(q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim(), secondaryKind);
+          kind = secondaryKind;
+        }
+        const first = list[0];
+        if (!first) {
+          setOsPoster(undefined);
+          return;
+        }
+        let image: string | undefined;
+        if (first.posterPath) {
+          try {
+            image = await fetchTmdbPosterPreview(first.posterPath);
+          } catch {
+            image = undefined;
+          }
+        }
+        setOsPoster({
+          title: first.title,
+          year: first.year,
+          kind,
+          overview: first.overview,
+          image,
+        });
+      })
+      .catch(() => {
+        setOsPoster(undefined);
+      });
+    try {
+      const rows = await searchOpenSubtitles(q, osLang);
+      setOsResults(rows);
+      setOsNotice(rows.length === 0 ? `"${q}" için sonuç bulunamadı.` : `${q} · ${rows.length} sonuç bulundu.`);
+    } catch (err) {
+      setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız.");
+    } finally {
+      setOsBusy(false);
+    }
+  }
+
   async function handlePreviewPairing(
     pickNewFolder: boolean,
     nextManual = pairManualMap,
@@ -1442,6 +1496,7 @@ export default function DevelopmentSubtitles({
         if (clearSources) {
           setOsQuery("");
           setOsResults([]);
+          setOsPoster(undefined);
           setOsNotice(undefined);
         }
       } else {
@@ -1449,6 +1504,10 @@ export default function DevelopmentSubtitles({
         const suggested = deriveOpenSubtitlesQuery(preview.videos);
         if (suggested) {
           setOsQuery((cur) => (cur.trim() ? cur : suggested));
+          if (studioTab === "Altyazı Bul") {
+            const hasEpisodePattern = preview.videos.some((v) => /S\d{1,2}E\d{1,3}/i.test(v));
+            void runOpenSubtitlesSearch(suggested, hasEpisodePattern);
+          }
         }
       }
       if (pickNewFolder || clearSources) {
@@ -2529,15 +2588,7 @@ export default function DevelopmentSubtitles({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && osQuery.trim()) {
                   e.preventDefault();
-                  setOsBusy(true);
-                  setOsNotice(undefined);
-                  void searchOpenSubtitles(osQuery, osLang)
-                    .then((rows) => {
-                      setOsResults(rows);
-                      if (rows.length === 0) setOsNotice("Sonuç bulunamadı.");
-                    })
-                    .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız."))
-                    .finally(() => setOsBusy(false));
+                  void runOpenSubtitlesSearch(osQuery);
                 }
               }}
             />
@@ -2560,19 +2611,29 @@ export default function DevelopmentSubtitles({
               disabled={osBusy || !osQuery.trim()}
               style={{ height: 32, padding: "0 12px" }}
               onClick={() => {
-                setOsBusy(true);
-                setOsNotice(undefined);
-                void searchOpenSubtitles(osQuery, osLang)
-                  .then((rows) => {
-                    setOsResults(rows);
-                    if (rows.length === 0) setOsNotice("Sonuç bulunamadı.");
-                  })
-                  .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız."))
-                  .finally(() => setOsBusy(false));
+                void runOpenSubtitlesSearch(osQuery);
               }}
             >
               Ara
             </button>
+            {(osQuery || osPoster || osResults.length > 0 || pairingPreview) && (
+              <button
+                type="button"
+                disabled={osBusy || busy}
+                style={{ height: 32, padding: "0 10px" }}
+                onClick={() => {
+                  setOsQuery("");
+                  setOsPoster(undefined);
+                  setOsResults([]);
+                  setOsNotice(undefined);
+                  if (pairingPreview) {
+                    void handlePreviewPairing(false, {}, undefined, undefined, true);
+                  }
+                }}
+              >
+                Temizle
+              </button>
+            )}
             {(() => {
               const unmatchedVideos = pairingPreview
                 ? pairingPreview.rows
@@ -2610,8 +2671,44 @@ export default function DevelopmentSubtitles({
               );
             })()}
           </div>
+          {osPoster && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-card-alt)",
+              }}
+            >
+              {osPoster.image && (
+                <img
+                  src={osPoster.image}
+                  alt={osPoster.title}
+                  style={{ width: 48, height: 72, objectFit: "cover", borderRadius: 5, flexShrink: 0 }}
+                />
+              )}
+              <div style={{ minWidth: 0, display: "grid", gap: 3 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "calc(13.5px * var(--font-scale))" }}>
+                    {osPoster.title}{osPoster.year ? ` (${osPoster.year})` : ""}
+                  </strong>
+                  <span style={{ fontSize: "calc(11px * var(--font-scale))", padding: "1px 6px", borderRadius: 999, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+                    {osPoster.kind}
+                  </span>
+                </div>
+                {osPoster.overview && (
+                  <p style={{ margin: 0, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                    {osPoster.overview}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           {osResults.length > 0 ? (
-            <div style={{ display: "grid", gap: 5, maxHeight: "55vh", overflowY: "auto" }}>
+            <div style={{ display: "grid", gap: 5, maxHeight: "calc(100vh - 210px)", overflowY: "auto", paddingRight: 2 }}>
               {osResults.slice(0, 30).map((hit) => (
                 <div
                   key={hit.fileId}

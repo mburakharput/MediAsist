@@ -11242,8 +11242,19 @@ progress.metric-bar-track::-webkit-progress-value {
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-header-actions,
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-columns,
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-aux-card,
-.release-studio[data-studio-tab="Altyazı Bul"] .release-studio-footer {
+.release-studio[data-studio-tab="Altyazı Bul"] .release-studio-footer,
+.release-studio[data-studio-tab="Eşleştirme"] .studio-columns,
+.release-studio[data-studio-tab="Eşleştirme"] .studio-aux-card {
   display: none !important;
+}
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-header-bar {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-work-scroll {
+  margin-top: 0;
+  padding-top: 6px;
 }
 
 /* Show "Taslak yükle" label consistently in both Düzenleme and Senkron tabs */

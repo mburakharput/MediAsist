@@ -3542,9 +3542,15 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
         }
         let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
             .map_err(|_| err_io("OpenSubtitles yanıtı okunamadı."))?;
-        let mut results = Vec::new();
+        let query_tokens: Vec<String> = trimmed
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|t| t.len() >= 2)
+            .map(str::to_owned)
+            .collect();
+        let mut scored: Vec<((i32, i64), OpenSubtitlesResultDto)> = Vec::new();
         if let Some(items) = parsed["data"].as_array() {
-            for item in items.iter().take(25) {
+            for item in items {
                 let attrs = &item["attributes"];
                 let Some(file) = attrs["files"].as_array().and_then(|arr| arr.first()) else {
                     continue;
@@ -3556,17 +3562,76 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                     .as_str()
                     .unwrap_or("altyazi.srt")
                     .to_owned();
-                results.push(OpenSubtitlesResultDto {
-                    file_id,
-                    file_name,
-                    language: attrs["language"].as_str().unwrap_or(lang).to_owned(),
-                    release: attrs["release"].as_str().unwrap_or("").to_owned(),
-                    download_count: attrs["download_count"].as_i64().unwrap_or(0),
-                    fps: attrs["fps"].as_f64().unwrap_or(0.0),
-                    hearing_impaired: attrs["hearing_impaired"].as_bool().unwrap_or(false),
-                });
+                let raw_release = attrs["release"].as_str().unwrap_or("").trim();
+                let fd = &attrs["feature_details"];
+                let fd_title = fd["parent_title"]
+                    .as_str()
+                    .or_else(|| fd["title"].as_str())
+                    .or_else(|| fd["movie_name"].as_str())
+                    .unwrap_or("")
+                    .trim();
+                let fd_year = fd["year"].as_i64().filter(|y| *y > 1800);
+                let fd_season = fd["season_number"].as_i64().filter(|s| *s > 0);
+                let fd_episode = fd["episode_number"].as_i64().filter(|e| *e > 0);
+                let mut label_parts: Vec<String> = Vec::new();
+                if !fd_title.is_empty() {
+                    if let (Some(s), Some(e)) = (fd_season, fd_episode) {
+                        label_parts.push(format!("{fd_title} S{s:02}E{e:02}"));
+                    } else if let Some(y) = fd_year {
+                        label_parts.push(format!("{fd_title} ({y})"));
+                    } else {
+                        label_parts.push(fd_title.to_owned());
+                    }
+                }
+                let looks_like_comment = raw_release.to_lowercase().contains("çevir")
+                    || raw_release.to_lowercase().contains("iyi seyir")
+                    || raw_release.to_lowercase().contains("teşekkür")
+                    || raw_release.contains("!!!");
+                if !raw_release.is_empty() && !looks_like_comment && raw_release.len() <= 90 {
+                    if label_parts.is_empty()
+                        || !label_parts[0].to_ascii_lowercase().contains(&raw_release.to_ascii_lowercase())
+                    {
+                        label_parts.push(raw_release.to_owned());
+                    }
+                }
+                let release = if label_parts.is_empty() {
+                    file_name.clone()
+                } else {
+                    label_parts.join(" · ")
+                };
+                let haystack = format!("{fd_title} {file_name} {raw_release}").to_ascii_lowercase();
+                let matched_tokens = query_tokens
+                    .iter()
+                    .filter(|t| haystack.contains(t.as_str()))
+                    .count() as i32;
+                let exact_bonus = if !fd_title.is_empty()
+                    && fd_title.to_ascii_lowercase() == trimmed.to_ascii_lowercase()
+                {
+                    50
+                } else if !fd_title.is_empty()
+                    && fd_title.to_ascii_lowercase().contains(&trimmed.to_ascii_lowercase())
+                {
+                    20
+                } else {
+                    0
+                };
+                let dl = attrs["download_count"].as_i64().unwrap_or(0);
+                scored.push((
+                    (exact_bonus + matched_tokens * 10, dl),
+                    OpenSubtitlesResultDto {
+                        file_id,
+                        file_name,
+                        language: attrs["language"].as_str().unwrap_or(lang).to_owned(),
+                        release,
+                        download_count: dl,
+                        fps: attrs["fps"].as_f64().unwrap_or(0.0),
+                        hearing_impaired: attrs["hearing_impaired"].as_bool().unwrap_or(false),
+                    },
+                ));
             }
         }
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        let results: Vec<OpenSubtitlesResultDto> = scored.into_iter().take(30).map(|(_, r)| r).collect();
         Ok(results)
     })
     .await

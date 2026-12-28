@@ -137,6 +137,8 @@ export default function TranslationConnectionModal({
         if (idx > 0 && idx < apiKey.length - 1) {
           region = apiKey.slice(idx + 1).trim();
           apiKey = apiKey.slice(0, idx).trim();
+        } else if (msRegionDraft.trim()) {
+          region = msRegionDraft.trim();
         }
       }
       const next = await setTranslationSessionKey(targetProvider, apiKey, region);
