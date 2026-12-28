@@ -2028,6 +2028,13 @@ export default function DevelopmentSubtitles({
                         </button>
                         <button
                           type="button"
+                          disabled={busy || translateBusy || undoStack.length === 0}
+                          onClick={handleUndo}
+                        >
+                          Geri al
+                        </button>
+                        <button
+                          type="button"
                           disabled={busy || translateBusy}
                           onClick={() => { setTranslatePreview(""); setAuxTab(""); }}
                         >
@@ -2493,7 +2500,24 @@ export default function DevelopmentSubtitles({
 
       {filePicker && studioTab === "Altyazı Bul" && (
         <section className="release-data-panel studio-subpanel" aria-label="Çevrimiçi altyazı arama" style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
+          {active && (
+            <NativeDrop
+              hint="Altyazı aramak için video, klasör, ZIP veya RAR bırakın."
+              disabled={busy || osBusy}
+              hidden={osResults.length > 0}
+              onChoose={(drop) => void handleAddPairingSources(drop.id)}
+            />
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
+            <button
+              type="button"
+              className="release-primary"
+              disabled={busy || osBusy}
+              style={{ height: 32, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}
+              onClick={() => void handleAddPairingSources()}
+            >
+              <FilePlus2 size={14} aria-hidden="true" /> Kaynak ekle
+            </button>
             <input
               type="text"
               aria-label="OpenSubtitles arama"

@@ -1,12 +1,28 @@
 import { FeedbackNotice } from "./FeedbackNotice";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import {
   clearTranslationSessionKey,
+  loadReleaseServiceKeys,
+  revealReleaseServiceKey,
   setTranslationSessionKey,
+  type ReleaseService,
+  type ServiceKeyStatus,
   type TranslationProviderId,
   type TranslationSessionStatusDto,
 } from "./services/native";
+
+const SETTINGS_SERVICE_MAP: Record<TranslationProviderId, ReleaseService> = {
+  gemini: "google",
+  microsoft_translator: "microsoft",
+  deepl: "deepl",
+};
+
+const PROVIDER_LABELS: Record<TranslationProviderId, string> = {
+  gemini: "Gemini",
+  microsoft_translator: "Microsoft Translator",
+  deepl: "DeepL",
+};
 
 interface Props {
   open: boolean;
@@ -47,8 +63,26 @@ export default function TranslationConnectionModal({
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [storedKeys, setStoredKeys] = useState<Partial<Record<ReleaseService, ServiceKeyStatus>>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    loadReleaseServiceKeys()
+      .then((res) => {
+        if (active) setStoredKeys(res);
+      })
+      .catch(() => {
+        // Ignore if unavailable in tests
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   if (!open) return null;
+
+  const isStoredForSelected = storedKeys[SETTINGS_SERVICE_MAP[provider]] === "stored";
 
   const currentKey =
     provider === "gemini" ? geminiDraft : provider === "deepl" ? deeplDraft : msKeyDraft;
@@ -83,6 +117,30 @@ export default function TranslationConnectionModal({
         next,
         `${providerLabel} anahtarı yalnız bu oturum için bellekte tutuldu.`,
       );
+      onClose();
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUseStoredKey(targetProvider: TranslationProviderId) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const raw = await revealReleaseServiceKey(SETTINGS_SERVICE_MAP[targetProvider]);
+      let apiKey = raw.trim();
+      let region: string | undefined;
+      if (targetProvider === "microsoft_translator") {
+        const idx = apiKey.lastIndexOf("@");
+        if (idx > 0 && idx < apiKey.length - 1) {
+          region = apiKey.slice(idx + 1).trim();
+          apiKey = apiKey.slice(0, idx).trim();
+        }
+      }
+      const next = await setTranslationSessionKey(targetProvider, apiKey, region);
+      onUpdated(next, `${PROVIDER_LABELS[targetProvider]} anahtarı Ayarlar'dan etkinleştirildi.`);
       onClose();
     } catch (err) {
       setError(extractError(err));
@@ -138,7 +196,7 @@ export default function TranslationConnectionModal({
           <FeedbackNotice role="status" className="studio-modal-active">
             Etkin oturum sağlayıcısı:{" "}
             <strong>
-              {sessionStatus.provider === "gemini" ? "Gemini" : "Microsoft Translator"}
+              {sessionStatus.provider ? PROVIDER_LABELS[sessionStatus.provider] : "—"}
               {sessionStatus.hasRegion ? " (Bölge tanımlı)" : ""}
             </strong>
           </FeedbackNotice>
@@ -157,7 +215,7 @@ export default function TranslationConnectionModal({
                   setError(undefined);
                 }}
               />{" "}
-              Gemini
+              Gemini{storedKeys.google === "stored" && <span title="Ayarlarda kayıtlı" style={{ color: "var(--good)", marginLeft: 4 }}>✓</span>}
             </label>
             <label>
               <input
@@ -169,7 +227,7 @@ export default function TranslationConnectionModal({
                   setError(undefined);
                 }}
               />{" "}
-              Microsoft Translator
+              Microsoft Translator{storedKeys.microsoft === "stored" && <span title="Ayarlarda kayıtlı" style={{ color: "var(--good)", marginLeft: 4 }}>✓</span>}
             </label>
             <label>
               <input
@@ -181,9 +239,18 @@ export default function TranslationConnectionModal({
                   setError(undefined);
                 }}
               />{" "}
-              DeepL
+              DeepL{storedKeys.deepl === "stored" && <span title="Ayarlarda kayıtlı" style={{ color: "var(--good)", marginLeft: 4 }}>✓</span>}
             </label>
           </fieldset>
+
+          {isStoredForSelected && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px", borderRadius: 7, border: "1px solid var(--border-subtle)", background: "var(--bg-card-alt)", fontSize: "calc(12px * var(--font-scale))" }}>
+              <span><strong>{PROVIDER_LABELS[provider]}</strong> anahtarı Ayarlar'da kayıtlı.</span>
+              <button type="button" className="release-primary" disabled={busy} onClick={() => void handleUseStoredKey(provider)}>
+                Ayarlardan kullan
+              </button>
+            </div>
+          )}
 
           <div className="studio-secret-row">
             <label htmlFor="translation-api-key">API Anahtarı</label>
