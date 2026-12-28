@@ -296,7 +296,16 @@ fn translate_via_gemini(
         "gemini-2.0-flash",
         "gemini-flash-latest",
     ];
-    let lang = if target_lang.trim().is_empty() { "Turkish" } else { target_lang.trim() };
+    let lang_lower = target_lang.trim().to_ascii_lowercase();
+    let lang = match lang_lower.as_str() {
+        "" | "tr" | "tur" | "turkish" => "Turkish",
+        "en" | "eng" | "english" => "English",
+        "de" | "ger" | "deu" | "german" => "German",
+        "fr" | "fre" | "fra" | "french" => "French",
+        "es" | "spa" | "spanish" => "Spanish",
+        "it" | "ita" | "italian" => "Italian",
+        other => other,
+    };
     let prompt = format!(
         "Translate the following JSON array of subtitle strings into {lang}. \
          Preserve line breaks (\\n) and any subtitle tags (<i>, </i>, <b>, {{\"\\an8\"}}, etc.). \
@@ -315,6 +324,7 @@ fn translate_via_gemini(
     ];
 
     let mut last_status = 404u16;
+    let mut last_detail = String::new();
     let mut ok_body: Option<Vec<u8>> = None;
     for model in MODELS {
         let url = format!(
@@ -328,19 +338,38 @@ fn translate_via_gemini(
             20_000,
             2 * 1024 * 1024,
         )?;
-        if matches!(resp.status, 400 | 401 | 403) {
-            return Err("Gemini API anahtarı geçersiz veya yetkisiz.".to_owned());
-        }
         if resp.status == 200 {
             ok_body = Some(resp.body);
             break;
         }
         last_status = resp.status;
-        if resp.status != 404 {
-            return Err(format!("Gemini API HTTP {} döndürdü.", resp.status));
+        if let Ok(err_json) = serde_json::from_slice::<serde_json::Value>(&resp.body)
+            && let Some(msg) = err_json["error"]["message"].as_str()
+        {
+            last_detail = msg.to_owned();
+        }
+        if matches!(resp.status, 401 | 403) {
+            return Err(if last_detail.is_empty() {
+                "Gemini API anahtarı geçersiz veya yetkisiz.".to_owned()
+            } else {
+                format!("Gemini API yetki hatası: {last_detail}")
+            });
+        }
+        if resp.status == 400 && !last_detail.to_ascii_lowercase().contains("model") {
+            return Err(if last_detail.is_empty() {
+                "Gemini API isteği reddetti (HTTP 400).".to_owned()
+            } else {
+                format!("Gemini API HTTP 400: {last_detail}")
+            });
         }
     }
-    let body = ok_body.ok_or_else(|| format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı)."))?;
+    let body = ok_body.ok_or_else(|| {
+        if last_detail.is_empty() {
+            format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı).")
+        } else {
+            format!("Gemini API HTTP {last_status}: {last_detail}")
+        }
+    })?;
     let parsed: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| "Gemini yanıtı çözümlenemedi.".to_owned())?;
     let raw_text = parsed["candidates"]
@@ -350,15 +379,15 @@ fn translate_via_gemini(
         .and_then(|p| p.first())
         .and_then(|p| p["text"].as_str())
         .ok_or_else(|| "Gemini çeviri çıktısı boş döndü.".to_owned())?;
-    let cleaned = raw_text
-        .trim()
-        .strip_prefix("```json")
-        .or_else(|| raw_text.trim().strip_prefix("```"))
-        .unwrap_or(raw_text.trim())
-        .trim()
-        .strip_suffix("```")
-        .unwrap_or(raw_text.trim())
-        .trim();
+    let mut cleaned = raw_text.trim();
+    if let Some(rest) = cleaned.strip_prefix("```json") {
+        cleaned = rest.trim();
+    } else if let Some(rest) = cleaned.strip_prefix("```") {
+        cleaned = rest.trim();
+    }
+    if let Some(rest) = cleaned.strip_suffix("```") {
+        cleaned = rest.trim();
+    }
     let arr: Vec<String> = serde_json::from_str(cleaned)
         .map_err(|_| "Gemini JSON dizisi çözümlenemedi.".to_owned())?;
     Ok(arr)

@@ -11254,7 +11254,19 @@ progress.metric-bar-track::-webkit-progress-value {
 }
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-work-scroll {
   margin-top: 0;
-  padding-top: 6px;
+  padding-top: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.release-studio .studio-tab-row > .workspace-header-tabs {
+  gap: 2px;
+}
+.release-studio .studio-tab-row > .workspace-header-tabs button {
+  padding-inline: 7px;
+  font-size: calc(12px * var(--font-scale));
 }
 
 /* Show "Taslak yükle" label consistently in both Düzenleme and Senkron tabs */

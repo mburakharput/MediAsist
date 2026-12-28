@@ -58,7 +58,13 @@ export default function TranslationConnectionModal({
   // Separate in-memory drafts per provider while dialog is open (`docs/CEVIRI_BAGLANTISI.md`)
   const [geminiDraft, setGeminiDraft] = useState("");
   const [msKeyDraft, setMsKeyDraft] = useState("");
-  const [msRegionDraft, setMsRegionDraft] = useState("");
+  const [msRegionDraft, setMsRegionDraft] = useState(() => {
+    try {
+      return window.localStorage.getItem("mediasist.ms_region") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [deeplDraft, setDeeplDraft] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -112,6 +118,13 @@ export default function TranslationConnectionModal({
     setBusy(true);
     setError(undefined);
     try {
+      if (provider === "microsoft_translator" && msRegionDraft.trim()) {
+        try {
+          window.localStorage.setItem("mediasist.ms_region", msRegionDraft.trim());
+        } catch {
+          // ignore storage errors
+        }
+      }
       const next = await setTranslationSessionKey(
         provider,
         currentKey,
@@ -152,6 +165,14 @@ export default function TranslationConnectionModal({
           apiKey = apiKey.slice(0, idx).trim();
         } else if (msRegionDraft.trim()) {
           region = msRegionDraft.trim();
+        }
+        if (region) {
+          try {
+            window.localStorage.setItem("mediasist.ms_region", region);
+          } catch {
+            // ignore storage errors
+          }
+          setMsRegionDraft(region);
         }
       }
       const next = await setTranslationSessionKey(targetProvider, apiKey, region);

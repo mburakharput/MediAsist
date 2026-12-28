@@ -40,6 +40,7 @@ import {
   downloadOpenSubtitlesForPairing,
   searchTmdbPosters,
   fetchTmdbPosterPreview,
+  enrichPosterMetadata,
   type OpenSubtitlesResultDto,
   saveStudioDraftSession,
   seekStudioPreviewVideo,
@@ -344,7 +345,7 @@ export default function DevelopmentSubtitles({
   const [osResults, setOsResults] = useState<OpenSubtitlesResultDto[]>([]);
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
-  const [osPoster, setOsPoster] = useState<{ title: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string }>();
+  const [osPoster, setOsPoster] = useState<{ title: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
   const [osSelectedId, setOsSelectedId] = useState<number>();
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
@@ -479,7 +480,11 @@ export default function DevelopmentSubtitles({
 
   function requestVideoSeek(ms: number, autoPlay = false) {
     if (!previewVideo || !Number.isSafeInteger(ms) || ms < 0) return;
-    setVideoSeekRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, ms, autoPlay }));
+    setVideoSeekRequest((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      ms,
+      autoPlay: autoPlay && auxTab !== "ceviri",
+    }));
   }
 
   function selectWorkspaceCue(index: number, autoPlay = false) {
@@ -1480,6 +1485,17 @@ export default function DevelopmentSubtitles({
           overview: first.overview,
           image,
         });
+        void enrichPosterMetadata({
+          provider: "tmdb",
+          providerId: first.id,
+          kind,
+          overview: first.overview,
+        })
+          .then((meta) => {
+            if (!meta?.imdbRating) return;
+            setOsPoster((cur) => (cur && cur.title === first.title ? { ...cur, imdbRating: meta.imdbRating ?? undefined } : cur));
+          })
+          .catch(() => {});
       })
       .catch(() => {
         setOsPoster(undefined);
@@ -1501,6 +1517,7 @@ export default function DevelopmentSubtitles({
     renameVideoOverride?: boolean,
     flags = { preserveLanguage: pairKeepLang, preserveForced: pairKeepForced, preserveSdh: pairKeepSdh },
     clearSources = false,
+    replaceFindQuery = false,
   ) {
     setBusy(true);
     try {
@@ -1525,7 +1542,7 @@ export default function DevelopmentSubtitles({
         setPairSelectedVideo((cur) => (cur && preview.videos.includes(cur) ? cur : preview.videos[0]));
         const suggested = deriveOpenSubtitlesQuery(preview.videos);
         if (suggested) {
-          setOsQuery((cur) => (cur.trim() ? cur : suggested));
+          setOsQuery((cur) => (replaceFindQuery || !cur.trim() ? suggested : cur));
           if (studioTab === "Altyazı Bul") {
             const hasEpisodePattern = preview.videos.some((v) => /S\d{1,2}E\d{1,3}/i.test(v));
             void runOpenSubtitlesSearch(suggested, hasEpisodePattern);
@@ -1584,10 +1601,27 @@ export default function DevelopmentSubtitles({
   async function handleAddPairingSources(dropId?: number) {
     setBusy(true);
     try {
+      const replaceInFindTab = studioTab === "Altyazı Bul";
+      if (replaceInFindTab && dropId !== undefined && pairingPreview) {
+        await previewSelectedSubtitlePairing({
+          pickNewFolder: false,
+          clearSources: true,
+          preserveLanguage: pairKeepLang,
+          preserveForced: pairKeepForced,
+          preserveSdh: pairKeepSdh,
+          renameVideo: pairRenameVideo,
+        });
+      }
       await addSubtitlePairingSources(dropId);
+      if (replaceInFindTab) {
+        setOsPoster(undefined);
+        setOsResults([]);
+        setOsSelectedId(undefined);
+        setOsNotice(undefined);
+      }
       setPairingNotice(undefined);
       setPairFilter("all");
-      await handlePreviewPairing(false);
+      await handlePreviewPairing(false, pairManualMap, undefined, undefined, false, replaceInFindTab);
     } catch (error) {
       const message = extractError(error);
       // Closing the Windows chooser is not a failed operation; keep the current plan.
@@ -2072,42 +2106,61 @@ export default function DevelopmentSubtitles({
                           {translateBusy ? "Çevriliyor…" : "Çevir"}
                         </button>
                       </div>
-                      <div style={{ display: "grid", gap: 4 }}>
-                        <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)" }}>
-                          Seçili satır (#{selectedIndex + 1})
+                      <div style={{ display: "grid", gap: 3 }}>
+                        <span style={{ fontSize: "calc(11px * var(--font-scale))", fontWeight: 600, color: "var(--text-muted)" }}>
+                          Orijinal metin (#{selectedIndex + 1})
                         </span>
                         <div
                           style={{
-                            padding: "5px 8px",
+                            padding: "6px 8px",
                             borderRadius: 6,
                             border: "1px solid var(--border-subtle)",
                             background: "var(--bg-card-alt)",
+                            fontFamily: "inherit",
                             fontSize: "calc(12px * var(--font-scale))",
+                            lineHeight: 1.4,
                             whiteSpace: "pre-wrap",
                           }}
                         >
                           {cues[selectedIndex]?.text || "—"}
                         </div>
                       </div>
-                      <textarea
-                        aria-label="Çeviri sonucu"
-                        placeholder="Çeviri burada görünecek; diğer satırlara geçip çevirmeye devam edebilir, sonunda tek seferde uygulayabilirsiniz."
-                        rows={2}
-                        disabled={busy || translateBusy}
-                        value={translatedDrafts[selectedIndex] ?? ""}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setTranslatedDrafts((cur) => {
-                            if (!val) {
-                              const copy = { ...cur };
-                              delete copy[selectedIndex];
-                              return copy;
-                            }
-                            return { ...cur, [selectedIndex]: val };
-                          });
-                        }}
-                        style={{ width: "100%", boxSizing: "border-box", resize: "vertical", font: "inherit", padding: "5px 8px" }}
-                      />
+                      <div style={{ display: "grid", gap: 3 }}>
+                        <span style={{ fontSize: "calc(11px * var(--font-scale))", fontWeight: 600, color: "var(--accent-teal, #0f766e)" }}>
+                          Çeviri ({translateTargetLang === "tr" ? "Türkçe" : translateTargetLang === "en" ? "İngilizce" : translateTargetLang === "de" ? "Almanca" : translateTargetLang === "fr" ? "Fransızca" : translateTargetLang === "es" ? "İspanyolca" : "İtalyanca"})
+                        </span>
+                        <textarea
+                          aria-label="Çeviri sonucu"
+                          placeholder="Çeviri burada görünecek; diğer satırlara geçip çevirmeye devam edebilir, sonunda tek seferde uygulayabilirsiniz."
+                          rows={2}
+                          disabled={busy || translateBusy}
+                          value={translatedDrafts[selectedIndex] ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTranslatedDrafts((cur) => {
+                              if (!val) {
+                                const copy = { ...cur };
+                                delete copy[selectedIndex];
+                                return copy;
+                              }
+                              return { ...cur, [selectedIndex]: val };
+                            });
+                          }}
+                          style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            resize: "vertical",
+                            fontFamily: "inherit",
+                            fontSize: "calc(12px * var(--font-scale))",
+                            lineHeight: 1.4,
+                            padding: "6px 8px",
+                            borderRadius: 6,
+                            border: (translatedDrafts[selectedIndex] ?? "").trim()
+                              ? "1.5px solid var(--accent-teal, #0f766e)"
+                              : "1px solid var(--border-subtle)",
+                          }}
+                        />
+                      </div>
                       {(() => {
                         const pendingCount = Object.entries(translatedDrafts).filter(
                           ([k, v]) => Boolean(cues[Number(k)]) && v.trim().length > 0,
@@ -2597,7 +2650,21 @@ export default function DevelopmentSubtitles({
       )}
 
       {filePicker && studioTab === "Altyazı Bul" && (
-        <section className="release-data-panel studio-subpanel" aria-label="Çevrimiçi altyazı arama" style={{ padding: "12px 14px", display: "grid", gap: 10, minWidth: 0, overflow: "hidden" }}>
+        <section
+          className="release-data-panel studio-subpanel"
+          aria-label="Çevrimiçi altyazı arama"
+          style={{
+            padding: "7px 10px 10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            minWidth: 0,
+            minHeight: 0,
+            flex: "1 1 auto",
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
             <button
               type="button"
@@ -2721,6 +2788,7 @@ export default function DevelopmentSubtitles({
                 borderRadius: 8,
                 border: "1px solid var(--border-subtle)",
                 background: "var(--bg-card-alt)",
+                flexShrink: 0,
               }}
             >
               {osPoster.image && (
@@ -2730,7 +2798,7 @@ export default function DevelopmentSubtitles({
                   style={{ width: 48, height: 72, objectFit: "cover", borderRadius: 5, flexShrink: 0 }}
                 />
               )}
-              <div style={{ minWidth: 0, display: "grid", gap: 3 }}>
+              <div style={{ flex: "1 1 auto", minWidth: 0, display: "grid", gap: 4 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <strong style={{ fontSize: "calc(13.5px * var(--font-scale))" }}>
                     {osPoster.title}{osPoster.year ? ` (${osPoster.year})` : ""}
@@ -2740,15 +2808,36 @@ export default function DevelopmentSubtitles({
                   </span>
                 </div>
                 {osPoster.overview && (
-                  <p style={{ margin: 0, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  <p style={{ margin: 0, lineHeight: 1.38, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                     {osPoster.overview}
                   </p>
                 )}
               </div>
+              {osPoster.imdbRating && (
+                <span
+                  title="IMDb Puanı"
+                  style={{
+                    flexShrink: 0,
+                    alignSelf: "flex-start",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "3px 8px",
+                    borderRadius: 999,
+                    fontWeight: 700,
+                    fontSize: "calc(12px * var(--font-scale))",
+                    color: "#92400e",
+                    background: "#fef3c7",
+                    border: "1px solid #f59e0b",
+                  }}
+                >
+                  ★ {osPoster.imdbRating}
+                </span>
+              )}
             </div>
           )}
           {osResults.length > 0 ? (
-            <div style={{ display: "grid", gap: 5, maxHeight: "calc(100vh - 280px)", overflowY: "auto", overflowX: "hidden", minWidth: 0, paddingRight: 6, boxSizing: "border-box" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 5, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", minWidth: 0, paddingRight: 6, boxSizing: "border-box" }}>
               {osResults.slice(0, 30).map((hit) => {
                 const isSelected = osSelectedId === hit.fileId;
                 return (
