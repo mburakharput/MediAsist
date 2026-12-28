@@ -345,6 +345,7 @@ export default function DevelopmentSubtitles({
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
   const [osPoster, setOsPoster] = useState<{ title: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string }>();
+  const [osSelectedId, setOsSelectedId] = useState<number>();
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
   const [pairKeepForced, setPairKeepForced] = useState(true);
@@ -368,7 +369,7 @@ export default function DevelopmentSubtitles({
   }, []);
   const [auxTab, setAuxTab] = useState<"bul" | "kodlama" | "onceki" | "imza" | "word" | "ceviri" | "">("");
   const [translateTargetLang, setTranslateTargetLang] = useState("tr");
-  const [translatePreview, setTranslatePreview] = useState("");
+  const [translatedDrafts, setTranslatedDrafts] = useState<Record<number, string>>({});
   const [translateBusy, setTranslateBusy] = useState(false);
   const [videoCollapsed, setVideoCollapsed] = useState(false);
   const previewSeekTicketRef = useRef(0);
@@ -457,6 +458,7 @@ export default function DevelopmentSubtitles({
     setTimingToolsOpen(false);
     setToolbarMenuOpen(false);
     setAuxTab("");
+    setTranslatedDrafts({});
     setShiftOffset("");
     setShiftScope("all");
     setSingleSyncResult(undefined);
@@ -551,7 +553,7 @@ export default function DevelopmentSubtitles({
     try {
       const opened = await switchSelectedSubtitleBatchItem(index, fps.trim() || undefined);
       resetSyncWorkspace();
-      setPreviewVideo(opened.previewVideo);
+      if (opened.previewVideo) setPreviewVideo(opened.previewVideo);
       setSecondDoc(undefined);
       setSecondCues([]);
       setSecondSelectionId(undefined);
@@ -1323,13 +1325,14 @@ export default function DevelopmentSubtitles({
       setTranslationModalOpen(true);
       return;
     }
+    const targetIdx = selectedIndex;
     setTranslateBusy(true);
-    setStatus("Seçili satır çevriliyor…");
+    setStatus(`${targetIdx + 1}. satır çevriliyor…`);
     try {
-      const next = await translateSubtitleCuesSession(cues, [selectedIndex], translateTargetLang);
-      const translated = next[selectedIndex]?.text ?? "";
-      setTranslatePreview(translated);
-      setStatus(`${selectedIndex + 1}. satır çevrildi. Uygulamak için "Satıra uygula" butonuna tıklayın.`);
+      const next = await translateSubtitleCuesSession(cues, [targetIdx], translateTargetLang);
+      const translated = next[targetIdx]?.text ?? "";
+      setTranslatedDrafts((cur) => ({ ...cur, [targetIdx]: translated }));
+      setStatus(`${targetIdx + 1}. satır çevrildi ve hafızaya alındı.`);
     } catch (error) {
       setStatus(`Hata: ${extractError(error)}`);
     } finally {
@@ -1338,12 +1341,19 @@ export default function DevelopmentSubtitles({
   }
 
   function handleApplyTranslatedCue() {
-    if (!doc || !cues[selectedIndex] || !translatePreview.trim()) return;
-    const nextCues = cues.map((c, i) =>
-      i === selectedIndex ? { ...c, text: translatePreview } : c,
-    );
+    const entries = Object.entries(translatedDrafts)
+      .map(([k, v]) => [Number(k), v] as const)
+      .filter(([idx, v]) => !Number.isNaN(idx) && Boolean(cues[idx]) && v.trim().length > 0);
+    if (!doc || entries.length === 0) return;
+    const draftMap = new Map<number, string>(entries);
+    const nextCues = cues.map((c, i) => (draftMap.has(i) ? { ...c, text: draftMap.get(i)! } : c));
     pushCues(nextCues);
-    setStatus(`${selectedIndex + 1}. satıra çeviri uygulandı.`);
+    setTranslatedDrafts({});
+    setStatus(
+      entries.length === 1
+        ? `${entries[0][0] + 1}. satıra çeviri uygulandı.`
+        : `${entries.length} satıra çeviri uygulandı.`,
+    );
   }
 
   async function handleTranslateSelectedCue() {
@@ -1426,17 +1436,29 @@ export default function DevelopmentSubtitles({
     const q = rawQuery.trim();
     if (!q) return;
     setOsBusy(true);
+    setOsSelectedId(undefined);
     setOsNotice(`${q} için altyazı aranıyor…`);
     const looksSeries = preferSeries ?? /\bS\d{1,2}E\d{1,3}\b/i.test(q);
     const primaryKind: "Dizi" | "Film" = looksSeries ? "Dizi" : "Film";
     const secondaryKind: "Dizi" | "Film" = looksSeries ? "Film" : "Dizi";
-    void searchTmdbPosters(q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim(), primaryKind)
+    const rawClean = q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim();
+    const yearMatch = rawClean.match(/\(\s*((?:19|20)\d{2})\s*\)|\b((?:19|20)\d{2})\s*$/);
+    const tmdbYear = yearMatch ? (yearMatch[1] || yearMatch[2]) : undefined;
+    const tmdbQuery = rawClean
+      .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, "")
+      .replace(/\s+(?:19|20)\d{2}\s*$/, "")
+      .trim() || rawClean;
+    void searchTmdbPosters(tmdbQuery, primaryKind, tmdbYear)
       .then(async (hits) => {
         let kind: "Dizi" | "Film" = primaryKind;
         let list = hits;
         if (list.length === 0) {
-          list = await searchTmdbPosters(q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim(), secondaryKind);
+          list = await searchTmdbPosters(tmdbQuery, secondaryKind, tmdbYear);
           kind = secondaryKind;
+        }
+        if (list.length === 0 && tmdbYear) {
+          list = await searchTmdbPosters(tmdbQuery, primaryKind);
+          kind = primaryKind;
         }
         const first = list[0];
         if (!first) {
@@ -2069,37 +2091,54 @@ export default function DevelopmentSubtitles({
                       </div>
                       <textarea
                         aria-label="Çeviri sonucu"
-                        placeholder="Çeviri burada görünecek; düzenleyip satıra uygulayabilirsiniz."
+                        placeholder="Çeviri burada görünecek; diğer satırlara geçip çevirmeye devam edebilir, sonunda tek seferde uygulayabilirsiniz."
                         rows={2}
                         disabled={busy || translateBusy}
-                        value={translatePreview}
-                        onChange={(e) => setTranslatePreview(e.target.value)}
+                        value={translatedDrafts[selectedIndex] ?? ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTranslatedDrafts((cur) => {
+                            if (!val) {
+                              const copy = { ...cur };
+                              delete copy[selectedIndex];
+                              return copy;
+                            }
+                            return { ...cur, [selectedIndex]: val };
+                          });
+                        }}
                         style={{ width: "100%", boxSizing: "border-box", resize: "vertical", font: "inherit", padding: "5px 8px" }}
                       />
-                      <div className="action-row">
-                        <button
-                          type="button"
-                          className="release-primary"
-                          disabled={busy || translateBusy || !translatePreview.trim() || !cues[selectedIndex]}
-                          onClick={handleApplyTranslatedCue}
-                        >
-                          Satıra uygula
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || translateBusy || undoStack.length === 0}
-                          onClick={handleUndo}
-                        >
-                          Geri al
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || translateBusy}
-                          onClick={() => { setTranslatePreview(""); setAuxTab(""); }}
-                        >
-                          Kapat
-                        </button>
-                      </div>
+                      {(() => {
+                        const pendingCount = Object.entries(translatedDrafts).filter(
+                          ([k, v]) => Boolean(cues[Number(k)]) && v.trim().length > 0,
+                        ).length;
+                        return (
+                          <div className="action-row">
+                            <button
+                              type="button"
+                              className="release-primary"
+                              disabled={busy || translateBusy || pendingCount === 0}
+                              onClick={handleApplyTranslatedCue}
+                            >
+                              {pendingCount > 0 ? `Uygula (${pendingCount})` : "Satıra uygula"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || translateBusy || undoStack.length === 0}
+                              onClick={handleUndo}
+                            >
+                              Geri al
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || translateBusy}
+                              onClick={() => { setTranslatedDrafts({}); setAuxTab(""); }}
+                            >
+                              Kapat
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </details>
                   <details className={`studio-aux-pane${auxTab === "word" ? " is-active" : ""}`} open={auxTab === "word"}>
@@ -2558,15 +2597,7 @@ export default function DevelopmentSubtitles({
       )}
 
       {filePicker && studioTab === "Altyazı Bul" && (
-        <section className="release-data-panel studio-subpanel" aria-label="Çevrimiçi altyazı arama" style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
-          {active && (
-            <NativeDrop
-              hint="Altyazı aramak için video, klasör, ZIP veya RAR bırakın."
-              disabled={busy || osBusy}
-              hidden={osResults.length > 0}
-              onChoose={(drop) => void handleAddPairingSources(drop.id)}
-            />
-          )}
+        <section className="release-data-panel studio-subpanel" aria-label="Çevrimiçi altyazı arama" style={{ padding: "12px 14px", display: "grid", gap: 10, minWidth: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
             <button
               type="button"
@@ -2624,6 +2655,7 @@ export default function DevelopmentSubtitles({
                 onClick={() => {
                   setOsQuery("");
                   setOsPoster(undefined);
+                  setOsSelectedId(undefined);
                   setOsResults([]);
                   setOsNotice(undefined);
                   if (pairingPreview) {
@@ -2671,6 +2703,14 @@ export default function DevelopmentSubtitles({
               );
             })()}
           </div>
+          {active && (
+            <NativeDrop
+              hint="Altyazı aramak için video, klasör, ZIP veya RAR bırakın."
+              disabled={busy || osBusy}
+              hidden={osResults.length > 0}
+              onChoose={(drop) => void handleAddPairingSources(drop.id)}
+            />
+          )}
           {osPoster && (
             <div
               style={{
@@ -2708,22 +2748,31 @@ export default function DevelopmentSubtitles({
             </div>
           )}
           {osResults.length > 0 ? (
-            <div style={{ display: "grid", gap: 5, maxHeight: "calc(100vh - 210px)", overflowY: "auto", paddingRight: 2 }}>
-              {osResults.slice(0, 30).map((hit) => (
+            <div style={{ display: "grid", gap: 5, maxHeight: "calc(100vh - 280px)", overflowY: "auto", overflowX: "hidden", minWidth: 0, paddingRight: 6, boxSizing: "border-box" }}>
+              {osResults.slice(0, 30).map((hit) => {
+                const isSelected = osSelectedId === hit.fileId;
+                return (
                 <div
                   key={hit.fileId}
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => setOsSelectedId(hit.fileId)}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
                     padding: "6px 10px",
-                    border: "1px solid var(--border-subtle)",
+                    border: isSelected ? "1.5px solid var(--accent-teal, #0f766e)" : "1px solid var(--border-subtle)",
+                    background: isSelected ? "var(--bg-accent-soft, rgba(15, 118, 110, 0.08))" : undefined,
                     borderRadius: 7,
                     fontSize: "calc(12px * var(--font-scale))",
+                    minWidth: 0,
+                    cursor: "pointer",
+                    boxSizing: "border-box",
                   }}
                 >
-                  <div style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     <strong>{hit.release || hit.fileName}</strong>
                     <span style={{ color: "var(--text-muted)" }}> · {hit.language.toUpperCase()} · {hit.downloadCount} indirme{hit.hearingImpaired ? " · SDH" : ""}</span>
                   </div>
@@ -2731,7 +2780,9 @@ export default function DevelopmentSubtitles({
                     type="button"
                     disabled={osBusy}
                     style={{ flexShrink: 0, height: 26, padding: "0 10px" }}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOsSelectedId(hit.fileId);
                       setOsBusy(true);
                       setOsNotice(undefined);
                       void downloadOpenSubtitlesSubtitle(hit.fileId, hit.fileName)
@@ -2743,7 +2794,8 @@ export default function DevelopmentSubtitles({
                     İndir
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="operation-hint" style={{ margin: 0 }}>

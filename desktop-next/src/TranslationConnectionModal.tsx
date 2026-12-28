@@ -70,7 +70,20 @@ export default function TranslationConnectionModal({
     let active = true;
     loadReleaseServiceKeys()
       .then((res) => {
-        if (active) setStoredKeys(res);
+        if (!active) return;
+        setStoredKeys(res);
+        if (res.microsoft === "stored") {
+          void revealReleaseServiceKey("microsoft")
+            .then((raw) => {
+              if (!active) return;
+              const idx = raw.lastIndexOf("@");
+              if (idx > 0 && idx < raw.length - 1) {
+                const region = raw.slice(idx + 1).trim();
+                if (region) setMsRegionDraft((cur) => cur.trim() ? cur : region);
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         // Ignore if unavailable in tests
