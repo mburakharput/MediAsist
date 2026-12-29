@@ -1479,7 +1479,7 @@ function SubtitleTranslatorMode({
                   <th style={{ width: 28, padding: "5px 3px", textAlign: "left" }}>#</th>
                   <th style={{ width: lastRefById[current.id] ? 74 : 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
                   <th style={{ width: 36, padding: "5px 2px", textAlign: "center" }}>K/s</th>
-                  <th style={{ width: lastRefById[current.id] ? "38%" : undefined, padding: "5px 6px", textAlign: "left" }}>
+                  <th style={{ width: lastRefById[current.id] ? "25%" : undefined, padding: "5px 6px", textAlign: "left" }}>
                     {swappedById[current.id] ? "Karşılaştırılan Metin" : "Orijinal Metin"}
                   </th>
                   {Boolean(lastRefById[current.id]) && (
