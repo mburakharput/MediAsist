@@ -211,6 +211,7 @@ interface TranslatorRowProps {
   idx: number;
   cue: SubtitleCue;
   refTime?: { start: number; end: number };
+  hasRef: boolean;
   trVal: string;
   isSelected: boolean;
   busy: boolean;
@@ -239,6 +240,7 @@ const TranslatorRow = memo(function TranslatorRow({
   idx,
   cue,
   refTime,
+  hasRef,
   trVal,
   isSelected,
   busy,
@@ -305,15 +307,6 @@ const TranslatorRow = memo(function TranslatorRow({
       <td style={{ padding: "3px 2px", verticalAlign: "middle", fontSize: "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
         <div>{startLabel}</div>
         <div>{endLabel}</div>
-        {refTime && (
-          <div
-            title={`Referans zaman aralığı: ${formatMs(refTime.start)} → ${formatMs(refTime.end)}`}
-            style={{ fontSize: "calc(9.5px * var(--font-scale))", color: "#d97706", marginTop: 2, lineHeight: 1.15 }}
-          >
-            <div>{formatMs(refTime.start)}</div>
-            <div>{formatMs(refTime.end)}</div>
-          </div>
-        )}
       </td>
       <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(11px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
         {cps > 0 ? cps.toFixed(1) : "—"}
@@ -321,6 +314,29 @@ const TranslatorRow = memo(function TranslatorRow({
       <td style={{ padding: "5px 8px", verticalAlign: "middle", fontSize: "calc(12px * var(--font-scale))", lineHeight: 1.32, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-primary)" }}>
         {cue.text}
       </td>
+      {hasRef && (
+        <td
+          title={refTime ? `Referans zaman aralığı: ${formatMs(refTime.start)} → ${formatMs(refTime.end)}` : undefined}
+          style={{
+            padding: "3px 4px",
+            verticalAlign: "middle",
+            textAlign: "right",
+            fontSize: "calc(10px * var(--font-scale))",
+            lineHeight: 1.25,
+            color: "#d97706",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {refTime ? (
+            <>
+              <div>{formatMs(refTime.start)}</div>
+              <div>{formatMs(refTime.end)}</div>
+            </>
+          ) : (
+            <span style={{ color: "var(--text-muted)" }}>—</span>
+          )}
+        </td>
+      )}
       <td style={{ padding: "4px 5px", verticalAlign: "middle" }}>
         <textarea
           ref={setRefs}
@@ -1466,6 +1482,11 @@ function SubtitleTranslatorMode({
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>
                     {swappedById[current.id] ? "Referans Metin" : "Orijinal Metin"}
                   </th>
+                  {Boolean(lastRefById[current.id]) && (
+                    <th style={{ width: 82, padding: "5px 4px", textAlign: "right", fontSize: "calc(10.5px * var(--font-scale))" }}>
+                      Ref Zaman
+                    </th>
+                  )}
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>
                     {swappedById[current.id]
                       ? `Orijinal / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
@@ -1479,7 +1500,7 @@ function SubtitleTranslatorMode({
               <tbody>
                 {active && topSpacerHeight > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={6} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
+                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
                   </tr>
                 )}
                 {windowedIndices.map((idx) => (
@@ -1488,6 +1509,7 @@ function SubtitleTranslatorMode({
                     idx={idx}
                     cue={cues[idx]}
                     refTime={refTimesById[current.id]?.[idx]}
+                    hasRef={Boolean(lastRefById[current.id])}
                     trVal={drafts[idx] ?? ""}
                     isSelected={activeIndex === idx}
                     busy={busy}
@@ -1504,12 +1526,12 @@ function SubtitleTranslatorMode({
                 ))}
                 {active && bottomSpacerHeight > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={6} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
+                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
                   </tr>
                 )}
                 {visibleIndices.length === 0 && (
                   <tr>
-                    <td colSpan={6} style={{ padding: 18, textAlign: "center", color: "var(--text-muted)" }}>
+                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ padding: 18, textAlign: "center", color: "var(--text-muted)" }}>
                       Filtreye uyan satır yok.
                     </td>
                   </tr>
