@@ -11243,16 +11243,33 @@ progress.metric-bar-track::-webkit-progress-value {
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-columns,
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-aux-card,
 .release-studio[data-studio-tab="Altyazı Bul"] .release-studio-footer,
+.release-studio[data-studio-tab="Çeviri"] .studio-header-actions,
+.release-studio[data-studio-tab="Çeviri"] .studio-columns,
+.release-studio[data-studio-tab="Çeviri"] .studio-aux-card,
+.release-studio[data-studio-tab="Çeviri"] .release-studio-footer,
 .release-studio[data-studio-tab="Eşleştirme"] .studio-columns,
 .release-studio[data-studio-tab="Eşleştirme"] .studio-aux-card {
   display: none !important;
 }
-.release-studio[data-studio-tab="Altyazı Bul"] .studio-header-bar {
+.release-studio[data-studio-tab="Altyazı Bul"],
+.release-studio[data-studio-tab="Çeviri"] {
+  gap: 0;
+}
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-header-bar,
+.release-studio[data-studio-tab="Çeviri"] .studio-header-bar {
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: 0;
 }
-.release-studio[data-studio-tab="Altyazı Bul"] .studio-work-scroll {
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-subpanel,
+.release-studio[data-studio-tab="Çeviri"] .studio-subpanel {
+  margin: 0;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-work-scroll,
+.release-studio[data-studio-tab="Çeviri"] .studio-work-scroll {
   margin-top: 0;
   padding-top: 0;
   display: flex;
@@ -11289,6 +11306,19 @@ progress.metric-bar-track::-webkit-progress-value {
 
 .release-studio .studio-header-left :is(.studio-file-name, .studio-file-select) {
   min-width: 150px;
+}
+.release-studio[data-studio-tab="Senkron"] .studio-header-left {
+  gap: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.release-studio[data-studio-tab="Senkron"] .studio-header-left :is(.studio-file-name, .studio-file-select) {
+  min-width: 72px;
+  flex: 1 1 80px;
+}
+.release-studio[data-studio-tab="Senkron"] .studio-header-left .studio-advanced-sync-btn {
+  flex-shrink: 0;
+  padding-inline: 8px;
 }
 
 /* Guaranteed identical left & right spacing across all main menus */

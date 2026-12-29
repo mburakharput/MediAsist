@@ -829,6 +829,7 @@ export interface PosterTargetFolderDto {
 export interface TmdbPosterItemDto {
   id: number;
   title: string;
+  originalTitle?: string | null;
   year: string;
   overview: string;
   posterPath?: string | null;

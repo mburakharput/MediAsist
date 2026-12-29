@@ -1,6 +1,6 @@
 import { FeedbackNotice } from "./FeedbackNotice";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Link2, PenLine, Save, Search, Sparkles, X } from "lucide-react";
+import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Languages, Link2, PenLine, Save, Search, Sparkles, X } from "lucide-react";
 import {
   analyzeBatchAutoSync,
   analyzeSelectedAutoSync,
@@ -75,6 +75,7 @@ import SyncCuePanel from "./SyncCuePanel";
 import TranslationConnectionModal from "./TranslationConnectionModal";
 import SubtitleRecapTools from "./SubtitleRecapTools";
 import SubtitleToolbar from "./SubtitleToolbar";
+import SubtitleTranslatorMode from "./SubtitleTranslatorMode";
 import SubtitleCueEditor from "./SubtitleCueEditor";
 import SubtitleAuditPanel, { SubtitleFixReview } from "./SubtitleAuditPanel";
 import { MultiPointSync, smartSubtitleLines, suggestedDurations, syncWithPoints, visibleSubtitleText } from "./SubtitleStudioTools";
@@ -191,7 +192,7 @@ export default function DevelopmentSubtitles({
   const [pairDetails, setPairDetails] = useState(false);
   const [pairSelectedVideo, setPairSelectedVideo] = useState("");
   const [pairPreviewVideo, setPairPreviewVideo] = useState<StudioVideoPreviewDto>();
-  const [studioTab, setStudioTab] = useState<"Düzenleme" | "Eşleştirme" | "Senkron" | "Altyazı Bul">("Düzenleme");
+  const [studioTab, setStudioTab] = useState<"Düzenleme" | "Eşleştirme" | "Senkron" | "Altyazı Bul" | "Çeviri">("Düzenleme");
   const [relative, setRelative] = useState("ornek.srt");
   const [compareRelative, setCompareRelative] = useState("kaynak.en.srt");
   const [videoRelative, setVideoRelative] = useState("Bölüm.mkv");
@@ -345,7 +346,7 @@ export default function DevelopmentSubtitles({
   const [osResults, setOsResults] = useState<OpenSubtitlesResultDto[]>([]);
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
-  const [osPoster, setOsPoster] = useState<{ title: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
+  const [osPoster, setOsPoster] = useState<{ title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
   const [osSelectedId, setOsSelectedId] = useState<number>();
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
@@ -1480,6 +1481,7 @@ export default function DevelopmentSubtitles({
         }
         setOsPoster({
           title: first.title,
+          originalTitle: first.originalTitle ?? undefined,
           year: first.year,
           kind,
           overview: first.overview,
@@ -2370,7 +2372,7 @@ export default function DevelopmentSubtitles({
         {filePicker && (
           <div className="studio-tab-row">
             <nav className="archive-seg-tabs workspace-header-tabs" aria-label="Altyazı çalışma alanı">
-              {(["Düzenleme", "Senkron", "Eşleştirme", "Altyazı Bul"] as const).map((tab) => (
+              {(["Düzenleme", "Senkron", "Eşleştirme", "Altyazı Bul", "Çeviri"] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -2381,7 +2383,7 @@ export default function DevelopmentSubtitles({
                   disabled={busy}
                   onClick={() => { setToolbarMenuOpen(false); setTimingToolsOpen(false); setStudioTab(tab); }}
                 >
-                  {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : tab === "Altyazı Bul" ? <Search size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
+                  {tab === "Düzenleme" ? <PenLine size={13} aria-hidden="true" /> : tab === "Eşleştirme" ? <Link2 size={13} aria-hidden="true" /> : tab === "Altyazı Bul" ? <Search size={13} aria-hidden="true" /> : tab === "Çeviri" ? <Languages size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />} <span>{tab}</span>
                 </button>
               ))}
             </nav>
@@ -2533,7 +2535,7 @@ export default function DevelopmentSubtitles({
                 {filePicker && doc && (
                   <button type="button" className="studio-header-icon studio-danger-btn" disabled={busy}
                     aria-label="Altyazıyı kapat" title="Altyazıyı kapat" onClick={handleCloseSubtitle}>
-                    <X size={15} aria-hidden="true" /> <span className="studio-header-icon-label">Altyazıyı kapat</span>
+                    <X size={15} aria-hidden="true" /> <span className="studio-header-icon-label">Kapat</span>
                   </button>
                 )}
                 {filePicker && selectionId !== undefined && (
@@ -2587,13 +2589,13 @@ export default function DevelopmentSubtitles({
       </div>
 
       <div ref={workScrollRef} className="studio-work-scroll">
-      {filePicker && active && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && (
+      {filePicker && active && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && studioTab !== "Çeviri" && (
         <NativeDrop hint={studioTab === "Senkron" ? "Zamanlamak için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın." : "Düzenlemek için SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR bırakın."}
           action="Bırakılan altyazıyı aç" disabled={busy} hidden={Boolean(doc)}
           onChoose={(drop) => void handleOpen(drop.id)} />
       )}
 
-      {filePicker && !doc && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && (
+      {filePicker && !doc && studioTab !== "Eşleştirme" && studioTab !== "Altyazı Bul" && studioTab !== "Çeviri" && (
         <div className="wire-studio-empty-grid">
           <div className="release-data-panel">
             <table>
@@ -2647,6 +2649,31 @@ export default function DevelopmentSubtitles({
           {active && <NativeDrop hint="Bölüm numarasına göre eşleştirmek için video, altyazı, klasör, ZIP veya RAR bırakın."
             disabled={busy} hidden={Boolean(pairingPreview)} onChoose={(drop) => void handleAddPairingSources(drop.id)} />}
         </section>
+      )}
+
+      {filePicker && studioTab === "Çeviri" && (
+        <SubtitleTranslatorMode
+          hasDoc={Boolean(doc)}
+          fileName={doc?.relative}
+          cues={cues}
+          translationStatus={translationStatus}
+          onOpenSubtitle={() => void handleOpen()}
+          onOpenProviderModal={() => setTranslationModalOpen(true)}
+          onApplyToEditor={(nextCues, count) => {
+            pushCues(nextCues);
+            setStatus(`${count} çevrilmiş satır düzenleme tablosuna aktarıldı.`);
+          }}
+          onSaveTranslatedCopy={(nextCues, lang) => {
+            if (!doc || selectionId === undefined) return;
+            setBusy(true);
+            setStatus(`Çeviri (${lang.toUpperCase()}) kaydediliyor…`);
+            void writeSelectedSubtitle(selectionId, doc.sha256, nextCues, undefined, outputEncoding || undefined)
+              .then((saved) => setStatus(`Çeviri kaydedildi: ${saved}`))
+              .catch((err) => setStatus(`Hata: ${extractError(err)}`))
+              .finally(() => setBusy(false));
+          }}
+          onStatus={setStatus}
+        />
       )}
 
       {filePicker && studioTab === "Altyazı Bul" && (
@@ -2789,26 +2816,31 @@ export default function DevelopmentSubtitles({
                 border: "1px solid var(--border-subtle)",
                 background: "var(--bg-card-alt)",
                 flexShrink: 0,
+                minWidth: 0,
+                boxSizing: "border-box",
               }}
             >
               {osPoster.image && (
                 <img
                   src={osPoster.image}
-                  alt={osPoster.title}
-                  style={{ width: 48, height: 72, objectFit: "cover", borderRadius: 5, flexShrink: 0 }}
+                  alt={osPoster.originalTitle || osPoster.title}
+                  style={{ width: 60, height: 90, objectFit: "cover", borderRadius: 6, flexShrink: 0 }}
                 />
               )}
-              <div style={{ flex: "1 1 auto", minWidth: 0, display: "grid", gap: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: "calc(13.5px * var(--font-scale))" }}>
-                    {osPoster.title}{osPoster.year ? ` (${osPoster.year})` : ""}
+              <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 5, margin: 0, padding: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", margin: 0, padding: 0 }}>
+                  <strong style={{ fontSize: "calc(14px * var(--font-scale))", margin: 0, padding: 0 }}>
+                    {osPoster.originalTitle && osPoster.originalTitle.toLowerCase() !== osPoster.title.toLowerCase()
+                      ? `${osPoster.originalTitle} (${osPoster.title})`
+                      : osPoster.title}
+                    {osPoster.year ? ` (${osPoster.year})` : ""}
                   </strong>
                   <span style={{ fontSize: "calc(11px * var(--font-scale))", padding: "1px 6px", borderRadius: 999, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
                     {osPoster.kind}
                   </span>
                 </div>
                 {osPoster.overview && (
-                  <p style={{ margin: 0, lineHeight: 1.38, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  <p style={{ margin: 0, padding: 0, textIndent: 0, lineHeight: 1.4, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                     {osPoster.overview}
                   </p>
                 )}

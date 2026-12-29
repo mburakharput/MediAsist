@@ -363,12 +363,12 @@ fn translate_via_gemini(
             });
         }
     }
-    let body = ok_body.ok_or_else(|| {
-        if last_detail.is_empty() {
-            format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı).")
-        } else {
-            format!("Gemini API HTTP {last_status}: {last_detail}")
-        }
+    let body = ok_body.ok_or_else(|| match last_status {
+        503 => "Gemini sunucuları şu an yoğun, lütfen biraz sonra tekrar deneyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
+        429 => "Gemini günlük/dakikalık istek kotası doldu. Biraz bekleyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
+        500 | 502 | 504 => "Gemini sunucusunda geçici bir hata oluştu, lütfen tekrar deneyin.".to_owned(),
+        _ if last_detail.is_empty() => format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı)."),
+        _ => format!("Gemini API HTTP {last_status}: {last_detail}"),
     })?;
     let parsed: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| "Gemini yanıtı çözümlenemedi.".to_owned())?;

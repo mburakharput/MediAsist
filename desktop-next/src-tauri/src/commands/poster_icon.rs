@@ -84,6 +84,8 @@ pub struct PosterTargetFolderDto {
 pub struct TmdbPosterItemDto {
     pub id: u64,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
     pub year: String,
     pub overview: String,
     pub poster_path: Option<String>,
@@ -818,9 +820,16 @@ pub async fn search_tmdb_posters<R: Runtime>(
                 .as_str()
                 .filter(|p| p.starts_with('/'))
                 .map(str::to_owned);
+            let original_title = item["original_name"]
+                .as_str()
+                .or_else(|| item["original_title"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             out.push(TmdbPosterItemDto {
                 id,
                 title,
+                original_title,
                 year,
                 overview,
                 poster_path,
