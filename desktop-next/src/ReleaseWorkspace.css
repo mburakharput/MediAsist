@@ -11286,17 +11286,11 @@ progress.metric-bar-track::-webkit-progress-value {
 }
 
 /* Translator mode: distinct Amber/Gold highlight for translated rows (light + dark theme) */
-.translator-row.is-translated > td:first-child {
-  box-shadow: inset 3px 0 0 #d97706;
-}
 .translator-cue-input.is-translated {
   color: #92400e !important;
   background: rgba(245, 158, 11, 0.12) !important;
   border-color: #d97706 !important;
   font-weight: 500;
-}
-.release-workspace[data-theme="Koyu"] .translator-row.is-translated > td:first-child {
-  box-shadow: inset 3px 0 0 #f59e0b;
 }
 .release-workspace[data-theme="Koyu"] .translator-row.is-selected {
   background: #1a3554 !important;

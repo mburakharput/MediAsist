@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeftRight, Copy, FilePlus2, FileText, Languages, RotateCcw, RotateCw, Save, SkipForward, Square } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Copy, FilePlus2, FileText, Languages, Plug, RotateCcw, RotateCw, Save, SkipForward, Square } from "lucide-react";
 import {
   openDroppedSubtitle,
   openSelectedSubtitle,
@@ -91,59 +91,109 @@ function parseSrtCues(raw: string): SubtitleCue[] {
   return out;
 }
 
+function balanceTwoLines(raw: string): string {
+  const parts = raw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (parts.length <= 2) return parts.join("\n");
+
+  // Join all parts into one flat sentence, then split once near the middle word
+  // boundary so merged reference lines never sprawl into 3-4 cramped lines.
+  const joined = parts.join(" ").replace(/\s+/g, " ").trim();
+  const words = joined.split(" ");
+  if (words.length < 2) return joined;
+
+  const targetMid = joined.length / 2;
+  let bestIdx = 1;
+  let bestDiff = Infinity;
+  let running = 0;
+  for (let i = 0; i < words.length - 1; i += 1) {
+    running += words[i].length + (i > 0 ? 1 : 0);
+    const diff = Math.abs(running - targetMid);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i + 1;
+    }
+  }
+  return `${words.slice(0, bestIdx).join(" ")}\n${words.slice(bestIdx).join(" ")}`;
+}
+
 function matchReferenceByTimestamp(
   targetCues: SubtitleCue[],
   refCues: SubtitleCue[],
-): { drafts: Record<number, string>; matched: number; merged: number } {
-  const result: Record<number, string> = {};
-  let matched = 0;
-  let merged = 0;
-  let refStart = 0;
+): { drafts: Record<number, string>; refTimes: Record<number, { start: number; end: number }>; matched: number; merged: number } {
+  // Assign each reference cue to its single best overlapping target cue so no
+  // reference line is ever duplicated across multiple target rows. Multiple
+  // reference cues whose best owner is the same target row are still merged.
+  const buckets = new Map<number, SubtitleCue[]>();
+  let tStart = 0;
 
-  for (let i = 0; i < targetCues.length; i += 1) {
-    const t = targetCues[i];
-    const tDur = Math.max(1, t.end - t.start);
-    const tMid = (t.start + t.end) / 2;
+  for (let j = 0; j < refCues.length; j += 1) {
+    const r = refCues[j];
+    const rDur = Math.max(1, r.end - r.start);
+    const rMid = (r.start + r.end) / 2;
 
-    while (refStart < refCues.length && refCues[refStart].end < t.start - 600) {
-      refStart += 1;
+    while (tStart < targetCues.length && targetCues[tStart].end < r.start - 600) {
+      tStart += 1;
     }
 
-    const overlaps: SubtitleCue[] = [];
-    let bestNear: { cue: SubtitleCue; dist: number } | undefined;
+    let bestTarget = -1;
+    let bestOverlap = 0;
+    let bestDist = Infinity;
 
-    for (let j = refStart; j < refCues.length; j += 1) {
-      const r = refCues[j];
-      if (r.start > t.end + 600) break;
+    for (let i = tStart; i < targetCues.length; i += 1) {
+      const t = targetCues[i];
+      if (t.start > r.end + 600) break;
 
       const ov = Math.min(t.end, r.end) - Math.max(t.start, r.start);
       if (ov > 0) {
-        const rDur = Math.max(1, r.end - r.start);
+        const tDur = Math.max(1, t.end - t.start);
         const minReq = Math.max(120, Math.min(tDur, rDur) * 0.15);
         if (ov >= minReq) {
-          overlaps.push(r);
+          if (ov > bestOverlap) {
+            bestOverlap = ov;
+            bestTarget = i;
+          }
           continue;
         }
       }
 
-      const rMid = (r.start + r.end) / 2;
-      const dist = Math.abs(tMid - rMid);
-      if (dist <= 600 && (!bestNear || dist < bestNear.dist)) {
-        bestNear = { cue: r, dist };
+      if (bestOverlap === 0) {
+        const tMid = (t.start + t.end) / 2;
+        const dist = Math.abs(tMid - rMid);
+        if (dist <= 600 && dist < bestDist) {
+          bestDist = dist;
+          bestTarget = i;
+        }
       }
     }
 
-    if (overlaps.length > 0) {
-      result[i] = overlaps.map((o) => o.text.trim()).filter(Boolean).join("\n");
-      matched += 1;
-      if (overlaps.length > 1) merged += 1;
-    } else if (bestNear) {
-      result[i] = bestNear.cue.text.trim();
-      matched += 1;
+    if (bestTarget >= 0) {
+      const list = buckets.get(bestTarget);
+      if (list) list.push(r);
+      else buckets.set(bestTarget, [r]);
     }
   }
 
-  return { drafts: result, matched, merged };
+  const result: Record<number, string> = {};
+  const refTimes: Record<number, { start: number; end: number }> = {};
+  let matched = 0;
+  let merged = 0;
+
+  buckets.forEach((list, idx) => {
+    const raw = list.map((o) => o.text.trim()).filter(Boolean).join("\n");
+    if (!raw) return;
+    result[idx] = balanceTwoLines(raw);
+    refTimes[idx] = {
+      start: list[0].start,
+      end: list[list.length - 1].end,
+    };
+    matched += 1;
+    if (list.length > 1) merged += 1;
+  });
+
+  return { drafts: result, refTimes, matched, merged };
 }
 
 function calcCps(text: string, startMs: number, endMs: number): number {
@@ -160,6 +210,7 @@ const ROW_OVERSCAN = 12;
 interface TranslatorRowProps {
   idx: number;
   cue: SubtitleCue;
+  refTime?: { start: number; end: number };
   trVal: string;
   isSelected: boolean;
   busy: boolean;
@@ -168,6 +219,10 @@ interface TranslatorRowProps {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>, idx: number) => void;
   onChangeDraft: (idx: number, val: string) => void;
   onTranslateRow: (idx: number) => void;
+  onPushLastLineDown: (idx: number) => void;
+  onPushFirstLineUp: (idx: number) => void;
+  canPushDown: boolean;
+  canPushUp: boolean;
 }
 
 function countExplicitLines(text: string): number {
@@ -183,6 +238,7 @@ function countExplicitLines(text: string): number {
 const TranslatorRow = memo(function TranslatorRow({
   idx,
   cue,
+  refTime,
   trVal,
   isSelected,
   busy,
@@ -191,6 +247,10 @@ const TranslatorRow = memo(function TranslatorRow({
   onKeyDown,
   onChangeDraft,
   onTranslateRow,
+  onPushLastLineDown,
+  onPushFirstLineUp,
+  canPushDown,
+  canPushUp,
 }: TranslatorRowProps) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
   const isTranslated = trVal.trim().length > 0;
@@ -245,6 +305,15 @@ const TranslatorRow = memo(function TranslatorRow({
       <td style={{ padding: "3px 2px", verticalAlign: "middle", fontSize: "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
         <div>{startLabel}</div>
         <div>{endLabel}</div>
+        {refTime && (
+          <div
+            title={`Referans zaman aralığı: ${formatMs(refTime.start)} → ${formatMs(refTime.end)}`}
+            style={{ fontSize: "calc(9.5px * var(--font-scale))", color: "#d97706", marginTop: 2, lineHeight: 1.15 }}
+          >
+            <div>{formatMs(refTime.start)}</div>
+            <div>{formatMs(refTime.end)}</div>
+          </div>
+        )}
       </td>
       <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(11px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
         {cps > 0 ? cps.toFixed(1) : "—"}
@@ -257,6 +326,7 @@ const TranslatorRow = memo(function TranslatorRow({
           ref={setRefs}
           rows={rows}
           aria-label={`${idx + 1}. satır çevirisi`}
+          spellCheck={false}
           className={isTranslated ? "translator-cue-input is-translated" : "translator-cue-input"}
           value={trVal}
           disabled={busy}
@@ -281,34 +351,84 @@ const TranslatorRow = memo(function TranslatorRow({
           }}
         />
       </td>
-      <td style={{ padding: "3px 6px", verticalAlign: "middle", textAlign: "center" }}>
-        <button
-          type="button"
-          disabled={busy}
-          title={`${idx + 1}. satırı çevir`}
-          aria-label={`${idx + 1}. satırı çevir`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onTranslateRow(idx);
-          }}
-          style={{
-            height: 26,
-            padding: "0 8px",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 4,
-            fontSize: "calc(11px * var(--font-scale))",
-            fontWeight: 600,
-            whiteSpace: "nowrap",
-            borderRadius: 6,
-            border: "1px solid var(--border-subtle)",
-            background: "var(--bg-card-alt)",
-          }}
-        >
-          <Languages size={12} aria-hidden="true" />
-          <span>Çevir</span>
-        </button>
+      <td style={{ padding: "3px 5px", verticalAlign: "middle", textAlign: "center", overflow: "hidden" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <div style={{ display: "inline-flex", flexDirection: "column", gap: 2 }}>
+            <button
+              type="button"
+              disabled={busy || !canPushUp || !isTranslated}
+              title="İlk dizeyi bir üst satırın sonuna taşı"
+              aria-label="İlk dizeyi yukarı taşı"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPushFirstLineUp(idx);
+              }}
+              style={{
+                width: 22,
+                height: 19,
+                padding: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 4,
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-card-alt)",
+              }}
+            >
+              <ArrowUpFromLine size={11} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={busy || !canPushDown || !isTranslated}
+              title="Son dizeyi bir alt satırın başına taşı"
+              aria-label="Son dizeyi aşağı taşı"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPushLastLineDown(idx);
+              }}
+              style={{
+                width: 22,
+                height: 19,
+                padding: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 4,
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-card-alt)",
+              }}
+            >
+              <ArrowDownToLine size={11} aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            title={`${idx + 1}. satırı çevir`}
+            aria-label={`${idx + 1}. satırı çevir`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTranslateRow(idx);
+            }}
+            style={{
+              height: 28,
+              padding: "0 8px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              fontSize: "calc(11px * var(--font-scale))",
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+              borderRadius: 6,
+              border: "1px solid var(--border-subtle)",
+              background: "var(--bg-card-alt)",
+            }}
+          >
+            <Languages size={12} aria-hidden="true" />
+            <span>Çevir</span>
+          </button>
+        </div>
       </td>
     </tr>
   );
@@ -341,6 +461,9 @@ function SubtitleTranslatorMode({
   const [batchProgress, setBatchProgress] = useState<string>();
   const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const [lastRefById, setLastRefById] = useState<Record<string, { name: string; cues: SubtitleCue[]; offsetMs: number }>>({});
+  const [refTimesById, setRefTimesById] = useState<Record<string, Record<number, { start: number; end: number }>>>({});
+  const [swappedById, setSwappedById] = useState<Record<string, boolean>>({});
   const cancelRef = useRef(false);
   const openInputRef = useRef<HTMLInputElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
@@ -602,9 +725,14 @@ function SubtitleTranslatorMode({
         onStatus(msg);
         return;
       }
-      const { drafts: aligned, matched, merged } = matchReferenceByTimestamp(cues, parsed);
+      const { drafts: aligned, refTimes, matched, merged } = matchReferenceByTimestamp(cues, parsed);
       const next: Record<number, string> = { ...drafts, ...aligned };
       commitDrafts(next);
+      setLastRefById((prev) => ({
+        ...prev,
+        [current.id]: { name: refName, cues: parsed, offsetMs: 0 },
+      }));
+      setRefTimesById((prev) => ({ ...prev, [current.id]: refTimes }));
       const mergeNote = merged > 0 ? ` (${merged} satır birden çok referansı birleştirdi)` : "";
       const msg = `${matched}/${cues.length} satır zaman damgasına göre eşleştirildi${mergeNote} (${refName}).`;
       setNotice(msg);
@@ -622,6 +750,38 @@ function SubtitleTranslatorMode({
       setBusy(false);
     }
   }
+
+  function handleShiftReference(deltaMs: number) {
+    if (!current) return;
+    const savedRef = lastRefById[current.id];
+    if (!savedRef) return;
+    const nextOffset = savedRef.offsetMs + deltaMs;
+    const shifted = savedRef.cues.map((c) => ({
+      ...c,
+      start: Math.max(0, c.start + nextOffset),
+      end: Math.max(0, c.end + nextOffset),
+    }));
+    const { drafts: aligned, refTimes, matched, merged } = matchReferenceByTimestamp(cues, shifted);
+    commitDrafts(aligned);
+    setLastRefById((prev) => ({
+      ...prev,
+      [current.id]: { ...savedRef, offsetMs: nextOffset },
+    }));
+    setRefTimesById((prev) => ({ ...prev, [current.id]: refTimes }));
+    const sign = nextOffset > 0 ? "+" : "";
+    const mergeNote = merged > 0 ? ` (${merged} birleştirme)` : "";
+    const msg = `Referans kaydırma (${sign}${(nextOffset / 1000).toFixed(1)}s): ${matched}/${cues.length} satır eşleşti${mergeNote}.`;
+    setNotice(msg);
+    onStatus(msg);
+  }
+
+  const handlePushLastLineDown = useCallback((idx: number) => {
+    rowActionsRef.current.pushLastLineDown(idx);
+  }, []);
+
+  const handlePushFirstLineUp = useCallback((idx: number) => {
+    rowActionsRef.current.pushFirstLineUp(idx);
+  }, []);
 
   function handleRemoveCurrent() {
     if (!current) return;
@@ -677,17 +837,24 @@ function SubtitleTranslatorMode({
     if (!current || cues.length === 0 || translatedCount === 0) return;
     const nextCues = cues.map((c, i) => {
       const tr = drafts[i];
-      return tr !== undefined && tr.trim() ? { ...c, text: tr } : c;
+      return tr !== undefined && tr.trim() ? { ...c, text: balanceTwoLines(tr) } : c;
     });
     const nextDrafts: Record<number, string> = {};
     cues.forEach((c, i) => {
-      if ((drafts[i] ?? "").trim()) nextDrafts[i] = c.text;
+      if ((drafts[i] ?? "").trim()) nextDrafts[i] = balanceTwoLines(c.text);
     });
     setSessions((list) =>
       list.map((s) => (s.id === current.id ? { ...s, cues: nextCues, drafts: nextDrafts } : s)),
     );
-    setNotice(`${translatedCount} satırda orijinal ve çeviri yer değiştirildi.`);
-    onStatus(`${translatedCount} satırda orijinal ve çeviri yer değiştirildi.`);
+    setSwappedById((prev) => ({ ...prev, [current.id]: !prev[current.id] }));
+    if (lastRefById[current.id]) {
+      setLastRefById((prev) => ({
+        ...prev,
+        [current.id]: { ...prev[current.id], cues, offsetMs: 0 },
+      }));
+    }
+    setNotice(`${translatedCount} satırda orijinal ve çeviri/referans yer değiştirildi.`);
+    onStatus(`${translatedCount} satırda orijinal ve çeviri/referans yer değiştirildi.`);
   }
 
   function handleCopyOriginal(index: number) {
@@ -785,12 +952,16 @@ function SubtitleTranslatorMode({
     focusRow: (index: number) => void;
     moveRow: (currentIdx: number, delta: number) => void;
     translateRow: (index: number) => void;
+    pushLastLineDown: (index: number) => void;
+    pushFirstLineUp: (index: number) => void;
   }>({
     handleUndo: () => {},
     handleRedo: () => {},
     focusRow: () => {},
     moveRow: () => {},
     translateRow: () => {},
+    pushLastLineDown: () => {},
+    pushFirstLineUp: () => {},
   });
   rowActionsRef.current = {
     handleUndo,
@@ -808,6 +979,36 @@ function SubtitleTranslatorMode({
     translateRow: (rowIdx: number) => {
       setActiveIndex(rowIdx);
       void translateIndices([rowIdx], `${rowIdx + 1}. satır`);
+    },
+    pushLastLineDown: (rowIdx: number) => {
+      if (rowIdx + 1 >= cues.length) return;
+      const raw = (drafts[rowIdx] ?? "").trim();
+      if (!raw) return;
+      const lines = raw.split("\n");
+      const moved = lines.pop()!.trim();
+      const kept = lines.join("\n").trim();
+      const next: Record<number, string> = { ...drafts };
+      if (kept) next[rowIdx] = kept;
+      else delete next[rowIdx];
+      const existingNext = (next[rowIdx + 1] ?? "").trim();
+      next[rowIdx + 1] = existingNext ? `${moved}\n${existingNext}` : moved;
+      commitDrafts(next);
+      onStatus(`${rowIdx + 1}. satırın son dizesi ${rowIdx + 2}. satıra taşındı.`);
+    },
+    pushFirstLineUp: (rowIdx: number) => {
+      if (rowIdx <= 0) return;
+      const raw = (drafts[rowIdx] ?? "").trim();
+      if (!raw) return;
+      const lines = raw.split("\n");
+      const moved = lines.shift()!.trim();
+      const kept = lines.join("\n").trim();
+      const next: Record<number, string> = { ...drafts };
+      if (kept) next[rowIdx] = kept;
+      else delete next[rowIdx];
+      const existingPrev = (next[rowIdx - 1] ?? "").trim();
+      next[rowIdx - 1] = existingPrev ? `${existingPrev}\n${moved}` : moved;
+      commitDrafts(next);
+      onStatus(`${rowIdx + 1}. satırın ilk dizesi ${rowIdx}. satıra taşındı.`);
     },
   };
 
@@ -983,13 +1184,15 @@ function SubtitleTranslatorMode({
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
+                  gap: 5,
                   fontSize: "calc(11.2px * var(--font-scale))",
                   fontWeight: 600,
                   whiteSpace: "nowrap",
                   flexShrink: 0,
                 }}
               >
-                Bağla
+                <Plug size={12} aria-hidden="true" />
+                <span>Bağla</span>
               </button>
             )}
             <select
@@ -1022,9 +1225,10 @@ function SubtitleTranslatorMode({
                   const missing = cues.map((_, i) => i).filter((i) => !(drafts[i] ?? "").trim());
                   void translateIndices(missing, "Tüm satırlar");
                 }}
-                style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 116px", minWidth: 0, justifyContent: "center" }}
+                style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 116px", minWidth: 0, display: "inline-flex", alignItems: "center", gap: 4, justifyContent: "center" }}
               >
-                Tümünü çevir
+                <Languages size={12} aria-hidden="true" />
+                <span>Tümünü çevir</span>
               </button>
             )}
             <button
@@ -1184,6 +1388,35 @@ function SubtitleTranslatorMode({
                 );
               })}
             </select>
+            {lastRefById[current.id] && (
+              <span
+                title="Referans altyazıyı zaman ekseninde kaydırıp yeniden eşleştir"
+                style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}
+              >
+                <button
+                  type="button"
+                  disabled={busy}
+                  title="Referansı 0.5 saniye geri kaydır"
+                  onClick={() => handleShiftReference(-500)}
+                  style={{ height: 24, minWidth: 24, padding: "0 5px", fontSize: "calc(11px * var(--font-scale))" }}
+                >
+                  −
+                </button>
+                <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)", minWidth: 42, textAlign: "center" }}>
+                  Ref {lastRefById[current.id].offsetMs > 0 ? "+" : ""}
+                  {(lastRefById[current.id].offsetMs / 1000).toFixed(1)}s
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  title="Referansı 0.5 saniye ileri kaydır"
+                  onClick={() => handleShiftReference(500)}
+                  style={{ height: 24, minWidth: 24, padding: "0 5px", fontSize: "calc(11px * var(--font-scale))" }}
+                >
+                  +
+                </button>
+              </span>
+            )}
             <span style={{ fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
               <strong>{translatedCount}/{cues.length}</strong> (%{pct})
             </span>
@@ -1222,17 +1455,25 @@ function SubtitleTranslatorMode({
                 focusRow(activeIndex);
               }
             }}
-            style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", border: "1px solid var(--border-subtle)", borderRadius: 7, outline: "none" }}
+            style={{ flex: "1 1 auto", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", border: "1px solid var(--border-subtle)", borderRadius: 7, outline: "none" }}
           >
-            <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+            <table style={{ width: "100%", maxWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
               <thead style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--bg-card-alt)" }}>
                 <tr>
                   <th style={{ width: 34, padding: "5px 4px", textAlign: "left" }}>#</th>
                   <th style={{ width: 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
                   <th style={{ width: 42, padding: "5px 2px", textAlign: "center" }}>K/s</th>
-                  <th style={{ padding: "5px 8px", textAlign: "left" }}>Orijinal Metin</th>
-                  <th style={{ padding: "5px 8px", textAlign: "left" }}>Çeviri ({LANG_LABELS[targetLang] ?? targetLang})</th>
-                  <th style={{ width: 72, padding: "5px 6px", textAlign: "center" }}>Çevir</th>
+                  <th style={{ padding: "5px 8px", textAlign: "left" }}>
+                    {swappedById[current.id] ? "Referans Metin" : "Orijinal Metin"}
+                  </th>
+                  <th style={{ padding: "5px 8px", textAlign: "left" }}>
+                    {swappedById[current.id]
+                      ? `Orijinal / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
+                      : lastRefById[current.id]
+                        ? `Referans / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
+                        : `Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`}
+                  </th>
+                  <th style={{ width: 98, padding: "5px 4px", textAlign: "center" }}>İşlem</th>
                 </tr>
               </thead>
               <tbody>
@@ -1246,6 +1487,7 @@ function SubtitleTranslatorMode({
                     key={idx}
                     idx={idx}
                     cue={cues[idx]}
+                    refTime={refTimesById[current.id]?.[idx]}
                     trVal={drafts[idx] ?? ""}
                     isSelected={activeIndex === idx}
                     busy={busy}
@@ -1254,6 +1496,10 @@ function SubtitleTranslatorMode({
                     onKeyDown={handleKeyDown}
                     onChangeDraft={handleChangeDraft}
                     onTranslateRow={handleTranslateRow}
+                    onPushLastLineDown={handlePushLastLineDown}
+                    onPushFirstLineUp={handlePushFirstLineUp}
+                    canPushDown={idx + 1 < cues.length}
+                    canPushUp={idx > 0}
                   />
                 ))}
                 {active && bottomSpacerHeight > 0 && (
