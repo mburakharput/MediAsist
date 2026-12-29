@@ -301,17 +301,17 @@ const TranslatorRow = memo(function TranslatorRow({
         background: isSelected ? "var(--bg-accent-soft, rgba(15, 118, 110, 0.08))" : undefined,
       }}
     >
-      <td style={{ padding: "3px 4px", verticalAlign: "middle", fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>
+      <td style={{ padding: "3px 3px", verticalAlign: "middle", fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)" }}>
         {idx + 1}
       </td>
-      <td style={{ padding: "3px 2px", verticalAlign: "middle", fontSize: "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+      <td style={{ padding: "3px 2px", verticalAlign: "middle", fontSize: hasRef ? "calc(9.8px * var(--font-scale))" : "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
         <div>{startLabel}</div>
         <div>{endLabel}</div>
       </td>
-      <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(11px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
+      <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(10.8px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
         {cps > 0 ? cps.toFixed(1) : "—"}
       </td>
-      <td style={{ padding: "5px 8px", verticalAlign: "middle", fontSize: "calc(12px * var(--font-scale))", lineHeight: 1.32, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-primary)" }}>
+      <td style={{ padding: "5px 6px", verticalAlign: "middle", fontSize: hasRef ? "calc(11.3px * var(--font-scale))" : "calc(12px * var(--font-scale))", lineHeight: 1.3, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-primary)" }}>
         {cue.text}
       </td>
       {hasRef && (
@@ -321,7 +321,7 @@ const TranslatorRow = memo(function TranslatorRow({
             padding: "3px 2px",
             verticalAlign: "middle",
             textAlign: "right",
-            fontSize: "calc(10.5px * var(--font-scale))",
+            fontSize: "calc(9.8px * var(--font-scale))",
             lineHeight: 1.25,
             color: "#d97706",
             whiteSpace: "nowrap",
@@ -358,9 +358,9 @@ const TranslatorRow = memo(function TranslatorRow({
             boxSizing: "border-box",
             resize: "vertical",
             fontFamily: "inherit",
-            fontSize: "calc(12px * var(--font-scale))",
-            lineHeight: 1.32,
-            padding: "5px 7px",
+            fontSize: hasRef ? "calc(11.3px * var(--font-scale))" : "calc(12px * var(--font-scale))",
+            lineHeight: 1.3,
+            padding: "4px 6px",
             borderRadius: 5,
             border: "1px solid var(--border-subtle)",
             overflowY: "auto",
@@ -852,12 +852,12 @@ function SubtitleTranslatorMode({
   function handleSwap() {
     if (!current || cues.length === 0 || translatedCount === 0) return;
     const nextCues = cues.map((c, i) => {
-      const tr = drafts[i];
-      return tr !== undefined && tr.trim() ? { ...c, text: balanceTwoLines(tr) } : c;
+      const tr = drafts[i] ?? "";
+      return { ...c, text: tr.trim() ? balanceTwoLines(tr) : "" };
     });
     const nextDrafts: Record<number, string> = {};
     cues.forEach((c, i) => {
-      if ((drafts[i] ?? "").trim()) nextDrafts[i] = balanceTwoLines(c.text);
+      if (c.text.trim()) nextDrafts[i] = balanceTwoLines(c.text);
     });
     setSessions((list) =>
       list.map((s) => (s.id === current.id ? { ...s, cues: nextCues, drafts: nextDrafts } : s)),
@@ -1476,25 +1476,25 @@ function SubtitleTranslatorMode({
             <table style={{ width: "100%", maxWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
               <thead style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--bg-card-alt)" }}>
                 <tr>
-                  <th style={{ width: 34, padding: "5px 4px", textAlign: "left" }}>#</th>
-                  <th style={{ width: 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
-                  <th style={{ width: 42, padding: "5px 2px", textAlign: "center" }}>K/s</th>
-                  <th style={{ padding: "5px 8px", textAlign: "left" }}>
+                  <th style={{ width: 28, padding: "5px 3px", textAlign: "left" }}>#</th>
+                  <th style={{ width: lastRefById[current.id] ? 74 : 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
+                  <th style={{ width: 36, padding: "5px 2px", textAlign: "center" }}>K/s</th>
+                  <th style={{ width: lastRefById[current.id] ? "38%" : undefined, padding: "5px 6px", textAlign: "left" }}>
                     {swappedById[current.id] ? "Karşılaştırılan Metin" : "Orijinal Metin"}
                   </th>
                   {Boolean(lastRefById[current.id]) && (
-                    <th style={{ width: 82, padding: "5px 2px", textAlign: "right" }}>
+                    <th style={{ width: 74, padding: "5px 2px", textAlign: "right" }}>
                       K. Zaman
                     </th>
                   )}
-                  <th style={{ padding: "5px 8px", textAlign: "left" }}>
+                  <th style={{ padding: "5px 6px", textAlign: "left" }}>
                     {swappedById[current.id]
                       ? `Orijinal / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
                       : lastRefById[current.id]
                         ? `Karşılaştır / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
                         : `Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`}
                   </th>
-                  <th style={{ width: 98, padding: "5px 4px", textAlign: "center" }}>İşlem</th>
+                  <th style={{ width: 90, padding: "5px 4px", textAlign: "center" }}>İşlem</th>
                 </tr>
               </thead>
               <tbody>
