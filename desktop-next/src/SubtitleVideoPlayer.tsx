@@ -652,6 +652,22 @@ export default function SubtitleVideoPlayer({
               >
                 {effectiveVolume > 0 ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
               </button>
+              <input
+                type="range"
+                aria-label="Ses düzeyi"
+                title={`Ses: %${Math.round(effectiveVolume * 100)}`}
+                min={0}
+                max={1}
+                step={0.05}
+                value={effectiveVolume}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setMuted(next === 0);
+                  setVolume(next);
+                }}
+                style={{ width: 64, height: 14, margin: "0 2px", cursor: "pointer", accentColor: "var(--accent-teal, #0d9488)" }}
+              />
             </div>
           )}
         <button type="button" className="studio-video-pick-btn" disabled={busy} onClick={onPickVideo} data-video-tip="Önizlenecek video dosyasını seç">
@@ -748,6 +764,44 @@ export default function SubtitleVideoPlayer({
               data-testid="video-subtitle-overlay"
             >
               <div className="studio-video-subtitle-box">{primaryOverlay.nodes}</div>
+            </div>
+          )}
+          {compactControls && (
+            <div
+              className="studio-compact-hover-bar"
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <span className="studio-compact-time">
+                {formatTimestampMs(currentMs).slice(0, 8)}
+              </span>
+              <input
+                type="range"
+                aria-label="Video konum çubuğu"
+                min={0}
+                max={Math.max(1000, durationMs)}
+                step={250}
+                value={Math.min(Math.max(0, currentMs), Math.max(1000, durationMs))}
+                disabled={busy}
+                onChange={(e) => {
+                  const nextMs = Number(e.target.value);
+                  seekToMs(nextMs);
+                  if (cues.length > 0) {
+                    let hit = cues.findIndex((c) => c.start <= nextMs && nextMs <= c.end);
+                    if (hit < 0) {
+                      hit = cues.findIndex((c) => c.start > nextMs);
+                      if (hit > 0) hit -= 1;
+                      if (hit < 0) hit = cues.length - 1;
+                    }
+                    if (hit >= 0) onSelectCueIndex(hit);
+                  }
+                }}
+                className="studio-compact-seek"
+              />
+              <span className="studio-compact-time">
+                {formatTimestampMs(durationMs).slice(0, 8)}
+              </span>
             </div>
           )}
         </div>

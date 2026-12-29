@@ -1535,7 +1535,22 @@ function SubtitleTranslatorMode({
                   setShowVideo(false);
                   setPreviewVideo(undefined);
                 }}
-                onSelectCueIndex={(idx) => setActiveIndex(idx)}
+                onSelectCueIndex={(idx) => {
+                  setActiveIndex(idx);
+                  const pos = visibleIndices.indexOf(idx);
+                  const container = scrollContainerRef.current;
+                  if (container && pos >= 0) {
+                    const targetTop = pos * ROW_HEIGHT_ESTIMATE;
+                    if (
+                      targetTop < container.scrollTop ||
+                      targetTop + ROW_HEIGHT_ESTIMATE > container.scrollTop + container.clientHeight
+                    ) {
+                      const nextScroll = Math.max(0, targetTop - Math.floor(container.clientHeight * 0.25));
+                      container.scrollTop = nextScroll;
+                      setScrollTop(nextScroll);
+                    }
+                  }
+                }}
               />
             </div>
           )}
@@ -1583,33 +1598,35 @@ function SubtitleTranslatorMode({
                   {showCps && (
                     <th
                       className="translator-cps-th"
-                      style={{ width: 42, padding: "5px 2px", textAlign: "center", position: "relative" }}
+                      style={{ width: 50, padding: "5px 2px", textAlign: "center" }}
                     >
-                      <span>K/s</span>
-                      <button
-                        type="button"
-                        className="translator-cps-close"
-                        aria-label="K/s sütununu gizle"
-                        title="K/s sütununu gizle"
-                        onClick={toggleCpsColumn}
-                        style={{
-                          position: "absolute",
-                          top: "50%",
-                          right: 1,
-                          transform: "translateY(-50%)",
-                          width: 14,
-                          height: 14,
-                          padding: 0,
-                          border: 0,
-                          background: "transparent",
-                          color: "var(--text-muted)",
-                          fontSize: 11,
-                          lineHeight: 1,
-                          cursor: "pointer",
-                        }}
-                      >
-                        ×
-                      </button>
+                      <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
+                        <button
+                          type="button"
+                          className="translator-cps-close"
+                          aria-label="K/s sütununu gizle"
+                          title="K/s sütununu gizle"
+                          onClick={toggleCpsColumn}
+                          style={{
+                            width: 14,
+                            height: 14,
+                            padding: 0,
+                            border: 0,
+                            background: "transparent",
+                            color: "var(--text-muted)",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            lineHeight: 1,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          ×
+                        </button>
+                        <span>K/s</span>
+                      </span>
                     </th>
                   )}
                   <th style={{ width: lastRefById[current.id] ? "25%" : undefined, padding: "5px 6px", textAlign: "left" }}>
