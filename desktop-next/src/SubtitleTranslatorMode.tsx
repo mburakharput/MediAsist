@@ -316,12 +316,12 @@ const TranslatorRow = memo(function TranslatorRow({
       </td>
       {hasRef && (
         <td
-          title={refTime ? `Referans zaman aralığı: ${formatMs(refTime.start)} → ${formatMs(refTime.end)}` : undefined}
+          title={refTime ? `Karşılaştırılan altyazı zamanı: ${formatMs(refTime.start)} → ${formatMs(refTime.end)}` : undefined}
           style={{
-            padding: "3px 4px",
+            padding: "3px 2px",
             verticalAlign: "middle",
             textAlign: "right",
-            fontSize: "calc(10px * var(--font-scale))",
+            fontSize: "calc(10.5px * var(--font-scale))",
             lineHeight: 1.25,
             color: "#d97706",
             whiteSpace: "nowrap",
@@ -750,7 +750,7 @@ function SubtitleTranslatorMode({
       }));
       setRefTimesById((prev) => ({ ...prev, [current.id]: refTimes }));
       const mergeNote = merged > 0 ? ` (${merged} satır birden çok referansı birleştirdi)` : "";
-      const msg = `${matched}/${cues.length} satır zaman damgasına göre eşleştirildi${mergeNote} (${refName}).`;
+      const msg = `${matched}/${cues.length} satır zaman damgasına göre karşılaştırıldı${mergeNote} (${refName}).`;
       setNotice(msg);
       onStatus(msg);
     } catch (err) {
@@ -786,7 +786,7 @@ function SubtitleTranslatorMode({
     setRefTimesById((prev) => ({ ...prev, [current.id]: refTimes }));
     const sign = nextOffset > 0 ? "+" : "";
     const mergeNote = merged > 0 ? ` (${merged} birleştirme)` : "";
-    const msg = `Referans kaydırma (${sign}${(nextOffset / 1000).toFixed(1)}s): ${matched}/${cues.length} satır eşleşti${mergeNote}.`;
+    const msg = `Karşılaştırma kaydırma (${sign}${(nextOffset / 1000).toFixed(1)}s): ${matched}/${cues.length} satır eşleşti${mergeNote}.`;
     setNotice(msg);
     onStatus(msg);
   }
@@ -1281,11 +1281,11 @@ function SubtitleTranslatorMode({
               type="button"
               disabled={busy}
               onClick={() => void handleLoadReference()}
-              aria-label="Referans altyazı yükle"
-              title="Sağ sütuna referans altyazı yükle (SRT, ASS, SSA, VTT, SUB, MKV/MP4, ZIP, RAR)"
+              aria-label="Karşılaştırmak için altyazı yükle"
+              title="Sağ sütuna karşılaştırmak veya birleştirmek için ikinci bir altyazı yükle (SRT, ASS, SSA, VTT, SUB, MKV/MP4, ZIP, RAR)"
               style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 108px", minWidth: 0, justifyContent: "center" }}
             >
-              <FileText size={12} aria-hidden="true" /> <span className="translator-btn-label">Referans</span>
+              <FileText size={12} aria-hidden="true" /> <span className="translator-btn-label">Karşılaştır</span>
             </button>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
               <button
@@ -1418,8 +1418,8 @@ function SubtitleTranslatorMode({
                 >
                   −
                 </button>
-                <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)", minWidth: 42, textAlign: "center" }}>
-                  Ref {lastRefById[current.id].offsetMs > 0 ? "+" : ""}
+                <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)", minWidth: 46, textAlign: "center" }}>
+                  K. {lastRefById[current.id].offsetMs > 0 ? "+" : ""}
                   {(lastRefById[current.id].offsetMs / 1000).toFixed(1)}s
                 </span>
                 <button
@@ -1480,18 +1480,18 @@ function SubtitleTranslatorMode({
                   <th style={{ width: 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
                   <th style={{ width: 42, padding: "5px 2px", textAlign: "center" }}>K/s</th>
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>
-                    {swappedById[current.id] ? "Referans Metin" : "Orijinal Metin"}
+                    {swappedById[current.id] ? "Karşılaştırılan Metin" : "Orijinal Metin"}
                   </th>
                   {Boolean(lastRefById[current.id]) && (
-                    <th style={{ width: 82, padding: "5px 4px", textAlign: "right", fontSize: "calc(10.5px * var(--font-scale))" }}>
-                      Ref Zaman
+                    <th style={{ width: 82, padding: "5px 2px", textAlign: "right" }}>
+                      K. Zaman
                     </th>
                   )}
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>
                     {swappedById[current.id]
                       ? `Orijinal / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
                       : lastRefById[current.id]
-                        ? `Referans / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
+                        ? `Karşılaştır / Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`
                         : `Çeviri (${LANG_LABELS[targetLang] ?? targetLang})`}
                   </th>
                   <th style={{ width: 98, padding: "5px 4px", textAlign: "center" }}>İşlem</th>
