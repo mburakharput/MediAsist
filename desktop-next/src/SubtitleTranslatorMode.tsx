@@ -1,17 +1,20 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Copy, FilePlus2, FileText, Languages, Plug, RotateCcw, RotateCw, Save, SkipForward, Square } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Copy, FilePlus2, FileText, Film, Languages, Plug, RotateCcw, RotateCw, Save, SkipForward, Square } from "lucide-react";
 import {
   openDroppedSubtitle,
   openSelectedSubtitle,
   saveTranslatedSubtitleAs,
+  selectStudioPreviewVideo,
   switchSelectedSubtitleBatchItem,
   translateSubtitleCuesSession,
+  type StudioVideoPreviewDto,
   type SubtitleCue,
   type SubtitleExportFormat,
   type SubtitleOutputEncoding,
   type TranslationProviderId,
   type TranslationSessionStatusDto,
 } from "./services/native";
+import SubtitleVideoPlayer from "./SubtitleVideoPlayer";
 import NativeDrop from "./NativeDrop";
 import { FeedbackNotice } from "./FeedbackNotice";
 
@@ -212,6 +215,7 @@ interface TranslatorRowProps {
   cue: SubtitleCue;
   refTime?: { start: number; end: number };
   hasRef: boolean;
+  showCps: boolean;
   trVal: string;
   isSelected: boolean;
   busy: boolean;
@@ -241,6 +245,7 @@ const TranslatorRow = memo(function TranslatorRow({
   cue,
   refTime,
   hasRef,
+  showCps,
   trVal,
   isSelected,
   busy,
@@ -308,9 +313,11 @@ const TranslatorRow = memo(function TranslatorRow({
         <div>{startLabel}</div>
         <div>{endLabel}</div>
       </td>
-      <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(10.8px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
-        {cps > 0 ? cps.toFixed(1) : "—"}
-      </td>
+      {showCps && (
+        <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(10.8px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
+          {cps > 0 ? cps.toFixed(1) : "—"}
+        </td>
+      )}
       <td style={{ padding: "5px 6px", verticalAlign: "middle", fontSize: hasRef ? "calc(11.3px * var(--font-scale))" : "calc(12px * var(--font-scale))", lineHeight: 1.3, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-primary)" }}>
         {cue.text}
       </td>
@@ -480,6 +487,17 @@ function SubtitleTranslatorMode({
   const [lastRefById, setLastRefById] = useState<Record<string, { name: string; cues: SubtitleCue[]; offsetMs: number }>>({});
   const [refTimesById, setRefTimesById] = useState<Record<string, Record<number, { start: number; end: number }>>>({});
   const [swappedById, setSwappedById] = useState<Record<string, boolean>>({});
+  const [showCps, setShowCps] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem("mediasist.translator.showCps");
+      return saved === null ? true : saved === "1";
+    } catch {
+      return true;
+    }
+  });
+  const [showVideo, setShowVideo] = useState(false);
+  const [previewVideo, setPreviewVideo] = useState<StudioVideoPreviewDto>();
+  const [videoSeekRequest, setVideoSeekRequest] = useState<{ seq: number; ms: number; autoPlay?: boolean }>();
   const cancelRef = useRef(false);
   const openInputRef = useRef<HTMLInputElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
@@ -497,6 +515,11 @@ function SubtitleTranslatorMode({
   const drafts = current?.drafts ?? {};
   const undoStack = current ? (undoById[current.id] ?? []) : [];
   const redoStack = current ? (redoById[current.id] ?? []) : [];
+  const previewCues = useMemo(
+    () => (showVideo ? cues.map((c, i) => ((drafts[i] ?? "").trim() ? { ...c, text: drafts[i] } : c)) : []),
+    [showVideo, cues, drafts],
+  );
+  const tableColSpan = 5 + (showCps ? 1 : 0) + (current && lastRefById[current.id] ? 1 : 0);
 
   const translatedCount = useMemo(() => {
     let count = 0;
@@ -598,7 +621,35 @@ function SubtitleTranslatorMode({
 
   const handleSelectRow = useCallback((idx: number) => {
     setActiveIndex(idx);
-  }, []);
+    const cue = cues[idx];
+    if (showVideo && previewVideo && cue) {
+      setVideoSeekRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, ms: cue.start, autoPlay: false }));
+    }
+  }, [cues, showVideo, previewVideo]);
+
+  function toggleCpsColumn() {
+    setShowCps((prev) => {
+      const next = !prev;
+      try { window.localStorage.setItem("mediasist.translator.showCps", next ? "1" : "0"); } catch { /* ignore */ }
+      onStatus(next ? "K/s sütunu gösteriliyor." : "K/s sütunu gizlendi.");
+      return next;
+    });
+  }
+
+  async function handlePickTranslatorVideo() {
+    try {
+      const picked = await selectStudioPreviewVideo();
+      setPreviewVideo(picked);
+      setShowVideo(true);
+      onStatus(`Video önizleme açıldı: ${picked.fileName}`);
+    } catch (err) {
+      const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Video açılamadı.";
+      if (!msg.toLocaleLowerCase("tr-TR").includes("iptal")) {
+        setNotice(`Hata: ${msg}`);
+        onStatus(`Hata: ${msg}`);
+      }
+    }
+  }
 
   function updateCurrentDrafts(nextDrafts: Record<number, string>) {
     if (!current) return;
@@ -682,6 +733,9 @@ function SubtitleTranslatorMode({
       const opened = dropId !== undefined
         ? await openDroppedSubtitle(dropId)
         : await openSelectedSubtitle();
+      if (opened.previewVideo) {
+        setPreviewVideo(opened.previewVideo);
+      }
       const added: TranslatorSession[] = [];
       const batch = opened.availableFiles ?? [];
       const firstSession: TranslatorSession = {
@@ -1433,10 +1487,56 @@ function SubtitleTranslatorMode({
                 </button>
               </span>
             )}
+            <button
+              type="button"
+              aria-pressed={showCps}
+              title="K/s (karakter/saniye) sütununu göster veya gizle"
+              onClick={toggleCpsColumn}
+              style={{ height: 26, minHeight: 26, padding: "0 7px", fontSize: "calc(11px * var(--font-scale))", flexShrink: 0 }}
+            >
+              K/s
+            </button>
+            <button
+              type="button"
+              aria-pressed={showVideo}
+              title="İsteğe bağlı canlı video önizlemesini aç veya kapat"
+              onClick={() => {
+                if (!showVideo && !previewVideo) {
+                  void handlePickTranslatorVideo();
+                } else {
+                  setShowVideo((v) => !v);
+                }
+              }}
+              style={{ height: 26, minHeight: 26, padding: "0 7px", display: "inline-flex", alignItems: "center", gap: 4, fontSize: "calc(11px * var(--font-scale))", flexShrink: 0 }}
+            >
+              <Film size={12} aria-hidden="true" />
+              <span>Video</span>
+            </button>
             <span style={{ fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
               <strong>{translatedCount}/{cues.length}</strong> (%{pct})
             </span>
           </div>
+
+          {showVideo && active && (
+            <div style={{ flexShrink: 0, height: 220, overflow: "hidden", display: "flex", flexDirection: "column", border: "1px solid var(--border-subtle)", borderRadius: 7, background: "var(--bg-card)" }}>
+              <SubtitleVideoPlayer
+                video={previewVideo}
+                cues={previewCues}
+                selectedIndex={activeIndex}
+                previewSize="Normal"
+                previewContrast={true}
+                busy={busy}
+                active={active && showVideo}
+                seekRequest={videoSeekRequest}
+                onPickVideo={() => void handlePickTranslatorVideo()}
+                onCloseVideo={() => {
+                  setShowVideo(false);
+                  setPreviewVideo(undefined);
+                }}
+                onSelectCueIndex={(idx) => setActiveIndex(idx)}
+              />
+            </div>
+          )}
 
           {notice && (
             <FeedbackNotice
@@ -1478,7 +1578,9 @@ function SubtitleTranslatorMode({
                 <tr>
                   <th style={{ width: 28, padding: "5px 3px", textAlign: "left" }}>#</th>
                   <th style={{ width: lastRefById[current.id] ? 74 : 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
-                  <th style={{ width: 36, padding: "5px 2px", textAlign: "center" }}>K/s</th>
+                  {showCps && (
+                    <th style={{ width: 36, padding: "5px 2px", textAlign: "center" }}>K/s</th>
+                  )}
                   <th style={{ width: lastRefById[current.id] ? "25%" : undefined, padding: "5px 6px", textAlign: "left" }}>
                     {swappedById[current.id] ? "Karşılaştırılan Metin" : "Orijinal Metin"}
                   </th>
@@ -1500,7 +1602,7 @@ function SubtitleTranslatorMode({
               <tbody>
                 {active && topSpacerHeight > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
+                    <td colSpan={tableColSpan} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
                   </tr>
                 )}
                 {windowedIndices.map((idx) => (
@@ -1510,6 +1612,7 @@ function SubtitleTranslatorMode({
                     cue={cues[idx]}
                     refTime={refTimesById[current.id]?.[idx]}
                     hasRef={Boolean(lastRefById[current.id])}
+                    showCps={showCps}
                     trVal={drafts[idx] ?? ""}
                     isSelected={activeIndex === idx}
                     busy={busy}
@@ -1526,12 +1629,12 @@ function SubtitleTranslatorMode({
                 ))}
                 {active && bottomSpacerHeight > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
+                    <td colSpan={tableColSpan} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
                   </tr>
                 )}
                 {visibleIndices.length === 0 && (
                   <tr>
-                    <td colSpan={lastRefById[current.id] ? 7 : 6} style={{ padding: 18, textAlign: "center", color: "var(--text-muted)" }}>
+                    <td colSpan={tableColSpan} style={{ padding: 18, textAlign: "center", color: "var(--text-muted)" }}>
                       Filtreye uyan satır yok.
                     </td>
                   </tr>
