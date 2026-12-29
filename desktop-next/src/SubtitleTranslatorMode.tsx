@@ -91,6 +91,61 @@ function parseSrtCues(raw: string): SubtitleCue[] {
   return out;
 }
 
+function matchReferenceByTimestamp(
+  targetCues: SubtitleCue[],
+  refCues: SubtitleCue[],
+): { drafts: Record<number, string>; matched: number; merged: number } {
+  const result: Record<number, string> = {};
+  let matched = 0;
+  let merged = 0;
+  let refStart = 0;
+
+  for (let i = 0; i < targetCues.length; i += 1) {
+    const t = targetCues[i];
+    const tDur = Math.max(1, t.end - t.start);
+    const tMid = (t.start + t.end) / 2;
+
+    while (refStart < refCues.length && refCues[refStart].end < t.start - 600) {
+      refStart += 1;
+    }
+
+    const overlaps: SubtitleCue[] = [];
+    let bestNear: { cue: SubtitleCue; dist: number } | undefined;
+
+    for (let j = refStart; j < refCues.length; j += 1) {
+      const r = refCues[j];
+      if (r.start > t.end + 600) break;
+
+      const ov = Math.min(t.end, r.end) - Math.max(t.start, r.start);
+      if (ov > 0) {
+        const rDur = Math.max(1, r.end - r.start);
+        const minReq = Math.max(120, Math.min(tDur, rDur) * 0.15);
+        if (ov >= minReq) {
+          overlaps.push(r);
+          continue;
+        }
+      }
+
+      const rMid = (r.start + r.end) / 2;
+      const dist = Math.abs(tMid - rMid);
+      if (dist <= 600 && (!bestNear || dist < bestNear.dist)) {
+        bestNear = { cue: r, dist };
+      }
+    }
+
+    if (overlaps.length > 0) {
+      result[i] = overlaps.map((o) => o.text.trim()).filter(Boolean).join("\n");
+      matched += 1;
+      if (overlaps.length > 1) merged += 1;
+    } else if (bestNear) {
+      result[i] = bestNear.cue.text.trim();
+      matched += 1;
+    }
+  }
+
+  return { drafts: result, matched, merged };
+}
+
 function calcCps(text: string, startMs: number, endMs: number): number {
   const durMs = endMs - startMs;
   if (durMs <= 0) return 0;
@@ -479,9 +534,11 @@ function SubtitleTranslatorMode({
 
   async function handleOpenNativeSource(dropId?: number) {
     setBusy(true);
-    const loadingMsg = dropId !== undefined ? "Bırakılan kaynak (SRT / MKV / Klasör / ZIP / RAR) açılıyor…" : "Altyazı kaynağı açılıyor…";
-    setNotice(loadingMsg);
-    onStatus(loadingMsg);
+    if (dropId !== undefined) {
+      const loadingMsg = "Bırakılan kaynak (SRT / MKV / Klasör / ZIP / RAR) açılıyor…";
+      setNotice(loadingMsg);
+      onStatus(loadingMsg);
+    }
     try {
       const opened = dropId !== undefined
         ? await openDroppedSubtitle(dropId)
@@ -520,9 +577,12 @@ function SubtitleTranslatorMode({
       onStatus(msg);
     } catch (err) {
       const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Kaynak açılamadı.";
-      if (msg !== "Seçim iptal edildi.") {
+      if (!msg.toLocaleLowerCase("tr-TR").includes("iptal")) {
         setNotice(`Hata: ${msg}`);
         onStatus(`Hata: ${msg}`);
+      } else {
+        setNotice(undefined);
+        onStatus("Altyazı seçimi iptal edildi.");
       }
     } finally {
       setBusy(false);
@@ -532,9 +592,6 @@ function SubtitleTranslatorMode({
   async function handleLoadReference() {
     if (!current || busy) return;
     setBusy(true);
-    const loadingMsg = "Referans altyazı kaynağı açılıyor…";
-    setNotice(loadingMsg);
-    onStatus(loadingMsg);
     try {
       const opened = await openSelectedSubtitle();
       const parsed = opened.document.cues;
@@ -545,20 +602,21 @@ function SubtitleTranslatorMode({
         onStatus(msg);
         return;
       }
-      const next: Record<number, string> = { ...drafts };
-      const count = Math.min(cues.length, parsed.length);
-      for (let i = 0; i < count; i += 1) next[i] = parsed[i].text;
+      const { drafts: aligned, matched, merged } = matchReferenceByTimestamp(cues, parsed);
+      const next: Record<number, string> = { ...drafts, ...aligned };
       commitDrafts(next);
-      const msg = `${count} satır referans altyazıdan yüklendi (${refName}).`;
+      const mergeNote = merged > 0 ? ` (${merged} satır birden çok referansı birleştirdi)` : "";
+      const msg = `${matched}/${cues.length} satır zaman damgasına göre eşleştirildi${mergeNote} (${refName}).`;
       setNotice(msg);
       onStatus(msg);
     } catch (err) {
       const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Referans altyazı okunamadı.";
-      if (msg !== "Seçim iptal edildi.") {
+      if (!msg.toLocaleLowerCase("tr-TR").includes("iptal")) {
         setNotice(`Hata: ${msg}`);
         onStatus(`Hata: ${msg}`);
       } else {
         setNotice(undefined);
+        onStatus("Referans seçimi iptal edildi.");
       }
     } finally {
       setBusy(false);
