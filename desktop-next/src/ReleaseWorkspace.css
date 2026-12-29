@@ -11272,6 +11272,44 @@ progress.metric-bar-track::-webkit-progress-value {
   max-height: none;
   flex: 1 1 auto;
   min-height: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.release-studio[data-studio-tab="Altyazı Bul"] .studio-subpanel > .archive-drop,
+.release-studio[data-studio-tab="Çeviri"] .studio-subpanel > .archive-drop {
+  margin: 0;
+}
+@media (max-width: 1040px) {
+  .translator-toolbar .translator-btn-label {
+    display: none;
+  }
+}
+
+/* Translator mode: distinct Amber/Gold highlight for translated rows (light + dark theme) */
+.translator-row.is-translated > td:first-child {
+  box-shadow: inset 3px 0 0 #d97706;
+}
+.translator-cue-input.is-translated {
+  color: #92400e !important;
+  background: rgba(245, 158, 11, 0.12) !important;
+  border-color: #d97706 !important;
+  font-weight: 500;
+}
+.release-workspace[data-theme="Koyu"] .translator-row.is-translated > td:first-child {
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+.release-workspace[data-theme="Koyu"] .translator-row.is-selected {
+  background: #1a3554 !important;
+}
+.release-workspace[data-theme="Koyu"] .translator-row.is-selected > td:first-child {
+  box-shadow: inset 3px 0 0 #38bdf8;
+  color: #38bdf8 !important;
+  font-weight: 700;
+}
+.release-workspace[data-theme="Koyu"] .translator-cue-input.is-translated {
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: #f59e0b !important;
 }
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-work-scroll,
 .release-studio[data-studio-tab="Çeviri"] .studio-work-scroll {
@@ -11592,4 +11630,332 @@ progress.metric-bar-track::-webkit-progress-value {
     height: 348px;
     max-height: none;
   }
+}
+
+/* =====================================================================
+   Unified 1:1 Tab Bar & Toolbar Standard Across All 5 Main Left Menus
+   (Arşiv Yöneticisi, Altyazı Stüdyosu, MKV Merkezi, İşlem Merkezi, Kurtarma Merkezi)
+   ===================================================================== */
+.release-workspace {
+  --std-tabbar-h: 36px;
+  --std-toolbar-min-h: 46px;
+  --std-toolbar-pad: 6px 10px;
+  --std-toolbar-gap: 3px;
+  --std-primary-h: 32px;
+  --std-control-h: 30px;
+  --std-toolbar-bg: #ffffff;
+}
+.release-workspace[data-theme="Koyu"] {
+  --std-toolbar-bg: var(--bg-card);
+}
+
+.release-workspace :is(.release-operations, .release-recovery) > .workspace-page-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-subtabs-bar,
+  .release-studio .studio-tab-row,
+  .release-mkv .mkv-top-bar > .workspace-header-tabs,
+  .release-operations .workspace-page-toolbar > .workspace-header-tabs,
+  .release-recovery .workspace-page-toolbar > .workspace-header-tabs
+) {
+  height: var(--std-tabbar-h);
+  min-height: var(--std-tabbar-h);
+  max-height: var(--std-tabbar-h);
+  margin: 0;
+  padding: 0;
+  align-items: flex-end;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-subtabs-bar,
+  .release-studio .studio-tab-row
+) {
+  border-bottom: 0 !important;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-subtabs-bar > .workspace-header-tabs,
+  .release-studio .studio-tab-row > .workspace-header-tabs,
+  .release-mkv .mkv-top-bar > .workspace-header-tabs,
+  .release-operations .workspace-page-toolbar > .workspace-header-tabs,
+  .release-recovery .workspace-page-toolbar > .workspace-header-tabs
+) {
+  padding: 0 !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-subtabs-bar > .workspace-header-tabs,
+  .archive-unified-shell .archive-subtabs-bar,
+  .release-studio .studio-tab-row > .workspace-header-tabs,
+  .release-mkv .mkv-top-bar > .workspace-header-tabs,
+  .release-operations .workspace-page-toolbar > .workspace-header-tabs,
+  .release-recovery .workspace-page-toolbar > .workspace-header-tabs
+) > button {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12.2px * var(--font-scale));
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-top-left,
+  .archive-unified-shell .archive-topbar-left,
+  .release-studio .studio-header-left,
+  .release-mkv .mkv-top-bar > .action-row,
+  .release-operations .workspace-page-toolbar > .workspace-page-actions,
+  .release-recovery .workspace-page-toolbar > .workspace-page-actions
+) {
+  box-sizing: border-box;
+  min-height: var(--std-toolbar-min-h);
+  padding: var(--std-toolbar-pad);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--std-toolbar-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-top-left,
+  .archive-unified-shell .archive-topbar-left,
+  .release-studio .studio-header-left,
+  .release-mkv .mkv-top-bar > .action-row,
+  .release-operations .workspace-page-toolbar > .workspace-page-actions,
+  .release-recovery .workspace-page-toolbar > .workspace-page-actions
+) > :is(button, details > summary, select, .operation-search) {
+  box-sizing: border-box;
+  height: var(--std-control-h);
+  min-height: var(--std-control-h);
+  padding-top: 0;
+  padding-bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1;
+}
+
+.release-workspace :is(
+  .archive-unified-shell .archive-top-left,
+  .archive-unified-shell .archive-topbar-left,
+  .release-studio .studio-header-left,
+  .release-studio .translator-toolbar,
+  .release-mkv .mkv-top-bar > .action-row,
+  .release-operations .workspace-page-toolbar > .workspace-page-actions,
+  .release-recovery .workspace-page-toolbar > .workspace-page-actions
+) > button.release-primary {
+  height: var(--std-primary-h);
+  min-height: var(--std-primary-h);
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.release-workspace .release-studio[data-studio-tab="Altyazı Bul"] .studio-header-bar,
+.release-workspace .release-studio[data-studio-tab="Çeviri"] .studio-header-bar {
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom: 0 !important;
+}
+
+.release-workspace .release-studio .studio-header-bar > .studio-header-actions {
+  padding: var(--std-toolbar-pad);
+  min-height: var(--std-toolbar-min-h);
+  background: var(--std-toolbar-bg);
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  margin-top: 4px !important;
+}
+
+.release-workspace .release-studio .studio-header-actions > .studio-header-left {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+}
+
+.release-workspace :is(.studio-finder-wrap, .studio-translator-wrap) > .studio-header-left {
+  background: var(--std-toolbar-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  min-height: var(--std-toolbar-min-h);
+  padding: var(--std-toolbar-pad);
+  gap: var(--std-toolbar-gap);
+  margin: 4px 0 0 !important;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.release-workspace .studio-translator-wrap > .translator-toolbar {
+  gap: 3px;
+}
+
+.release-workspace :is(.studio-finder-wrap, .studio-translator-wrap) > .archive-drop {
+  margin: 0;
+}
+
+/* Strictly single-row toolbars on every window size above Dar/Kompakt (Geniş 1280+, 1366+, 1440+, 1920+) */
+@media (min-width: 1181px) {
+  .release-workspace :is(
+    .archive-unified-shell .archive-top-left,
+    .archive-unified-shell .archive-topbar-left,
+    .release-studio .studio-header-left,
+    .release-studio .translator-toolbar,
+    .release-mkv .mkv-top-bar > .action-row,
+    .release-operations .workspace-page-toolbar > .workspace-page-actions,
+    .release-recovery .workspace-page-toolbar > .workspace-page-actions
+  ) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .release-workspace :is(
+    .archive-unified-shell .archive-top-left,
+    .archive-unified-shell .archive-topbar-left,
+    .release-studio .studio-header-left,
+    .release-studio .translator-toolbar,
+    .release-mkv .mkv-top-bar > .action-row,
+    .release-operations .workspace-page-toolbar > .workspace-page-actions,
+    .release-recovery .workspace-page-toolbar > .workspace-page-actions
+  ) > :is(button, details, span, select, .operation-search) {
+    flex-shrink: 0;
+  }
+
+  .release-workspace :is(
+    .archive-unified-shell .archive-top-left,
+    .archive-unified-shell .archive-topbar-left,
+    .release-studio .studio-header-left,
+    .release-studio .translator-toolbar,
+    .release-mkv .mkv-top-bar > .action-row,
+    .release-operations .workspace-page-toolbar > .workspace-page-actions,
+    .release-recovery .workspace-page-toolbar > .workspace-page-actions
+  ) > :is(button, details > summary) {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
+
+.release-workspace .archive-unified-shell :is(.archive-top-bar, .archive-unified-topbar) {
+  padding: var(--std-toolbar-pad);
+  min-height: var(--std-toolbar-min-h);
+  background: var(--std-toolbar-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  margin-top: 4px;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.release-workspace .archive-unified-shell :is(.archive-top-bar > .archive-top-left, .archive-unified-topbar > .archive-topbar-left) {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+}
+
+.release-workspace .release-mkv .mkv-top-bar > .action-row {
+  background: var(--std-toolbar-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  margin-top: 4px;
+  padding: var(--std-toolbar-pad);
+  min-height: var(--std-toolbar-min-h);
+  align-items: center;
+}
+
+.release-workspace :is(.release-operations, .release-recovery) > .workspace-page-toolbar {
+  margin-bottom: 8px;
+}
+
+.release-workspace :is(.release-operations, .release-recovery) .workspace-page-toolbar > .workspace-page-actions {
+  justify-content: flex-start;
+  background: var(--std-toolbar-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  margin-top: 4px;
+  padding: var(--std-toolbar-pad);
+  min-height: var(--std-toolbar-min-h);
+  align-items: center;
+}
+
+.release-workspace .release-operations .workspace-page-toolbar .operation-search {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 5px;
+  min-width: 210px;
+}
+
+.release-workspace .release-operations .workspace-page-toolbar .operation-search input {
+  height: 26px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.release-workspace .release-recovery .release-data-panel > h2 {
+  font-size: calc(13.5px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.release-workspace .release-recovery .release-data-panel > h2 svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.release-workspace .release-recovery .release-data-panel table th,
+.release-workspace .release-recovery .release-data-panel table td {
+  font-size: calc(12px * var(--font-scale));
+}
+
+.release-workspace .release-recovery .recovery-journal-search {
+  padding: 6px 12px 8px;
+  gap: 8px;
+  align-items: center;
+}
+
+.release-workspace .release-recovery .recovery-journal-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.release-workspace .release-recovery .recovery-journal-search input {
+  min-width: 240px;
+  height: 28px;
+  padding: 2px 8px;
+  font-size: calc(12px * var(--font-scale));
 }

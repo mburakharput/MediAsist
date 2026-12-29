@@ -1,5 +1,5 @@
 import { FeedbackNotice } from "./FeedbackNotice";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { AudioWaveform, Check, Clock, FilePlus2, FolderOpen, History, Gauge, Languages, Link2, PenLine, Save, Search, Sparkles, X } from "lucide-react";
 import {
   analyzeBatchAutoSync,
@@ -375,6 +375,8 @@ export default function DevelopmentSubtitles({
   const [translateBusy, setTranslateBusy] = useState(false);
   const [videoCollapsed, setVideoCollapsed] = useState(false);
   const previewSeekTicketRef = useRef(0);
+
+  const openTranslationModal = useCallback(() => setTranslationModalOpen(true), []);
 
   useEffect(() => {
     setMarkedShiftRows(new Set());
@@ -2651,21 +2653,22 @@ export default function DevelopmentSubtitles({
         </section>
       )}
 
-      {filePicker && studioTab === "Çeviri" && (
-        <SubtitleTranslatorMode
-          active={active}
-          translationStatus={translationStatus}
-          onOpenProviderModal={() => setTranslationModalOpen(true)}
-          onStatus={setStatus}
-        />
+      {filePicker && (
+        <div style={{ display: studioTab === "Çeviri" ? "contents" : "none" }}>
+          <SubtitleTranslatorMode
+            active={active && studioTab === "Çeviri"}
+            translationStatus={translationStatus}
+            onOpenProviderModal={openTranslationModal}
+            onStatus={setStatus}
+          />
+        </div>
       )}
 
       {filePicker && studioTab === "Altyazı Bul" && (
-        <section
-          className="release-data-panel studio-subpanel"
+        <div
+          className="studio-finder-wrap"
           aria-label="Çevrimiçi altyazı arama"
           style={{
-            padding: "5px 8px 10px",
             display: "flex",
             flexDirection: "column",
             gap: 8,
@@ -2676,12 +2679,11 @@ export default function DevelopmentSubtitles({
             boxSizing: "border-box",
           }}
         >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", minWidth: 0 }}>
+          <div className="studio-header-left studio-finder-toolbar">
             <button
               type="button"
               className="release-primary"
               disabled={busy || osBusy}
-              style={{ height: 32, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}
               onClick={() => void handleAddPairingSources()}
             >
               <FilePlus2 size={14} aria-hidden="true" /> Kaynak ekle
@@ -2692,7 +2694,7 @@ export default function DevelopmentSubtitles({
               placeholder="Dizi / film veya bölüm adı (ör. Chernobyl S01E01)"
               value={osQuery}
               disabled={osBusy}
-              style={{ flex: "1 1 200px", minWidth: 0, height: 32, padding: "2px 10px", boxSizing: "border-box" }}
+              style={{ flex: "1 1 200px", minWidth: 0, height: 30, padding: "0 10px", boxSizing: "border-box", borderRadius: 6 }}
               onChange={(e) => setOsQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && osQuery.trim()) {
@@ -2705,7 +2707,7 @@ export default function DevelopmentSubtitles({
               aria-label="OpenSubtitles dili"
               value={osLang}
               disabled={osBusy}
-              style={{ height: 32, padding: "2px 8px" }}
+              style={{ height: 30, padding: "0 8px" }}
               onChange={(e) => setOsLang(e.target.value)}
             >
               <option value="tr">Türkçe</option>
@@ -2718,7 +2720,6 @@ export default function DevelopmentSubtitles({
               type="button"
               className="release-primary"
               disabled={osBusy || !osQuery.trim()}
-              style={{ height: 32, padding: "0 12px" }}
               onClick={() => {
                 void runOpenSubtitlesSearch(osQuery);
               }}
@@ -2729,7 +2730,6 @@ export default function DevelopmentSubtitles({
               <button
                 type="button"
                 disabled={osBusy || busy}
-                style={{ height: 32, padding: "0 10px" }}
                 onClick={() => {
                   setOsQuery("");
                   setOsPoster(undefined);
@@ -2755,7 +2755,6 @@ export default function DevelopmentSubtitles({
                 <button
                   type="button"
                   disabled={osBusy || busy}
-                  style={{ height: 32, padding: "0 10px" }}
                   title="Eşleştirme listesindeki eksik bölümler için en uygun altyazıyı indirip videoların yanına ve eşleştirme listesine ekler."
                   onClick={() => {
                     setOsBusy(true);
@@ -2907,7 +2906,7 @@ export default function DevelopmentSubtitles({
               OpenSubtitles üzerinden dizi, film veya bölüm adı yazarak altyazı arayabilir; Eşleştirme sekmesindeki eksik bölümler için tek tıkla indirebilirsiniz.
             </p>
           )}
-        </section>
+        </div>
       )}
 
       {filePicker && osNotice && (
@@ -3399,8 +3398,24 @@ export default function DevelopmentSubtitles({
           >
             <div
               ref={syncGridColRef}
+              tabIndex={0}
               className="studio-grid-table"
-              style={syncCuePanelHeight !== null ? ({ "--sync-cue-panel-height": `${syncCuePanelHeight}px` } as CSSProperties) : undefined}
+              style={syncCuePanelHeight !== null ? ({ "--sync-cue-panel-height": `${syncCuePanelHeight}px`, outline: "none" } as CSSProperties) : { outline: "none" }}
+              onKeyDown={(e) => {
+                const target = e.target as HTMLElement | null;
+                if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.tagName === "SELECT")) {
+                  return;
+                }
+                if (e.key === "ArrowDown" && cues.length > 0) {
+                  e.preventDefault();
+                  const next = Math.min(cues.length - 1, selectedIndex + 1);
+                  selectWorkspaceCue(next, false);
+                } else if (e.key === "ArrowUp" && cues.length > 0) {
+                  e.preventDefault();
+                  const prev = Math.max(0, selectedIndex - 1);
+                  selectWorkspaceCue(prev, false);
+                }
+              }}
             >
               {filePicker && dualMode && studioTab === "Düzenleme" && (
                 <div className="studio-dual-col-head">

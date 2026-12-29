@@ -2626,13 +2626,15 @@ pub async fn add_subtitle_pairing_sources<R: tauri::Runtime>(
             let source = path.parent().ok_or_else(|| err_invalid("Arşiv klasörü bulunamadı."))?;
             let name = path.file_name().and_then(|name| name.to_str())
                 .ok_or_else(|| err_invalid("Arşiv adı geçersiz."))?;
+            let temp_root = std::env::temp_dir().join("MediAsist-Pairing");
+            fs::create_dir_all(&temp_root).map_err(|_| err_io("Geçici arşiv klasörü oluşturulamadı."))?;
             let folder = if zip {
-                crate::archive::media_zip::import_zip_cancellable(source, name, source, &cancel)
+                crate::archive::media_zip::import_zip_cancellable(source, name, &temp_root, &cancel)
                     .map_err(|error| err_io(&error))?.folder
             } else {
                 let tools = rar_tools.as_deref()
                     .ok_or_else(|| err_invalid("RAR açmak için Bileşenler'den 7-Zip aracını doğrulayın."))?;
-                crate::archive::media_rar::import_rar(tools, source, name, source, &cancel)
+                crate::archive::media_rar::import_rar(tools, source, name, &temp_root, &cancel)
                     .map_err(|error| err_io(&error))?.folder
             };
             files.extend(collect_pairing_folder(&folder)?);
@@ -4032,4 +4034,68 @@ pub async fn download_opensubtitles_for_pairing<R: tauri::Runtime>(
         }
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn save_translated_subtitle_as<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    cues: Vec<Cue>,
+    default_name: String,
+    format: String,
+    encoding: Option<String>,
+) -> Result<String, AppError> {
+    let ext = format.trim().trim_start_matches('.').to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "srt" | "vtt" | "ass" | "ssa" | "sub" | "sbv" | "lrc" | "ttml" | "txt"
+    ) {
+        return Err(err_invalid("Desteklenmeyen altyazı biçimi."));
+    }
+    if cues.is_empty() {
+        return Err(err_invalid("Kaydedilecek altyazı satırı yok."));
+    }
+    let clean_name = default_name
+        .trim()
+        .replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "_");
+    let suggested = if clean_name.is_empty() {
+        format!("ceviri.{ext}")
+    } else if clean_name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+        clean_name
+    } else {
+        format!("{clean_name}.{ext}")
+    };
+    let target = crate::commands::folder_picker::pick_save_path(window, &ext, &suggested).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let target_ext = target
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| {
+                matches!(
+                    e.as_str(),
+                    "srt" | "vtt" | "ass" | "ssa" | "sub" | "sbv" | "lrc" | "ttml" | "txt"
+                )
+            })
+            .unwrap_or_else(|| ext.clone());
+        let suffix = format!(".{target_ext}");
+        let mut payload = crate::subtitle::export::render_export_bytes(&cues, &suffix, None, None)
+            .map_err(|m| err_invalid(&m))?;
+        if let Some(enc_label) = encoding.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            && target_ext == "srt"
+            && let Ok(enc) = crate::subtitle::SrtEncoding::from_label(enc_label)
+            && enc != crate::subtitle::SrtEncoding::Utf8
+            && let Ok(text) = std::str::from_utf8(&payload)
+        {
+            payload = crate::subtitle::encoding::encode_with_encoding(text, enc)
+                .map_err(|m| err_invalid(&m))?;
+        }
+        let parent = target.parent().ok_or_else(|| err_invalid("Geçersiz kayıt klasörü."))?;
+        if !parent.is_dir() {
+            fs::create_dir_all(parent).map_err(|_| err_io("Kayıt klasörü oluşturulamadı."))?;
+        }
+        fs::write(&target, &payload).map_err(|e| err_io(&format!("Dosya yazılamadı: {e}")))?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|_| err_io("Çeviri dosyası kaydedilemedi."))?
 }

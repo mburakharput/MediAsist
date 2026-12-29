@@ -324,6 +324,7 @@ pub fn run() {
             commands::subtitle::open_subtitle_reference,
             commands::subtitle::audit_selected_subtitle_season,
             commands::subtitle::write_selected_subtitle,
+            commands::subtitle::save_translated_subtitle_as,
             commands::subtitle::batch_process_season_subtitles,
             commands::subtitle::save_selected_subtitle_in_place,
             commands::subtitle::embed_studio_subtitle_to_mkv,

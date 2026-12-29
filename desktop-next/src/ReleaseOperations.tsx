@@ -180,10 +180,10 @@ export default function ReleaseOperations({
       <div className="workspace-page-toolbar">
         <nav className="archive-seg-tabs workspace-header-tabs" aria-label="İşlem durumu">
           <button type="button" aria-pressed={!finished} onClick={() => setFinished(false)}>
-            Aktif İşlemler ({active.length})
+            <Activity size={14} aria-hidden="true" /> Aktif İşlemler ({active.length})
           </button>
           <button type="button" aria-pressed={finished} onClick={() => setFinished(true)}>
-            Tamamlananlar ({merged.length - active.length})
+            <CheckCircle2 size={14} aria-hidden="true" /> Tamamlananlar ({merged.length - active.length})
           </button>
         </nav>
         <div className="workspace-page-actions">

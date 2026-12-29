@@ -189,6 +189,82 @@ function navIcon(id: WorkspacePageId) {
   }
 }
 
+function extractControlLabel(el: HTMLElement): string {
+  const aria = el.getAttribute("aria-label")?.trim();
+  if (aria) return aria;
+  if (el.id) {
+    const forLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const text = forLabel?.textContent?.replace(/\s+/g, " ").trim();
+    if (text) return text;
+  }
+  const wrapLabel = el.closest("label");
+  if (wrapLabel) {
+    const clone = wrapLabel.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("input, select, textarea, button, svg").forEach((n) => n.remove());
+    const text = clone.textContent?.replace(/\s+/g, " ").trim();
+    if (text) return text;
+  }
+  return el.getAttribute("title")?.trim() ?? "";
+}
+
+function GlobalSelectionFeedback() {
+  const [notice, setNotice] = useState<{ seq: number; text: string; tone: "success" | "info" } | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.closest(".release-workspace")) return;
+      if (target.closest("[role='dialog'], .studio-modal-backdrop")) return;
+
+      let text = "";
+      let tone: "success" | "info" = "info";
+
+      if (target instanceof HTMLInputElement && target.type === "checkbox") {
+        const label = extractControlLabel(target);
+        if (!label || label.length > 48 || /^seç$/i.test(label)) return;
+        text = target.checked ? `${label} eklendi.` : `${label} kaldırıldı.`;
+        tone = target.checked ? "success" : "info";
+      } else if (target instanceof HTMLSelectElement) {
+        const valueLabel = target.selectedOptions[0]?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+        if (!valueLabel) return;
+        const label = extractControlLabel(target);
+        text = label && label.length <= 42 ? `${label}: ${valueLabel} seçildi.` : `${valueLabel} seçildi.`;
+        tone = "info";
+      } else {
+        return;
+      }
+
+      seqRef.current += 1;
+      setNotice({ seq: seqRef.current, text, tone });
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setNotice(null), 2600);
+    };
+
+    document.addEventListener("change", onChange);
+    return () => {
+      document.removeEventListener("change", onChange);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  if (!notice) return null;
+  return (
+    <FeedbackNotice
+      key={notice.seq}
+      as="div"
+      role="status"
+      tone={notice.tone}
+      dismissLabel="Seçim bilgisini kapat"
+      onDismiss={() => setNotice(null)}
+    >
+      {notice.text}
+    </FeedbackNotice>
+  );
+}
+
 function App() {
   const [nativeState, setNativeState] = useState<NativeState>({ kind: "loading" });
   const production = import.meta.env.MODE === "production";
@@ -741,6 +817,7 @@ function App() {
                 : <p role="status">Ayarlar yükleniyor…</p>)}
           </div>
         </section>
+        <GlobalSelectionFeedback />
         {updateDialogOpen && (
           <div className="quick-update-backdrop" role="presentation" onClick={() => !updateBusy && setUpdateDialogOpen(false)}>
             <div className="quick-update-modal" role="dialog" aria-modal="true" aria-label="Güncelleme kontrolü" onClick={(e) => e.stopPropagation()}>

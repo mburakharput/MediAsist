@@ -65,8 +65,8 @@ export default function SubtitleCueEditor({
   redoCount = 0,
   onUndo,
   onRedo,
-  onTranslateCue,
-  translationActive,
+  onTranslateCue: _onTranslateCue,
+  translationActive: _translationActive,
   onError,
 }: Props) {
   const [startText, setStartText] = useState(cue ? formatTimestampMs(cue.start) : "");
@@ -384,11 +384,6 @@ export default function SubtitleCueEditor({
               ↓ Sonrasına ekle
             </button>
           </div>
-          {translationActive && onTranslateCue && (
-            <button type="button" disabled={busy} aria-label="Seçili satırı çevir" title="Seçili satırı çevir" onClick={onTranslateCue}>
-              Çevir
-            </button>
-          )}
           <div className="studio-cue-commit-actions">
           <button className="release-primary" type="submit" disabled={busy}
             aria-label="Satırı güncelle" title="Satırı güncelle">

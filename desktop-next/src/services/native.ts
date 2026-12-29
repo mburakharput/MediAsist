@@ -728,6 +728,20 @@ export function writeSelectedSubtitle(
   });
 }
 
+export function saveTranslatedSubtitleAs(
+  cues: SubtitleCue[],
+  defaultName: string,
+  format: SubtitleExportFormat,
+  encoding?: SubtitleOutputEncoding,
+) {
+  return invoke<string>("save_translated_subtitle_as", {
+    cues,
+    defaultName,
+    format,
+    ...(encoding ? { encoding } : {}),
+  });
+}
+
 export function saveSelectedSubtitleInPlace(
   selectionId: number,
   expectedSha256: string,

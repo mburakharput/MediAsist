@@ -347,11 +347,18 @@ export default function TranslationConnectionModal({
 
           <div className="studio-modal-actions action-row">
             <button type="submit" className="release-primary" disabled={busy || !currentKey.trim()}>
-              Oturumda tut
+              {sessionStatus.active ? "Değiştir / Bağlan" : "Bağlan"}
             </button>
-            <button type="button" disabled={busy} onClick={() => void handleForget()}>
-              Bilgileri unut
-            </button>
+            {sessionStatus.active && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleForget()}
+                style={{ color: "#b91c1c", borderColor: "rgba(185, 28, 28, 0.45)" }}
+              >
+                Bağlantıyı bitir
+              </button>
+            )}
             <button type="button" disabled={busy} onClick={onClose}>
               Vazgeç
             </button>

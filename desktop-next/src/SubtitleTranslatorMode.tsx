@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeftRight, Copy, FilePlus2, FileText, Languages, RotateCcw, RotateCw, Save, SkipForward, Square } from "lucide-react";
 import {
   openDroppedSubtitle,
   openSelectedSubtitle,
+  saveTranslatedSubtitleAs,
   switchSelectedSubtitleBatchItem,
   translateSubtitleCuesSession,
   type SubtitleCue,
+  type SubtitleExportFormat,
+  type SubtitleOutputEncoding,
   type TranslationProviderId,
   type TranslationSessionStatusDto,
 } from "./services/native";
@@ -33,6 +36,26 @@ interface TranslatorSession {
   cues: SubtitleCue[];
   drafts: Record<number, string>;
 }
+
+const EXPORT_FORMAT_LABELS: Record<SubtitleExportFormat, string> = {
+  srt: "SRT",
+  vtt: "VTT",
+  ass: "ASS",
+  ssa: "SSA",
+  sub: "SUB",
+  sbv: "SBV",
+  lrc: "LRC",
+  ttml: "TTML",
+  txt: "TXT",
+};
+
+const EXPORT_ENCODING_LABELS: Record<SubtitleOutputEncoding, string> = {
+  "utf-8": "UTF-8",
+  "utf-8-sig": "UTF-8 BOM",
+  cp1254: "Windows-1254 (Türkçe)",
+  "utf-16le": "UTF-16 LE",
+  "utf-16be": "UTF-16 BE",
+};
 
 function formatMs(ms: number): string {
   const safe = Math.max(0, Math.round(ms));
@@ -68,12 +91,6 @@ function parseSrtCues(raw: string): SubtitleCue[] {
   return out;
 }
 
-function serializeSrt(cues: SubtitleCue[]): string {
-  return cues
-    .map((cue, idx) => `${idx + 1}\n${formatMs(cue.start)} --> ${formatMs(cue.end)}\n${cue.text}`)
-    .join("\n\n") + "\n";
-}
-
 function calcCps(text: string, startMs: number, endMs: number): number {
   const durMs = endMs - startMs;
   if (durMs <= 0) return 0;
@@ -82,6 +99,166 @@ function calcCps(text: string, startMs: number, endMs: number): number {
   return plain.length / (durMs / 1000);
 }
 
+const ROW_HEIGHT_ESTIMATE = 52;
+const ROW_OVERSCAN = 12;
+
+interface TranslatorRowProps {
+  idx: number;
+  cue: SubtitleCue;
+  trVal: string;
+  isSelected: boolean;
+  busy: boolean;
+  registerTextarea: (idx: number, el: HTMLTextAreaElement | null) => void;
+  onSelect: (idx: number) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>, idx: number) => void;
+  onChangeDraft: (idx: number, val: string) => void;
+  onTranslateRow: (idx: number) => void;
+}
+
+function countExplicitLines(text: string): number {
+  if (!text) return 1;
+  let lines = 1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) lines += 1;
+    if (lines >= 4) return 4;
+  }
+  return lines;
+}
+
+const TranslatorRow = memo(function TranslatorRow({
+  idx,
+  cue,
+  trVal,
+  isSelected,
+  busy,
+  registerTextarea,
+  onSelect,
+  onKeyDown,
+  onChangeDraft,
+  onTranslateRow,
+}: TranslatorRowProps) {
+  const localRef = useRef<HTMLTextAreaElement | null>(null);
+  const isTranslated = trVal.trim().length > 0;
+  const startLabel = useMemo(() => formatMs(cue.start), [cue.start]);
+  const endLabel = useMemo(() => formatMs(cue.end), [cue.end]);
+  const cps = useMemo(
+    () => calcCps(trVal || cue.text, cue.start, cue.end),
+    [trVal, cue.text, cue.start, cue.end],
+  );
+  const origLines = useMemo(() => countExplicitLines(cue.text), [cue.text]);
+  const rows = useMemo(
+    () => Math.min(4, Math.max(2, origLines, countExplicitLines(trVal))),
+    [origLines, trVal],
+  );
+  const minPx = 42;
+  const cpsColor = cps > 25 ? "#b91c1c" : cps > 20 ? "#b45309" : "var(--text-muted)";
+
+  useLayoutEffect(() => {
+    const el = localRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const clamped = Math.min(96, Math.max(minPx, el.scrollHeight + 2));
+    el.style.height = `${clamped}px`;
+  }, [trVal, minPx]);
+
+  const setRefs = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      localRef.current = el;
+      registerTextarea(idx, el);
+    },
+    [idx, registerTextarea],
+  );
+
+  const rowClassName = [
+    "translator-row",
+    isTranslated ? "is-translated" : "",
+    isSelected ? "is-selected" : "",
+  ].filter(Boolean).join(" ");
+
+  return (
+    <tr
+      className={rowClassName}
+      onClick={() => onSelect(idx)}
+      style={{
+        borderTop: "1px solid var(--border-subtle)",
+        background: isSelected ? "var(--bg-accent-soft, rgba(15, 118, 110, 0.08))" : undefined,
+      }}
+    >
+      <td style={{ padding: "3px 4px", verticalAlign: "middle", fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>
+        {idx + 1}
+      </td>
+      <td style={{ padding: "3px 2px", verticalAlign: "middle", fontSize: "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+        <div>{startLabel}</div>
+        <div>{endLabel}</div>
+      </td>
+      <td style={{ padding: "3px 2px", verticalAlign: "middle", textAlign: "center", fontSize: "calc(11px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
+        {cps > 0 ? cps.toFixed(1) : "—"}
+      </td>
+      <td style={{ padding: "5px 8px", verticalAlign: "middle", fontSize: "calc(12px * var(--font-scale))", lineHeight: 1.32, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-primary)" }}>
+        {cue.text}
+      </td>
+      <td style={{ padding: "4px 5px", verticalAlign: "middle" }}>
+        <textarea
+          ref={setRefs}
+          rows={rows}
+          aria-label={`${idx + 1}. satır çevirisi`}
+          className={isTranslated ? "translator-cue-input is-translated" : "translator-cue-input"}
+          value={trVal}
+          disabled={busy}
+          placeholder="Çeviri yazın…"
+          onFocus={() => onSelect(idx)}
+          onKeyDown={(e) => onKeyDown(e, idx)}
+          onChange={(e) => onChangeDraft(idx, e.target.value)}
+          style={{
+            display: "block",
+            margin: 0,
+            width: "100%",
+            minHeight: minPx,
+            boxSizing: "border-box",
+            resize: "vertical",
+            fontFamily: "inherit",
+            fontSize: "calc(12px * var(--font-scale))",
+            lineHeight: 1.32,
+            padding: "5px 7px",
+            borderRadius: 5,
+            border: "1px solid var(--border-subtle)",
+            overflowY: "auto",
+          }}
+        />
+      </td>
+      <td style={{ padding: "3px 6px", verticalAlign: "middle", textAlign: "center" }}>
+        <button
+          type="button"
+          disabled={busy}
+          title={`${idx + 1}. satırı çevir`}
+          aria-label={`${idx + 1}. satırı çevir`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTranslateRow(idx);
+          }}
+          style={{
+            height: 26,
+            padding: "0 8px",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 4,
+            fontSize: "calc(11px * var(--font-scale))",
+            fontWeight: 600,
+            whiteSpace: "nowrap",
+            borderRadius: 6,
+            border: "1px solid var(--border-subtle)",
+            background: "var(--bg-card-alt)",
+          }}
+        >
+          <Languages size={12} aria-hidden="true" />
+          <span>Çevir</span>
+        </button>
+      </td>
+    </tr>
+  );
+});
+
 interface Props {
   active?: boolean;
   translationStatus: TranslationSessionStatusDto;
@@ -89,7 +266,7 @@ interface Props {
   onStatus: (msg: string) => void;
 }
 
-export default function SubtitleTranslatorMode({
+function SubtitleTranslatorMode({
   active = false,
   translationStatus,
   onOpenProviderModal,
@@ -98,6 +275,8 @@ export default function SubtitleTranslatorMode({
   const [sessions, setSessions] = useState<TranslatorSession[]>([]);
   const [activeId, setActiveId] = useState<string>("");
   const [targetLang, setTargetLang] = useState("tr");
+  const [exportFormat, setExportFormat] = useState<SubtitleExportFormat>("srt");
+  const [exportEncoding, setExportEncoding] = useState<SubtitleOutputEncoding>("utf-8");
   const [undoById, setUndoById] = useState<Record<string, Array<Record<number, string>>>>({});
   const [redoById, setRedoById] = useState<Record<string, Array<Record<number, string>>>>({});
   const [activeIndex, setActiveIndex] = useState(0);
@@ -111,6 +290,10 @@ export default function SubtitleTranslatorMode({
   const openInputRef = useRef<HTMLInputElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRefs = useRef<Map<number, HTMLTextAreaElement>>(new Map());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(520);
 
   const current = useMemo(
     () => sessions.find((s) => s.id === activeId) ?? sessions[0],
@@ -121,10 +304,14 @@ export default function SubtitleTranslatorMode({
   const undoStack = current ? (undoById[current.id] ?? []) : [];
   const redoStack = current ? (redoById[current.id] ?? []) : [];
 
-  const translatedCount = useMemo(
-    () => cues.reduce((acc, _, i) => acc + ((drafts[i] ?? "").trim() ? 1 : 0), 0),
-    [cues, drafts],
-  );
+  const translatedCount = useMemo(() => {
+    let count = 0;
+    for (const key in drafts) {
+      const idx = Number(key);
+      if (idx >= 0 && idx < cues.length && drafts[idx]?.trim()) count += 1;
+    }
+    return count;
+  }, [cues.length, drafts]);
   const emptyCount = cues.length - translatedCount;
   const pct = cues.length > 0 ? Math.round((translatedCount / cues.length) * 100) : 0;
 
@@ -132,17 +319,92 @@ export default function SubtitleTranslatorMode({
     const q = query.trim().toLowerCase();
     const out: number[] = [];
     for (let i = 0; i < cues.length; i += 1) {
-      const tr = (drafts[i] ?? "").trim();
-      if (filter === "empty" && tr) continue;
-      if (filter === "done" && !tr) continue;
+      const tr = drafts[i];
+      const hasTr = tr !== undefined && tr.trim().length > 0;
+      if (filter === "empty" && hasTr) continue;
+      if (filter === "done" && !hasTr) continue;
       if (q) {
-        const hay = `${cues[i].text}\n${drafts[i] ?? ""}`.toLowerCase();
+        const hay = tr ? `${cues[i].text}\n${tr}`.toLowerCase() : cues[i].text.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       out.push(i);
     }
     return out;
   }, [cues, drafts, filter, query]);
+
+  useEffect(() => {
+    if (!active) return;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const updateSize = () => setViewportHeight(el.clientHeight || 520);
+    updateSize();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", updateSize);
+    return () => window.removeEventListener("resize", updateSize);
+  }, [active, current?.id]);
+
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+  }, [current?.id, filter, query]);
+
+  useEffect(() => () => {
+    if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
+  }, []);
+
+  const handleTableScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = scrollContainerRef.current;
+      if (el) setScrollTop(el.scrollTop);
+    });
+  }, []);
+
+  const totalVisible = visibleIndices.length;
+  const startPos = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_ESTIMATE) - ROW_OVERSCAN);
+  const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT_ESTIMATE) + ROW_OVERSCAN * 2;
+  const endPos = Math.min(totalVisible, startPos + visibleCount);
+  const topSpacerHeight = startPos * ROW_HEIGHT_ESTIMATE;
+  const bottomSpacerHeight = Math.max(0, (totalVisible - endPos) * ROW_HEIGHT_ESTIMATE);
+  const windowedIndices = useMemo(
+    () => (active ? visibleIndices.slice(startPos, endPos) : []),
+    [active, visibleIndices, startPos, endPos],
+  );
+
+  const registerTextarea = useCallback((idx: number, el: HTMLTextAreaElement | null) => {
+    if (el) textareaRefs.current.set(idx, el);
+    else textareaRefs.current.delete(idx);
+  }, []);
+
+  const activeIdRef = useRef<string>("");
+  activeIdRef.current = current?.id ?? "";
+
+  const handleChangeDraft = useCallback((idx: number, val: string) => {
+    const targetId = activeIdRef.current;
+    if (!targetId) return;
+    setSessions((list) =>
+      list.map((s) => {
+        if (s.id !== targetId) return s;
+        if (!val) {
+          if (!(idx in s.drafts)) return s;
+          const copy = { ...s.drafts };
+          delete copy[idx];
+          return { ...s, drafts: copy };
+        }
+        if (s.drafts[idx] === val) return s;
+        return { ...s, drafts: { ...s.drafts, [idx]: val } };
+      }),
+    );
+  }, []);
+
+  const handleSelectRow = useCallback((idx: number) => {
+    setActiveIndex(idx);
+  }, []);
 
   function updateCurrentDrafts(nextDrafts: Record<number, string>) {
     if (!current) return;
@@ -195,8 +457,12 @@ export default function SubtitleTranslatorMode({
         // Skip unreadable files
       }
     }
+    const show = (msg: string) => {
+      setNotice(msg);
+      onStatus(msg);
+    };
     if (added.length === 0) {
-      setNotice("Seçilen SRT dosyalarında geçerli altyazı satırı bulunamadı.");
+      show("Seçilen SRT dosyalarında geçerli altyazı satırı bulunamadı.");
       return;
     }
     setSessions((prev) => [...prev, ...added]);
@@ -204,7 +470,7 @@ export default function SubtitleTranslatorMode({
     setActiveIndex(0);
     setFilter("all");
     setQuery("");
-    setNotice(
+    show(
       added.length === 1
         ? `${added[0].name} açıldı (${added[0].cues.length} satır).`
         : `${added.length} altyazı dosyası eklendi.`,
@@ -213,26 +479,28 @@ export default function SubtitleTranslatorMode({
 
   async function handleOpenNativeSource(dropId?: number) {
     setBusy(true);
-    setNotice(dropId !== undefined ? "Bırakılan kaynak (SRT / MKV / Klasör / ZIP / RAR) açılıyor…" : "Altyazı kaynağı açılıyor…");
+    const loadingMsg = dropId !== undefined ? "Bırakılan kaynak (SRT / MKV / Klasör / ZIP / RAR) açılıyor…" : "Altyazı kaynağı açılıyor…";
+    setNotice(loadingMsg);
+    onStatus(loadingMsg);
     try {
       const opened = dropId !== undefined
         ? await openDroppedSubtitle(dropId)
         : await openSelectedSubtitle();
       const added: TranslatorSession[] = [];
+      const batch = opened.availableFiles ?? [];
       const firstSession: TranslatorSession = {
         id: `${Date.now()}-0-${Math.random().toString(36).slice(2, 7)}`,
-        name: opened.document.relative,
+        name: batch[0] || opened.document.relative,
         cues: opened.document.cues,
         drafts: {},
       };
       added.push(firstSession);
-      const batch = opened.availableFiles ?? [];
       for (let i = 1; i < batch.length; i += 1) {
         try {
           const item = await switchSelectedSubtitleBatchItem(i);
           added.push({
             id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-            name: item.document.relative,
+            name: batch[i] || item.document.relative,
             cues: item.document.cues,
             drafts: {},
           });
@@ -245,14 +513,53 @@ export default function SubtitleTranslatorMode({
       setActiveIndex(0);
       setFilter("all");
       setQuery("");
-      setNotice(
-        added.length === 1
-          ? `${added[0].name} açıldı (${added[0].cues.length} satır).`
-          : `${added.length} altyazı kaynağı eklendi.`,
-      );
+      const msg = added.length === 1
+        ? `${added[0].name} açıldı (${added[0].cues.length} satır).`
+        : `${added.length} altyazı kaynağı eklendi.`;
+      setNotice(msg);
+      onStatus(msg);
     } catch (err) {
       const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Kaynak açılamadı.";
-      if (msg !== "Seçim iptal edildi.") setNotice(`Hata: ${msg}`);
+      if (msg !== "Seçim iptal edildi.") {
+        setNotice(`Hata: ${msg}`);
+        onStatus(`Hata: ${msg}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLoadReference() {
+    if (!current || busy) return;
+    setBusy(true);
+    const loadingMsg = "Referans altyazı kaynağı açılıyor…";
+    setNotice(loadingMsg);
+    onStatus(loadingMsg);
+    try {
+      const opened = await openSelectedSubtitle();
+      const parsed = opened.document.cues;
+      const refName = opened.availableFiles?.[0] || opened.document.relative;
+      if (parsed.length === 0) {
+        const msg = "Seçilen referans kaynağında geçerli altyazı satırı bulunamadı.";
+        setNotice(msg);
+        onStatus(msg);
+        return;
+      }
+      const next: Record<number, string> = { ...drafts };
+      const count = Math.min(cues.length, parsed.length);
+      for (let i = 0; i < count; i += 1) next[i] = parsed[i].text;
+      commitDrafts(next);
+      const msg = `${count} satır referans altyazıdan yüklendi (${refName}).`;
+      setNotice(msg);
+      onStatus(msg);
+    } catch (err) {
+      const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Referans altyazı okunamadı.";
+      if (msg !== "Seçim iptal edildi.") {
+        setNotice(`Hata: ${msg}`);
+        onStatus(`Hata: ${msg}`);
+      } else {
+        setNotice(undefined);
+      }
     } finally {
       setBusy(false);
     }
@@ -265,18 +572,32 @@ export default function SubtitleTranslatorMode({
     setActiveId(remaining[0]?.id ?? "");
     setActiveIndex(0);
     setConfirmClear(false);
-    setNotice(`${current.name} çeviri listesinden kaldırıldı.`);
+    const msg = `${current.name} çeviri listesinden kaldırıldı.`;
+    setNotice(msg);
+    onStatus(msg);
   }
 
   function focusRow(index: number) {
     if (index < 0 || index >= cues.length) return;
     setActiveIndex(index);
-    window.requestAnimationFrame(() => {
-      const el = textareaRefs.current.get(index);
-      if (el) {
-        el.focus();
-        el.scrollIntoView({ block: "nearest" });
+    const pos = visibleIndices.indexOf(index);
+    const container = scrollContainerRef.current;
+    if (container && pos >= 0) {
+      const targetTop = pos * ROW_HEIGHT_ESTIMATE;
+      if (targetTop < container.scrollTop || targetTop + ROW_HEIGHT_ESTIMATE > container.scrollTop + container.clientHeight) {
+        const nextScroll = Math.max(0, targetTop - Math.floor(container.clientHeight * 0.25));
+        container.scrollTop = nextScroll;
+        setScrollTop(nextScroll);
       }
+    }
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = textareaRefs.current.get(index);
+        if (el) {
+          el.focus();
+          el.scrollIntoView({ block: "nearest" });
+        }
+      });
     });
   }
 
@@ -291,6 +612,7 @@ export default function SubtitleTranslatorMode({
       }
     }
     setNotice("Çevrilmemiş satır kalmadı.");
+    onStatus("Çevrilmemiş satır kalmadı.");
   }
 
   function handleSwap() {
@@ -307,6 +629,7 @@ export default function SubtitleTranslatorMode({
       list.map((s) => (s.id === current.id ? { ...s, cues: nextCues, drafts: nextDrafts } : s)),
     );
     setNotice(`${translatedCount} satırda orijinal ve çeviri yer değiştirildi.`);
+    onStatus(`${translatedCount} satırda orijinal ve çeviri yer değiştirildi.`);
   }
 
   function handleCopyOriginal(index: number) {
@@ -316,27 +639,36 @@ export default function SubtitleTranslatorMode({
     focusRow(index);
   }
 
-  function handleExportSrt() {
-    if (!current) return;
+  async function handleExportSrt() {
+    if (!current || busy) return;
     const merged = cues.map((c, i) => {
       const tr = drafts[i];
       return tr !== undefined && tr.trim().length > 0 ? { ...c, text: tr } : c;
     });
-    const content = serializeSrt(merged);
     const stem = current.name.replace(/\.[^.]+$/, "");
-    const outName = `${stem}.${targetLang}.srt`;
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = outName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    const msg = `Çeviri dışa aktarıldı: ${outName}`;
-    setNotice(msg);
-    onStatus(msg);
+    const outName = `${stem}.${targetLang}.${exportFormat}`;
+    setBusy(true);
+    try {
+      const savedPath = await saveTranslatedSubtitleAs(
+        merged,
+        outName,
+        exportFormat,
+        exportFormat === "srt" ? exportEncoding : undefined,
+      );
+      const msg = `Çeviri kaydedildi: ${savedPath}`;
+      setNotice(msg);
+      onStatus(msg);
+    } catch (err) {
+      const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Kaydetme başarısız oldu.";
+      if (msg === "Seçim iptal edildi.") {
+        onStatus("Kaydetme iptal edildi.");
+      } else {
+        setNotice(`Hata: ${msg}`);
+        onStatus(`Hata: ${msg}`);
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function translateIndices(indices: number[], label: string) {
@@ -389,36 +721,80 @@ export default function SubtitleTranslatorMode({
     }
   }
 
-  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>, idx: number) {
+  const rowActionsRef = useRef<{
+    handleUndo: () => void;
+    handleRedo: () => void;
+    focusRow: (index: number) => void;
+    moveRow: (currentIdx: number, delta: number) => void;
+    translateRow: (index: number) => void;
+  }>({
+    handleUndo: () => {},
+    handleRedo: () => {},
+    focusRow: () => {},
+    moveRow: () => {},
+    translateRow: () => {},
+  });
+  rowActionsRef.current = {
+    handleUndo,
+    handleRedo,
+    focusRow,
+    moveRow: (currentIdx: number, delta: number) => {
+      const pos = visibleIndices.indexOf(currentIdx);
+      if (pos >= 0) {
+        const nextIdx = visibleIndices[pos + delta];
+        if (nextIdx !== undefined) focusRow(nextIdx);
+        return;
+      }
+      focusRow(currentIdx + delta);
+    },
+    translateRow: (rowIdx: number) => {
+      setActiveIndex(rowIdx);
+      void translateIndices([rowIdx], `${rowIdx + 1}. satır`);
+    },
+  };
+
+  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>, idx: number) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      handleUndo();
+      rowActionsRef.current.handleUndo();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
       e.preventDefault();
-      handleRedo();
+      rowActionsRef.current.handleRedo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "ArrowDown") {
-      e.preventDefault();
-      focusRow(idx + 1);
+    if (e.key === "ArrowDown") {
+      const el = e.currentTarget;
+      const atLastLine = el.selectionStart === el.selectionEnd && !el.value.slice(el.selectionEnd).includes("\n");
+      if (e.ctrlKey || e.metaKey || atLastLine) {
+        e.preventDefault();
+        rowActionsRef.current.moveRow(idx, 1);
+      }
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "ArrowUp") {
-      e.preventDefault();
-      focusRow(idx - 1);
+    if (e.key === "ArrowUp") {
+      const el = e.currentTarget;
+      const atFirstLine = el.selectionStart === el.selectionEnd && !el.value.slice(0, el.selectionStart).includes("\n");
+      if (e.ctrlKey || e.metaKey || atFirstLine) {
+        e.preventDefault();
+        rowActionsRef.current.moveRow(idx, -1);
+      }
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      focusRow(idx + 1);
+      rowActionsRef.current.moveRow(idx, 1);
     }
-  }
+  }, []);
+
+  const handleTranslateRow = useCallback((rowIdx: number) => {
+    rowActionsRef.current.translateRow(rowIdx);
+  }, []);
 
   return (
-    <section
-      className="release-data-panel studio-subpanel"
+    <div
+      className="studio-translator-wrap"
       aria-label="Yan yana çeviri modu"
       style={{
         margin: 0,
@@ -427,8 +803,8 @@ export default function SubtitleTranslatorMode({
         minHeight: 0,
         display: "flex",
         flexDirection: "column",
-        gap: 6,
-        padding: "5px 8px 8px",
+        gap: 8,
+        padding: 0,
         overflow: "hidden",
         boxSizing: "border-box",
       }}
@@ -436,7 +812,7 @@ export default function SubtitleTranslatorMode({
       <input
         ref={openInputRef}
         type="file"
-        accept=".srt"
+        accept=".srt,.ass,.ssa,.vtt,.sub,.sbv,.lrc,.ttml,.txt"
         multiple
         hidden
         onChange={(e) => {
@@ -447,75 +823,135 @@ export default function SubtitleTranslatorMode({
       <input
         ref={refInputRef}
         type="file"
-        accept=".srt"
+        accept=".srt,.ass,.ssa,.vtt,.sub,.sbv,.lrc,.ttml,.txt"
         hidden
         onChange={(e) => {
-          const file = e.target.files?.[0];
           e.target.value = "";
-          if (!file || !current) return;
-          void file.text().then((content) => {
-            const parsed = parseSrtCues(content);
-            if (parsed.length === 0) {
-              setNotice("Referans SRT dosyasında geçerli satır bulunamadı.");
-              return;
-            }
-            const next: Record<number, string> = { ...drafts };
-            const count = Math.min(cues.length, parsed.length);
-            for (let i = 0; i < count; i += 1) next[i] = parsed[i].text;
-            commitDrafts(next);
-            setNotice(`${count} satır referans altyazıdan yüklendi (${file.name}).`);
-          }).catch(() => setNotice("Referans altyazı dosyası okunamadı."));
         }}
       />
 
-      {/* Top toolbar: starts with Altyazı seç in the top-left corner, matches Düzenleme button sizing */}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, flexShrink: 0 }}>
+      {/* Top toolbar: exact same .studio-header-left card as Düzenleme / Senkron / Eşleştirme */}
+      <div className="studio-header-left translator-toolbar">
         <button
           type="button"
           className="release-primary"
           disabled={busy}
+          title="SRT/SUB, video (MKV/MP4), klasör, ZIP veya RAR kaynağı aç"
           onClick={() => void handleOpenNativeSource()}
-          style={{ height: 30, padding: "0 10px", display: "inline-flex", alignItems: "center", gap: 5, fontSize: "calc(12px * var(--font-scale))", flexShrink: 0 }}
+          style={{ height: 32, padding: "0 11px", display: "inline-flex", alignItems: "center", gap: 5, fontSize: "calc(12.5px * var(--font-scale))", flexShrink: 0 }}
         >
           <FilePlus2 size={14} aria-hidden="true" /> Altyazı seç
         </button>
         {current && (
           <>
-            <span style={{ fontSize: "calc(12px * var(--font-scale))", color: "var(--text-heading)", fontWeight: 600, whiteSpace: "nowrap", marginLeft: 2 }}>
-              {translationStatus.active && translationStatus.provider
-                ? translationStatus.provider === "microsoft_translator"
-                  ? "MS Translator"
-                  : PROVIDER_LABELS[translationStatus.provider]
-                : "Bağlı değil"}
-            </span>
-            <button type="button" disabled={busy} onClick={onOpenProviderModal} style={{ height: 30, padding: "0 8px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}>
-              {translationStatus.active ? "Değiştir" : "Çevirici"}
-            </button>
+            {translationStatus.active && translationStatus.provider ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onOpenProviderModal}
+                aria-label={`${PROVIDER_LABELS[translationStatus.provider]} bağlı — değiştir`}
+                title={`${PROVIDER_LABELS[translationStatus.provider]} · Bağlı (değiştirmek için tıklayın)`}
+                style={{
+                  position: "relative",
+                  height: 30,
+                  minWidth: 92,
+                  padding: "0 10px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  fontSize: "calc(11.2px * var(--font-scale))",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                {translationStatus.provider === "gemini" && (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="gemini-star-grad" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#4285F4" />
+                          <stop offset="55%" stopColor="#8B5CF6" />
+                          <stop offset="100%" stopColor="#EC4899" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z" fill="url(#gemini-star-grad)" />
+                    </svg>
+                    <span>Gemini</span>
+                  </>
+                )}
+                {translationStatus.provider === "microsoft_translator" && (
+                  <>
+                    <svg width="13" height="13" viewBox="0 0 20 20" aria-hidden="true">
+                      <rect x="1" y="1" width="8.5" height="8.5" rx="1" fill="#F25022" />
+                      <rect x="10.5" y="1" width="8.5" height="8.5" rx="1" fill="#7FBA00" />
+                      <rect x="1" y="10.5" width="8.5" height="8.5" rx="1" fill="#00A4EF" />
+                      <rect x="10.5" y="10.5" width="8.5" height="8.5" rx="1" fill="#FFB900" />
+                    </svg>
+                    <span>Microsoft</span>
+                  </>
+                )}
+                {translationStatus.provider === "deepl" && (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 2.5L21 7.7v8.6L12 21.5 3 16.3V7.7L12 2.5z" fill="#0F2B46" />
+                      <path d="M8.5 8h4.2c2.2 0 3.6 1.4 3.6 4s-1.4 4-3.6 4H8.5V8zm2.1 1.8v4.4h1.9c1.1 0 1.7-.7 1.7-2.2s-.6-2.2-1.7-2.2h-1.9z" fill="#FFFFFF" />
+                    </svg>
+                    <span>DeepL</span>
+                  </>
+                )}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    background: "#10b981",
+                    flexShrink: 0,
+                  }}
+                />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                title="Çeviri sağlayıcısı seç ve API anahtarıyla bağlan (Gemini, Microsoft, DeepL)"
+                onClick={onOpenProviderModal}
+                style={{
+                  height: 30,
+                  minWidth: 92,
+                  padding: "0 10px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "calc(11.2px * var(--font-scale))",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                Bağla
+              </button>
+            )}
             <select
               aria-label="Çeviri modu hedef dili"
+              title="Çevirinin yapılacağı hedef dili seçin"
               value={targetLang}
               disabled={busy}
               onChange={(e) => setTargetLang(e.target.value)}
-              style={{ height: 30, padding: "1px 6px", fontSize: "calc(12px * var(--font-scale))" }}
+              style={{ height: 30, padding: "1px 4px", fontSize: "calc(11.2px * var(--font-scale))", flex: "0 0 auto", width: 86, minWidth: 74 }}
             >
               {Object.entries(LANG_LABELS).map(([code, label]) => (
                 <option key={code} value={code}>{label}</option>
               ))}
             </select>
-            <button
-              type="button"
-              className="release-primary"
-              disabled={busy || !cues[activeIndex]}
-              onClick={() => void translateIndices([activeIndex], "Seçili satır")}
-              style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
-            >
-              <Languages size={13} aria-hidden="true" /> Satırı çevir
-            </button>
             {busy ? (
               <button
                 type="button"
+                title="Devam eden toplu çeviri işlemini durdur"
                 onClick={() => { cancelRef.current = true; }}
-                style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+                style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 116px", minWidth: 0, justifyContent: "center" }}
               >
                 <Square size={12} aria-hidden="true" /> Durdur ({batchProgress})
               </button>
@@ -523,68 +959,78 @@ export default function SubtitleTranslatorMode({
               <button
                 type="button"
                 disabled={emptyCount === 0}
+                title={`Çevrilmemiş tüm satırları sırayla çevirir (${emptyCount} boş)`}
                 onClick={() => {
                   const missing = cues.map((_, i) => i).filter((i) => !(drafts[i] ?? "").trim());
-                  void translateIndices(missing, "Boş satırlar");
+                  void translateIndices(missing, "Tüm satırlar");
                 }}
-                style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+                style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 116px", minWidth: 0, justifyContent: "center" }}
               >
-                Boşları çevir ({emptyCount})
+                Tümünü çevir
               </button>
             )}
             <button
               type="button"
               disabled={busy}
               onClick={jumpNextEmpty}
-              style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+              aria-label="Sıradaki boş satır"
+              title="Sıradaki boş satıra atla"
+              style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 108px", minWidth: 0, justifyContent: "center" }}
             >
-              <SkipForward size={13} aria-hidden="true" /> Sıradaki
+              <SkipForward size={12} aria-hidden="true" /> <span className="translator-btn-label">Sıradaki</span>
             </button>
             <button
               type="button"
               disabled={busy || !cues[activeIndex]}
               onClick={() => handleCopyOriginal(activeIndex)}
-              style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+              aria-label="Orijinalden kopyala"
+              title="Orijinal metni çeviri kutusuna kopyala"
+              style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 108px", minWidth: 0, justifyContent: "center" }}
             >
-              <Copy size={13} aria-hidden="true" /> Kopyala
+              <Copy size={12} aria-hidden="true" /> <span className="translator-btn-label">Kopyala</span>
             </button>
             <button
               type="button"
               disabled={busy || translatedCount === 0}
               onClick={handleSwap}
-              style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+              aria-label="Orijinal ve çeviriyi yer değiştir"
+              title="Orijinal ve çeviri metinlerini yer değiştir (Takas)"
+              style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 104px", minWidth: 0, justifyContent: "center" }}
             >
-              <ArrowLeftRight size={13} aria-hidden="true" /> Takas
+              <ArrowLeftRight size={12} aria-hidden="true" /> <span className="translator-btn-label">Takas</span>
             </button>
             <button
               type="button"
               disabled={busy}
-              onClick={() => refInputRef.current?.click()}
-              title="Sağ sütuna referans SRT dosyası yükle"
-              style={{ height: 30, padding: "0 9px", fontSize: "calc(12px * var(--font-scale))", whiteSpace: "nowrap" }}
+              onClick={() => void handleLoadReference()}
+              aria-label="Referans altyazı yükle"
+              title="Sağ sütuna referans altyazı yükle (SRT, ASS, SSA, VTT, SUB, MKV/MP4, ZIP, RAR)"
+              style={{ height: 30, padding: "0 8px", fontSize: "calc(11.2px * var(--font-scale))", whiteSpace: "nowrap", flex: "0 1 108px", minWidth: 0, justifyContent: "center" }}
             >
-              <FileText size={13} aria-hidden="true" /> Referans
+              <FileText size={12} aria-hidden="true" /> <span className="translator-btn-label">Referans</span>
             </button>
-            <button
-              type="button"
-              disabled={busy || undoStack.length === 0}
-              onClick={handleUndo}
-              title="Geri al (Ctrl+Z)"
-              aria-label="Geri al"
-              style={{ height: 30, width: 30, minWidth: 30, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={busy || redoStack.length === 0}
-              onClick={handleRedo}
-              title="Yinele (Ctrl+Y)"
-              aria-label="Yinele"
-              style={{ height: 30, width: 30, minWidth: 30, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-            >
-              <RotateCw size={14} aria-hidden="true" />
-            </button>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+              <button
+                type="button"
+                disabled={busy || undoStack.length === 0}
+                onClick={handleUndo}
+                title="Geri al (Ctrl+Z)"
+                aria-label="Geri al"
+                style={{ height: 30, width: 28, minWidth: 28, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={busy || redoStack.length === 0}
+                onClick={handleRedo}
+                title="Yinele (Ctrl+Y)"
+                aria-label="Yinele"
+                style={{ height: 30, width: 28, minWidth: 28, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+              >
+                <RotateCw size={13} aria-hidden="true" />
+              </button>
+            </span>
           </>
         )}
       </div>
@@ -629,7 +1075,7 @@ export default function SubtitleTranslatorMode({
           )}
           {/* Filter, search & multi-file switcher */}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            <div className="action-row" role="group" aria-label="Çeviri satır filtresi" style={{ gap: 4 }}>
+            <div role="group" aria-label="Çeviri satır filtresi" style={{ display: "inline-flex", alignItems: "center", gap: 4, margin: 0 }}>
               {([
                 ["all", `Tümü (${cues.length})`],
                 ["empty", `Boş (${emptyCount})`],
@@ -639,8 +1085,15 @@ export default function SubtitleTranslatorMode({
                   key={key}
                   type="button"
                   aria-pressed={filter === key}
+                  title={
+                    key === "all"
+                      ? "Tüm satırları göster"
+                      : key === "empty"
+                        ? "Yalnızca henüz çevrilmemiş satırları göster"
+                        : "Yalnızca çevrilmiş satırları göster"
+                  }
                   onClick={() => setFilter(key)}
-                  style={{ height: 25, padding: "0 8px", fontSize: "calc(11.5px * var(--font-scale))" }}
+                  style={{ height: 26, minHeight: 26, padding: "0 8px", display: "inline-flex", alignItems: "center", fontSize: "calc(11.5px * var(--font-scale))" }}
                 >
                   {label}
                 </button>
@@ -649,10 +1102,10 @@ export default function SubtitleTranslatorMode({
             <input
               type="text"
               aria-label="Çeviri tablosunda ara"
-              placeholder="Orijinal veya çeviri içinde ara…"
+              placeholder="Ara…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              style={{ flex: "1 1 140px", minWidth: 90, height: 25, padding: "2px 8px", fontSize: "calc(11.5px * var(--font-scale))", boxSizing: "border-box" }}
+              style={{ flex: "0 1 160px", minWidth: 100, height: 26, padding: "2px 8px", fontSize: "calc(11.5px * var(--font-scale))", boxSizing: "border-box" }}
             />
             <select
               aria-label="Çeviri dosyası seç"
@@ -662,7 +1115,7 @@ export default function SubtitleTranslatorMode({
                 setActiveId(e.target.value);
                 setActiveIndex(0);
               }}
-              style={{ height: 25, maxWidth: 230, padding: "1px 6px", fontSize: "calc(11.5px * var(--font-scale))" }}
+              style={{ flex: "1 1 220px", minWidth: 160, height: 26, padding: "1px 6px", fontSize: "calc(11.5px * var(--font-scale))", boxSizing: "border-box" }}
             >
               {sessions.map((s, i) => {
                 const done = Object.values(s.drafts).filter((v) => v.trim()).length;
@@ -690,103 +1143,66 @@ export default function SubtitleTranslatorMode({
             </FeedbackNotice>
           )}
 
-          {/* Side-by-side table */}
-          <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", border: "1px solid var(--border-subtle)", borderRadius: 7 }}>
+          {/* Side-by-side table (virtualized for smooth 60fps on large subtitles) */}
+          <div
+            ref={scrollContainerRef}
+            tabIndex={0}
+            onScroll={handleTableScroll}
+            onKeyDown={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.tagName === "SELECT")) {
+                return;
+              }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                rowActionsRef.current.moveRow(activeIndex, 1);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                rowActionsRef.current.moveRow(activeIndex, -1);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                focusRow(activeIndex);
+              }
+            }}
+            style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", border: "1px solid var(--border-subtle)", borderRadius: 7, outline: "none" }}
+          >
             <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
               <thead style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--bg-card-alt)" }}>
                 <tr>
-                  <th style={{ width: 42, padding: "5px 6px", textAlign: "left" }}>#</th>
-                  <th style={{ width: 102, padding: "5px 6px", textAlign: "left" }}>Zaman</th>
+                  <th style={{ width: 34, padding: "5px 4px", textAlign: "left" }}>#</th>
+                  <th style={{ width: 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
+                  <th style={{ width: 42, padding: "5px 2px", textAlign: "center" }}>K/s</th>
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>Orijinal Metin</th>
                   <th style={{ padding: "5px 8px", textAlign: "left" }}>Çeviri ({LANG_LABELS[targetLang] ?? targetLang})</th>
-                  <th style={{ width: 46, padding: "5px 4px", textAlign: "center" }}>K/s</th>
-                  <th style={{ width: 38, padding: "5px 4px", textAlign: "center" }} aria-label="Satır çevir" />
+                  <th style={{ width: 72, padding: "5px 6px", textAlign: "center" }}>Çevir</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleIndices.map((idx) => {
-                  const cue = cues[idx];
-                  const trVal = drafts[idx] ?? "";
-                  const cps = calcCps(trVal || cue.text, cue.start, cue.end);
-                  const isSelected = activeIndex === idx;
-                  const cpsColor = cps > 25 ? "#b91c1c" : cps > 20 ? "#b45309" : "var(--text-muted)";
-                  return (
-                    <tr
-                      key={idx}
-                      onClick={() => setActiveIndex(idx)}
-                      style={{
-                        borderTop: "1px solid var(--border-subtle)",
-                        background: isSelected ? "var(--bg-accent-soft, rgba(15, 118, 110, 0.08))" : undefined,
-                      }}
-                    >
-                      <td style={{ padding: "4px 6px", verticalAlign: "top", fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)" }}>
-                        {idx + 1}
-                      </td>
-                      <td style={{ padding: "4px 6px", verticalAlign: "top", fontSize: "calc(10.5px * var(--font-scale))", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                        <div>{formatMs(cue.start)}</div>
-                        <div>{formatMs(cue.end)}</div>
-                      </td>
-                      <td style={{ padding: "5px 8px", verticalAlign: "top", fontSize: "calc(12px * var(--font-scale))", lineHeight: 1.38, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                        {cue.text}
-                      </td>
-                      <td style={{ padding: "3px 6px", verticalAlign: "top" }}>
-                        <textarea
-                          ref={(el) => {
-                            if (el) textareaRefs.current.set(idx, el);
-                            else textareaRefs.current.delete(idx);
-                          }}
-                          rows={Math.max(2, Math.min(4, (trVal || cue.text).split("\n").length))}
-                          aria-label={`${idx + 1}. satır çevirisi`}
-                          value={trVal}
-                          disabled={busy}
-                          placeholder="Çeviri yazın…"
-                          onFocus={() => setActiveIndex(idx)}
-                          onKeyDown={(e) => handleKeyDown(e, idx)}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (!val) {
-                              const copy = { ...drafts };
-                              delete copy[idx];
-                              updateCurrentDrafts(copy);
-                            } else {
-                              updateCurrentDrafts({ ...drafts, [idx]: val });
-                            }
-                          }}
-                          style={{
-                            width: "100%",
-                            boxSizing: "border-box",
-                            resize: "vertical",
-                            fontFamily: "inherit",
-                            fontSize: "calc(12px * var(--font-scale))",
-                            lineHeight: 1.38,
-                            padding: "3px 6px",
-                            borderRadius: 5,
-                            border: trVal.trim() ? "1px solid var(--accent-teal, #0f766e)" : "1px solid var(--border-subtle)",
-                          }}
-                        />
-                      </td>
-                      <td style={{ padding: "4px 4px", verticalAlign: "top", textAlign: "center", fontSize: "calc(11px * var(--font-scale))", fontWeight: cps > 20 ? 700 : 400, color: cpsColor }}>
-                        {cps > 0 ? cps.toFixed(1) : "—"}
-                      </td>
-                      <td style={{ padding: "4px 4px", verticalAlign: "top", textAlign: "center" }}>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          title={`${idx + 1}. satırı çevir`}
-                          aria-label={`${idx + 1}. satırı çevir`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveIndex(idx);
-                            void translateIndices([idx], `${idx + 1}. satır`);
-                          }}
-                          style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
-                        >
-                          <Languages size={13} aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {active && topSpacerHeight > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={6} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {windowedIndices.map((idx) => (
+                  <TranslatorRow
+                    key={idx}
+                    idx={idx}
+                    cue={cues[idx]}
+                    trVal={drafts[idx] ?? ""}
+                    isSelected={activeIndex === idx}
+                    busy={busy}
+                    registerTextarea={registerTextarea}
+                    onSelect={handleSelectRow}
+                    onKeyDown={handleKeyDown}
+                    onChangeDraft={handleChangeDraft}
+                    onTranslateRow={handleTranslateRow}
+                  />
+                ))}
+                {active && bottomSpacerHeight > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={6} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
+                  </tr>
+                )}
                 {visibleIndices.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ padding: 18, textAlign: "center", color: "var(--text-muted)" }}>
@@ -809,21 +1225,48 @@ export default function SubtitleTranslatorMode({
                 </>
               ) : (
                 <>
-                  <button type="button" disabled={busy || translatedCount === 0} onClick={() => setConfirmClear(true)}>
+                  <button type="button" disabled={busy || translatedCount === 0} title="Bu dosyadaki tüm çeviri metinlerini temizle" onClick={() => setConfirmClear(true)}>
                     Çevirileri temizle
                   </button>
-                  <button type="button" disabled={busy} onClick={handleRemoveCurrent}>
+                  <button type="button" disabled={busy} title="Açık altyazı dosyasını çeviri listesinden kaldır" onClick={handleRemoveCurrent}>
                     Kaldır
                   </button>
                 </>
               )}
             </div>
-            <div className="action-row" style={{ gap: 6 }}>
+            <div className="action-row" style={{ gap: 6, alignItems: "center" }}>
+              <select
+                aria-label="Çeviri kayıt biçimi"
+                title="Kaydedilecek altyazı dosya biçimini seçin"
+                value={exportFormat}
+                disabled={busy || translatedCount === 0}
+                onChange={(e) => setExportFormat(e.target.value as SubtitleExportFormat)}
+                style={{ height: 30, padding: "2px 6px", fontSize: "calc(11.5px * var(--font-scale))" }}
+              >
+                {(Object.entries(EXPORT_FORMAT_LABELS) as [SubtitleExportFormat, string][]).map(([fmt, label]) => (
+                  <option key={fmt} value={fmt}>{label}</option>
+                ))}
+              </select>
+              {exportFormat === "srt" && (
+                <select
+                  aria-label="Çeviri kayıt kodlaması"
+                  title="SRT dosyası için karakter kodlamasını seçin"
+                  value={exportEncoding}
+                  disabled={busy || translatedCount === 0}
+                  onChange={(e) => setExportEncoding(e.target.value as SubtitleOutputEncoding)}
+                  style={{ height: 30, padding: "2px 6px", fontSize: "calc(11.5px * var(--font-scale))" }}
+                >
+                  {(Object.entries(EXPORT_ENCODING_LABELS) as [SubtitleOutputEncoding, string][]).map(([enc, label]) => (
+                    <option key={enc} value={enc}>{label}</option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 className="release-primary"
                 disabled={busy || translatedCount === 0}
-                onClick={handleExportSrt}
+                title="Formatı ve kayıt klasörünü seçerek çeviriyi kaydet"
+                onClick={() => void handleExportSrt()}
               >
                 <Save size={13} aria-hidden="true" /> Çeviriyi Farklı Kaydet
               </button>
@@ -831,6 +1274,8 @@ export default function SubtitleTranslatorMode({
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }
+
+export default memo(SubtitleTranslatorMode);
