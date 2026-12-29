@@ -32,6 +32,7 @@ interface Props {
   seekRequest?: { seq: number; ms: number; autoPlay?: boolean };
   active?: boolean;
   syncMode?: boolean;
+  compactControls?: boolean;
   showFineSeek?: boolean;
   fps?: string;
   onPositionChange?: (ms: number) => void;
@@ -139,6 +140,7 @@ export default function SubtitleVideoPlayer({
   overlayVisible = true,
   active = true,
   syncMode = false,
+  compactControls = false,
   showFineSeek = syncMode,
   fps,
   onPositionChange,
@@ -604,6 +606,54 @@ export default function SubtitleVideoPlayer({
           </strong>
         </div>
         <div className="studio-video-header-actions">
+          {compactControls && video && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 3, marginRight: 4 }}>
+              <button
+                type="button"
+                className="studio-video-pick-btn"
+                aria-label="5 saniye geri al"
+                title="5 saniye geri al"
+                disabled={busy}
+                onClick={() => seekToMs(currentMs - 5000)}
+                style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+              >
+                <Rewind size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="studio-video-pick-btn"
+                aria-label={playing ? "Duraklat" : "Oynat"}
+                title={playing ? "Duraklat" : "Oynat"}
+                disabled={busy}
+                onClick={togglePlay}
+                style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+              >
+                {playing ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="studio-video-pick-btn"
+                aria-label="5 saniye ileri al"
+                title="5 saniye ileri al"
+                disabled={busy}
+                onClick={() => seekToMs(currentMs + 5000)}
+                style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+              >
+                <FastForward size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="studio-video-pick-btn"
+                aria-label={effectiveVolume > 0 ? "Sesi kapat" : "Sesi aç"}
+                title={effectiveVolume > 0 ? "Sesi kapat" : "Sesi aç"}
+                disabled={busy}
+                onClick={() => setMuted(effectiveVolume > 0)}
+                style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+              >
+                {effectiveVolume > 0 ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
+              </button>
+            </div>
+          )}
         <button type="button" className="studio-video-pick-btn" disabled={busy} onClick={onPickVideo} data-video-tip="Önizlenecek video dosyasını seç">
           {video ? "Değiştir" : "Önizleme videosu seç"}
         </button>
@@ -718,7 +768,7 @@ export default function SubtitleVideoPlayer({
         </div>
       )}
 
-      {video && (
+      {video && !compactControls && (
         <div className="studio-video-controls">
           <div className="studio-video-seek-row">
             <input

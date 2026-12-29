@@ -11807,6 +11807,58 @@ progress.metric-bar-track::-webkit-progress-value {
   gap: 3px;
 }
 
+.release-workspace .translator-video-wrap {
+  flex: 0 0 auto;
+  height: 224px;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-card);
+  margin: 0;
+  padding: 0;
+}
+
+.release-workspace .translator-video-wrap > .studio-video-card {
+  margin: 0 !important;
+  padding: 4px 6px 6px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.release-workspace .translator-video-wrap .studio-video-header {
+  margin: 0 0 4px !important;
+  padding: 0 !important;
+  min-height: 28px !important;
+  flex: 0 0 auto;
+}
+
+.release-workspace .translator-video-wrap .studio-video-stage {
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+}
+
+.release-workspace .translator-cps-th .translator-cps-close {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.release-workspace .translator-cps-th:hover .translator-cps-close,
+.release-workspace .translator-cps-th:focus-within .translator-cps-close {
+  opacity: 1;
+}
+
 .release-workspace :is(.studio-finder-wrap, .studio-translator-wrap) > .archive-drop {
   margin: 0;
 }

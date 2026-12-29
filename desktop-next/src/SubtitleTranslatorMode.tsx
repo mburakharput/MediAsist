@@ -1487,15 +1487,16 @@ function SubtitleTranslatorMode({
                 </button>
               </span>
             )}
-            <button
-              type="button"
-              aria-pressed={showCps}
-              title="K/s (karakter/saniye) sütununu göster veya gizle"
-              onClick={toggleCpsColumn}
-              style={{ height: 26, minHeight: 26, padding: "0 7px", fontSize: "calc(11px * var(--font-scale))", flexShrink: 0 }}
-            >
-              K/s
-            </button>
+            {!showCps && (
+              <button
+                type="button"
+                title="K/s (karakter/saniye) sütununu tekrar göster"
+                onClick={toggleCpsColumn}
+                style={{ height: 26, minHeight: 26, padding: "0 7px", fontSize: "calc(11px * var(--font-scale))", flexShrink: 0 }}
+              >
+                + K/s
+              </button>
+            )}
             <button
               type="button"
               aria-pressed={showVideo}
@@ -1518,7 +1519,7 @@ function SubtitleTranslatorMode({
           </div>
 
           {showVideo && active && (
-            <div style={{ flexShrink: 0, height: 220, overflow: "hidden", display: "flex", flexDirection: "column", border: "1px solid var(--border-subtle)", borderRadius: 7, background: "var(--bg-card)" }}>
+            <div className="translator-video-wrap">
               <SubtitleVideoPlayer
                 video={previewVideo}
                 cues={previewCues}
@@ -1527,6 +1528,7 @@ function SubtitleTranslatorMode({
                 previewContrast={true}
                 busy={busy}
                 active={active && showVideo}
+                compactControls
                 seekRequest={videoSeekRequest}
                 onPickVideo={() => void handlePickTranslatorVideo()}
                 onCloseVideo={() => {
@@ -1579,7 +1581,36 @@ function SubtitleTranslatorMode({
                   <th style={{ width: 28, padding: "5px 3px", textAlign: "left" }}>#</th>
                   <th style={{ width: lastRefById[current.id] ? 74 : 82, padding: "5px 2px", textAlign: "left" }}>Zaman</th>
                   {showCps && (
-                    <th style={{ width: 36, padding: "5px 2px", textAlign: "center" }}>K/s</th>
+                    <th
+                      className="translator-cps-th"
+                      style={{ width: 42, padding: "5px 2px", textAlign: "center", position: "relative" }}
+                    >
+                      <span>K/s</span>
+                      <button
+                        type="button"
+                        className="translator-cps-close"
+                        aria-label="K/s sütununu gizle"
+                        title="K/s sütununu gizle"
+                        onClick={toggleCpsColumn}
+                        style={{
+                          position: "absolute",
+                          top: "50%",
+                          right: 1,
+                          transform: "translateY(-50%)",
+                          width: 14,
+                          height: 14,
+                          padding: 0,
+                          border: 0,
+                          background: "transparent",
+                          color: "var(--text-muted)",
+                          fontSize: 11,
+                          lineHeight: 1,
+                          cursor: "pointer",
+                        }}
+                      >
+                        ×
+                      </button>
+                    </th>
                   )}
                   <th style={{ width: lastRefById[current.id] ? "25%" : undefined, padding: "5px 6px", textAlign: "left" }}>
                     {swappedById[current.id] ? "Karşılaştırılan Metin" : "Orijinal Metin"}
