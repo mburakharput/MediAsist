@@ -2653,25 +2653,9 @@ export default function DevelopmentSubtitles({
 
       {filePicker && studioTab === "Çeviri" && (
         <SubtitleTranslatorMode
-          hasDoc={Boolean(doc)}
-          fileName={doc?.relative}
-          cues={cues}
+          active={active}
           translationStatus={translationStatus}
-          onOpenSubtitle={() => void handleOpen()}
           onOpenProviderModal={() => setTranslationModalOpen(true)}
-          onApplyToEditor={(nextCues, count) => {
-            pushCues(nextCues);
-            setStatus(`${count} çevrilmiş satır düzenleme tablosuna aktarıldı.`);
-          }}
-          onSaveTranslatedCopy={(nextCues, lang) => {
-            if (!doc || selectionId === undefined) return;
-            setBusy(true);
-            setStatus(`Çeviri (${lang.toUpperCase()}) kaydediliyor…`);
-            void writeSelectedSubtitle(selectionId, doc.sha256, nextCues, undefined, outputEncoding || undefined)
-              .then((saved) => setStatus(`Çeviri kaydedildi: ${saved}`))
-              .catch((err) => setStatus(`Hata: ${extractError(err)}`))
-              .finally(() => setBusy(false));
-          }}
           onStatus={setStatus}
         />
       )}
@@ -2681,7 +2665,7 @@ export default function DevelopmentSubtitles({
           className="release-data-panel studio-subpanel"
           aria-label="Çevrimiçi altyazı arama"
           style={{
-            padding: "7px 10px 10px",
+            padding: "5px 8px 10px",
             display: "flex",
             flexDirection: "column",
             gap: 8,

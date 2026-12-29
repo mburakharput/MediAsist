@@ -10490,22 +10490,22 @@ progress.metric-bar-track::-webkit-progress-value {
   grid-template-rows: auto auto;
 }
 
-@media (max-height: 740px) {
+@media (max-height: 820px) {
   .release-workspace .page-content > .settings-shell .settings-card-grid {
     gap: 8px;
   }
   .release-workspace .page-content > .settings-shell .settings-card-panel {
-    padding: 8px 10px;
+    padding: 7px 10px;
   }
   .release-workspace .page-content > .settings-shell .settings-card-head {
-    margin-bottom: 5px;
+    margin-bottom: 4px;
     padding-bottom: 4px;
   }
   .release-workspace .page-content > .settings-shell .settings-key-list {
-    gap: 4px;
+    gap: 3px;
   }
   .release-workspace .page-content > .settings-shell .settings-key-row {
-    min-height: 32px;
+    min-height: 30px;
     padding: 2px 7px;
   }
   .release-workspace .page-content > .settings-shell .settings-key-row button {
@@ -10518,7 +10518,7 @@ progress.metric-bar-track::-webkit-progress-value {
     padding: 0;
   }
   .release-workspace .page-content > .settings-shell .settings-key-row > div:first-child {
-    min-height: 26px !important;
+    min-height: 24px !important;
   }
 }
 
@@ -11254,6 +11254,11 @@ progress.metric-bar-track::-webkit-progress-value {
 .release-studio[data-studio-tab="Altyazı Bul"],
 .release-studio[data-studio-tab="Çeviri"] {
   gap: 0;
+}
+.release-studio .studio-tab-row {
+  padding-bottom: 0 !important;
+  border-bottom: 0;
+  margin-bottom: 0;
 }
 .release-studio[data-studio-tab="Altyazı Bul"] .studio-header-bar,
 .release-studio[data-studio-tab="Çeviri"] .studio-header-bar {
