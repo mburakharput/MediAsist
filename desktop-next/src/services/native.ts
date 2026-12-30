@@ -1685,8 +1685,26 @@ export interface OpenSubtitlesResultDto {
   hearingImpaired: boolean;
 }
 
-export function searchOpenSubtitles(query: string, language = "tr") {
-  return invoke<OpenSubtitlesResultDto[]>("search_opensubtitles", { query, language });
+export interface OpenSubtitlesSearchOptions {
+  tmdbId?: number;
+  mediaType?: "tv" | "movie";
+  seasonNumber?: number;
+  episodeNumber?: number;
+}
+
+export function searchOpenSubtitles(
+  query: string,
+  language = "tr",
+  options?: OpenSubtitlesSearchOptions,
+) {
+  return invoke<OpenSubtitlesResultDto[]>("search_opensubtitles", {
+    query,
+    language,
+    ...(options?.tmdbId !== undefined ? { tmdbId: options.tmdbId } : {}),
+    ...(options?.mediaType ? { mediaType: options.mediaType } : {}),
+    ...(options?.seasonNumber !== undefined ? { seasonNumber: options.seasonNumber } : {}),
+    ...(options?.episodeNumber !== undefined ? { episodeNumber: options.episodeNumber } : {}),
+  });
 }
 
 export function downloadOpenSubtitlesSubtitle(fileId: number, fileName: string) {

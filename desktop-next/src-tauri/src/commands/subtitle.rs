@@ -3503,9 +3503,13 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     query: String,
     language: String,
+    tmdb_id: Option<u64>,
+    media_type: Option<String>,
+    season_number: Option<u32>,
+    episode_number: Option<u32>,
 ) -> Result<Vec<OpenSubtitlesResultDto>, AppError> {
     let trimmed = query.trim().to_owned();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() && tmdb_id.is_none() {
         return Err(err_invalid("Arama için bir yapım veya dosya adı girin."));
     }
     let api_key = crate::commands::release_preferences::load_stored_service_key(
@@ -3520,16 +3524,50 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
         "es" | "spa" => "es",
         _ => "tr",
     };
-    let encoded = crate::winhttp::url_encode_component(&trimmed);
-    let url = format!("https://api.opensubtitles.com/api/v1/subtitles?query={encoded}&languages={lang}&order_by=download_count&order_direction=desc");
+    let is_tv = media_type
+        .as_deref()
+        .is_some_and(|m| m.eq_ignore_ascii_case("tv"))
+        || season_number.is_some()
+        || episode_number.is_some();
+    let encoded_query = crate::winhttp::url_encode_component(&trimmed);
+    let fallback_url = match (season_number, episode_number) {
+        (Some(s), Some(e)) => format!(
+            "https://api.opensubtitles.com/api/v1/subtitles?query={encoded_query}&season_number={s}&episode_number={e}&languages={lang}&order_by=download_count&order_direction=desc"
+        ),
+        _ => format!(
+            "https://api.opensubtitles.com/api/v1/subtitles?query={encoded_query}&languages={lang}&order_by=download_count&order_direction=desc"
+        ),
+    };
+    let primary_url = if let Some(id) = tmdb_id {
+        if is_tv {
+            match (season_number, episode_number) {
+                (Some(s), Some(e)) => format!(
+                    "https://api.opensubtitles.com/api/v1/subtitles?parent_tmdb_id={id}&season_number={s}&episode_number={e}&languages={lang}&order_by=download_count&order_direction=desc"
+                ),
+                (Some(s), None) => format!(
+                    "https://api.opensubtitles.com/api/v1/subtitles?parent_tmdb_id={id}&season_number={s}&languages={lang}&order_by=download_count&order_direction=desc"
+                ),
+                _ => format!(
+                    "https://api.opensubtitles.com/api/v1/subtitles?parent_tmdb_id={id}&languages={lang}&order_by=download_count&order_direction=desc"
+                ),
+            }
+        } else {
+            format!(
+                "https://api.opensubtitles.com/api/v1/subtitles?tmdb_id={id}&languages={lang}&order_by=download_count&order_direction=desc"
+            )
+        }
+    } else {
+        fallback_url.clone()
+    };
+    let used_tmdb_id = tmdb_id.is_some();
     tauri::async_runtime::spawn_blocking(move || {
         let headers = [
             ("Api-Key", api_key.as_str()),
             ("User-Agent", "MediAsist v0.1.2"),
             ("Accept", "application/json"),
         ];
-        let resp = crate::winhttp::https_get(
-            &url,
+        let mut resp = crate::winhttp::https_get(
+            &primary_url,
             &["api.opensubtitles.com"],
             &headers,
             12_000,
@@ -3542,8 +3580,27 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
         if resp.status != 200 {
             return Err(err_io(&format!("OpenSubtitles HTTP {} döndürdü.", resp.status)));
         }
-        let parsed: serde_json::Value = serde_json::from_slice(&resp.body)
+        let mut parsed: serde_json::Value = serde_json::from_slice(&resp.body)
             .map_err(|_| err_io("OpenSubtitles yanıtı okunamadı."))?;
+        if used_tmdb_id
+            && !trimmed.is_empty()
+            && parsed["data"].as_array().is_some_and(|arr| arr.is_empty())
+        {
+            if let Ok(fb_resp) = crate::winhttp::https_get(
+                &fallback_url,
+                &["api.opensubtitles.com"],
+                &headers,
+                12_000,
+                2 * 1024 * 1024,
+            ) && fb_resp.status == 200
+            {
+                if let Ok(fb_json) = serde_json::from_slice::<serde_json::Value>(&fb_resp.body) {
+                    resp = fb_resp;
+                    let _ = resp.status;
+                    parsed = fb_json;
+                }
+            }
+        }
         let query_tokens: Vec<String> = trimmed
             .to_ascii_lowercase()
             .split(|c: char| !c.is_alphanumeric())

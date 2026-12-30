@@ -370,7 +370,7 @@ export default function DevelopmentSubtitles({
   const [osResults, setOsResults] = useState<OpenSubtitlesResultDto[]>([]);
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
-  const [osPoster, setOsPoster] = useState<{ title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
+  const [osPoster, setOsPoster] = useState<{ tmdbId?: number; title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
   const [osSelectedId, setOsSelectedId] = useState<number>();
   const [osEpisodes, setOsEpisodes] = useState<Array<{ code: string; query: string; videoName: string }>>([]);
   const [osActiveEpisode, setOsActiveEpisode] = useState<string>("");
@@ -1466,13 +1466,20 @@ export default function DevelopmentSubtitles({
     }
   }
 
-  async function runOpenSubtitlesSearch(rawQuery: string, preferSeries?: boolean) {
+  async function runOpenSubtitlesSearch(
+    rawQuery: string,
+    preferSeries?: boolean,
+    reusePoster?: { tmdbId?: number; kind: "Dizi" | "Film" },
+  ) {
     const q = rawQuery.trim();
     if (!q) return;
     setOsBusy(true);
     setOsSelectedId(undefined);
     setOsNotice(`${q} için altyazı aranıyor…`);
-    const looksSeries = preferSeries ?? /\bS\d{1,2}E\d{1,3}\b/i.test(q);
+    const epMatch = q.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
+    const seasonNumber = epMatch ? Number(epMatch[1]) : undefined;
+    const episodeNumber = epMatch ? Number(epMatch[2]) : undefined;
+    const looksSeries = preferSeries ?? Boolean(epMatch);
     const primaryKind: "Dizi" | "Film" = looksSeries ? "Dizi" : "Film";
     const secondaryKind: "Dizi" | "Film" = looksSeries ? "Film" : "Dizi";
     const rawClean = q.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim();
@@ -1482,10 +1489,14 @@ export default function DevelopmentSubtitles({
       .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, "")
       .replace(/\s+(?:19|20)\d{2}\s*$/, "")
       .trim() || rawClean;
-    void searchTmdbPosters(tmdbQuery, primaryKind, tmdbYear)
-      .then(async (hits) => {
+
+    let resolvedTmdbId: number | undefined = reusePoster?.tmdbId;
+    let resolvedKind: "Dizi" | "Film" = reusePoster?.kind ?? primaryKind;
+
+    if (!reusePoster?.tmdbId) {
+      try {
         let kind: "Dizi" | "Film" = primaryKind;
-        let list = hits;
+        let list = await searchTmdbPosters(tmdbQuery, primaryKind, tmdbYear);
         if (list.length === 0) {
           list = await searchTmdbPosters(tmdbQuery, secondaryKind, tmdbYear);
           kind = secondaryKind;
@@ -1497,41 +1508,51 @@ export default function DevelopmentSubtitles({
         const first = list[0];
         if (!first) {
           setOsPoster(undefined);
-          return;
-        }
-        let image: string | undefined;
-        if (first.posterPath) {
-          try {
-            image = await fetchTmdbPosterPreview(first.posterPath);
-          } catch {
-            image = undefined;
+        } else {
+          resolvedTmdbId = first.id;
+          resolvedKind = kind;
+          let image: string | undefined;
+          if (first.posterPath) {
+            try {
+              image = await fetchTmdbPosterPreview(first.posterPath);
+            } catch {
+              image = undefined;
+            }
           }
-        }
-        setOsPoster({
-          title: first.title,
-          originalTitle: first.originalTitle ?? undefined,
-          year: first.year,
-          kind,
-          overview: first.overview,
-          image,
-        });
-        void enrichPosterMetadata({
-          provider: "tmdb",
-          providerId: first.id,
-          kind,
-          overview: first.overview,
-        })
-          .then((meta) => {
-            if (!meta?.imdbRating) return;
-            setOsPoster((cur) => (cur && cur.title === first.title ? { ...cur, imdbRating: meta.imdbRating ?? undefined } : cur));
+          setOsPoster({
+            tmdbId: first.id,
+            title: first.title,
+            originalTitle: first.originalTitle ?? undefined,
+            year: first.year,
+            kind,
+            overview: first.overview,
+            image,
+          });
+          void enrichPosterMetadata({
+            provider: "tmdb",
+            providerId: first.id,
+            kind,
+            overview: first.overview,
           })
-          .catch(() => {});
-      })
-      .catch(() => {
+            .then((meta) => {
+              if (!meta?.imdbRating) return;
+              setOsPoster((cur) => (cur && cur.title === first.title ? { ...cur, imdbRating: meta.imdbRating ?? undefined } : cur));
+            })
+            .catch(() => {});
+        }
+      } catch {
         setOsPoster(undefined);
-      });
+      }
+    }
+
     try {
-      const rows = await searchOpenSubtitles(q, osLang);
+      const searchText = resolvedTmdbId !== undefined && epMatch ? tmdbQuery : q;
+      const rows = await searchOpenSubtitles(searchText, osLang, {
+        ...(resolvedTmdbId !== undefined ? { tmdbId: resolvedTmdbId } : {}),
+        mediaType: resolvedKind === "Dizi" ? "tv" : "movie",
+        ...(seasonNumber !== undefined ? { seasonNumber } : {}),
+        ...(episodeNumber !== undefined ? { episodeNumber } : {}),
+      });
       setOsResults(rows);
       setOsNotice(rows.length === 0 ? `"${q}" için sonuç bulunamadı.` : `${q} · ${rows.length} sonuç bulundu.`);
     } catch (err) {
@@ -2919,7 +2940,11 @@ export default function DevelopmentSubtitles({
                     onClick={() => {
                       setOsActiveEpisode(ep.code);
                       setOsQuery(ep.query);
-                      void runOpenSubtitlesSearch(ep.query, true);
+                      void runOpenSubtitlesSearch(
+                        ep.query,
+                        true,
+                        osPoster?.tmdbId ? { tmdbId: osPoster.tmdbId, kind: osPoster.kind } : undefined,
+                      );
                     }}
                     style={{
                       height: 24,
