@@ -3601,13 +3601,44 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                 }
             }
         }
-        let query_tokens: Vec<String> = trimmed
-            .to_ascii_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|t| t.len() >= 2)
+        let normalize_title = |s: &str| -> String {
+            s.to_ascii_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let stripped_query = {
+            let mut s = trimmed.clone();
+            // Strip trailing SxxEyy or (YYYY) / YYYY so title matching is exact.
+            if let Some(idx) = s.rfind('(') {
+                if s[idx..].trim_end().ends_with(')') && s[idx + 1..idx + 5.min(s.len() - idx - 1)].chars().all(|c| c.is_ascii_digit()) {
+                    s = s[..idx].trim().to_owned();
+                }
+            }
+            let parts: Vec<&str> = s.split_whitespace().collect();
+            if parts.len() > 1 {
+                if let Some(last) = parts.last() {
+                    if last.len() == 4 && last.chars().all(|c| c.is_ascii_digit()) && (last.starts_with("19") || last.starts_with("20")) {
+                        s = parts[..parts.len() - 1].join(" ");
+                    }
+                }
+            }
+            s
+        };
+        let target_norm = normalize_title(&stripped_query);
+        let requested_year: Option<i64> = trimmed
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|t| t.len() == 4 && (t.starts_with("19") || t.starts_with("20")))
+            .last()
+            .and_then(|y| y.parse().ok());
+        let query_tokens: Vec<String> = target_norm
+            .split(' ')
+            .filter(|t| !t.is_empty())
             .map(str::to_owned)
             .collect();
-        let mut scored: Vec<((i32, i64), OpenSubtitlesResultDto)> = Vec::new();
+        let mut exact_tmdb_hits: Vec<((i32, i64), OpenSubtitlesResultDto)> = Vec::new();
+        let mut strict_title_hits: Vec<((i32, i64), OpenSubtitlesResultDto)> = Vec::new();
         if let Some(items) = parsed["data"].as_array() {
             for item in items {
                 let attrs = &item["attributes"];
@@ -3623,6 +3654,8 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                     .to_owned();
                 let raw_release = attrs["release"].as_str().unwrap_or("").trim();
                 let fd = &attrs["feature_details"];
+                let fd_tmdb_id = fd["tmdb_id"].as_u64();
+                let fd_parent_tmdb_id = fd["parent_tmdb_id"].as_u64();
                 let fd_title = fd["parent_title"]
                     .as_str()
                     .or_else(|| fd["title"].as_str())
@@ -3632,6 +3665,48 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                 let fd_year = fd["year"].as_i64().filter(|y| *y > 1800);
                 let fd_season = fd["season_number"].as_i64().filter(|s| *s > 0);
                 let fd_episode = fd["episode_number"].as_i64().filter(|e| *e > 0);
+
+                // For TV episode searches, enforce matching season & episode when reported.
+                if let Some(req_s) = season_number {
+                    if let Some(got_s) = fd_season {
+                        if got_s != req_s as i64 {
+                            continue;
+                        }
+                    }
+                }
+                if let Some(req_e) = episode_number {
+                    if let Some(got_e) = fd_episode {
+                        if got_e != req_e as i64 {
+                            continue;
+                        }
+                    }
+                }
+
+                let tmdb_matches = match tmdb_id {
+                    Some(req_id) => {
+                        if is_tv {
+                            fd_parent_tmdb_id == Some(req_id) || fd_tmdb_id == Some(req_id)
+                        } else {
+                            fd_tmdb_id == Some(req_id)
+                        }
+                    }
+                    None => false,
+                };
+                let fd_norm = normalize_title(fd_title);
+                let year_ok = match (requested_year, fd_year) {
+                    (Some(ry), Some(fy)) if !is_tv => (ry - fy).abs() <= 1,
+                    _ => true,
+                };
+                let title_matches = !target_norm.is_empty()
+                    && !fd_norm.is_empty()
+                    && fd_norm == target_norm
+                    && year_ok;
+
+                // Never include unrelated titles from fuzzy fallback queries.
+                if !tmdb_matches && !title_matches {
+                    continue;
+                }
+
                 let mut label_parts: Vec<String> = Vec::new();
                 if !fd_title.is_empty() {
                     if let (Some(s), Some(e)) = (fd_season, fd_episode) {
@@ -3663,19 +3738,9 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                     .iter()
                     .filter(|t| haystack.contains(t.as_str()))
                     .count() as i32;
-                let exact_bonus = if !fd_title.is_empty()
-                    && fd_title.to_ascii_lowercase() == trimmed.to_ascii_lowercase()
-                {
-                    50
-                } else if !fd_title.is_empty()
-                    && fd_title.to_ascii_lowercase().contains(&trimmed.to_ascii_lowercase())
-                {
-                    20
-                } else {
-                    0
-                };
+                let exact_bonus = if tmdb_matches { 100 } else { 50 };
                 let dl = attrs["download_count"].as_i64().unwrap_or(0);
-                scored.push((
+                let entry = (
                     (exact_bonus + matched_tokens * 10, dl),
                     OpenSubtitlesResultDto {
                         file_id,
@@ -3686,9 +3751,19 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
                         fps: attrs["fps"].as_f64().unwrap_or(0.0),
                         hearing_impaired: attrs["hearing_impaired"].as_bool().unwrap_or(false),
                     },
-                ));
+                );
+                if tmdb_matches {
+                    exact_tmdb_hits.push(entry);
+                } else {
+                    strict_title_hits.push(entry);
+                }
             }
         }
+        let mut scored = if !exact_tmdb_hits.is_empty() {
+            exact_tmdb_hits
+        } else {
+            strict_title_hits
+        };
         scored.sort_by(|a, b| b.0.cmp(&a.0));
         let results: Vec<OpenSubtitlesResultDto> = scored.into_iter().take(30).map(|(_, r)| r).collect();
         Ok(results)

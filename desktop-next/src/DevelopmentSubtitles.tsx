@@ -374,6 +374,11 @@ export default function DevelopmentSubtitles({
   const [osSelectedId, setOsSelectedId] = useState<number>();
   const [osEpisodes, setOsEpisodes] = useState<Array<{ code: string; query: string; videoName: string }>>([]);
   const [osActiveEpisode, setOsActiveEpisode] = useState<string>("");
+  const [osEpisodeResults, setOsEpisodeResults] = useState<Record<string, OpenSubtitlesResultDto[]>>({});
+  const [osPreloadProgress, setOsPreloadProgress] = useState<{ done: number; total: number } | null>(null);
+  const osScanTokenRef = useRef(0);
+  const osActiveEpisodeRef = useRef("");
+  osActiveEpisodeRef.current = osActiveEpisode;
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
   const [pairKeepForced, setPairKeepForced] = useState(true);
@@ -1466,17 +1471,97 @@ export default function DevelopmentSubtitles({
     }
   }
 
+  async function preloadOpenSubtitlesEpisodes(
+    episodes: Array<{ code: string; query: string; videoName: string }>,
+    tmdbId: number | undefined,
+    kind: "Dizi" | "Film",
+    lang: string,
+    token: number,
+    skipCode?: string,
+  ) {
+    const queue = episodes.filter((ep) => ep.code !== skipCode);
+    let done = skipCode ? 1 : 0;
+    const total = episodes.length;
+    if (osScanTokenRef.current !== token) return;
+    setOsPreloadProgress({ done, total });
+    if (queue.length === 0) {
+      setOsPreloadProgress(null);
+      return;
+    }
+
+    let cursor = 0;
+    const workerCount = Math.min(2, queue.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (cursor < queue.length) {
+        if (osScanTokenRef.current !== token) return;
+        const ep = queue[cursor++];
+        const epMatch = ep.query.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
+        const seasonNumber = epMatch ? Number(epMatch[1]) : undefined;
+        const episodeNumber = epMatch ? Number(epMatch[2]) : undefined;
+        const rawClean = ep.query.replace(/\s+S\d{1,2}E\d{1,3}\b/i, "").trim();
+        const tmdbQuery = rawClean
+          .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, "")
+          .replace(/\s+(?:19|20)\d{2}\s*$/, "")
+          .trim() || rawClean;
+        const searchText = tmdbId !== undefined && epMatch ? tmdbQuery : ep.query;
+        try {
+          const rows = await searchOpenSubtitles(searchText, lang, {
+            ...(tmdbId !== undefined ? { tmdbId } : {}),
+            mediaType: kind === "Dizi" ? "tv" : "movie",
+            ...(seasonNumber !== undefined ? { seasonNumber } : {}),
+            ...(episodeNumber !== undefined ? { episodeNumber } : {}),
+          });
+          if (osScanTokenRef.current !== token) return;
+          setOsEpisodeResults((prev) => ({ ...prev, [ep.code]: rows }));
+          if (osActiveEpisodeRef.current === ep.code) {
+            setOsSelectedId(undefined);
+            setOsResults(rows);
+            setOsNotice(
+              rows.length === 0
+                ? `"${ep.query}" için sonuç bulunamadı.`
+                : `${ep.query} · ${rows.length} sonuç bulundu.`,
+            );
+          }
+        } catch {
+          // Keep episode uncached on transient failure so clicking it can retry.
+        } finally {
+          done += 1;
+          if (osScanTokenRef.current === token) {
+            setOsPreloadProgress({ done, total });
+          }
+        }
+      }
+    });
+
+    await Promise.all(workers);
+    if (osScanTokenRef.current === token) {
+      setOsPreloadProgress(null);
+    }
+  }
+
   async function runOpenSubtitlesSearch(
     rawQuery: string,
     preferSeries?: boolean,
     reusePoster?: { tmdbId?: number; kind: "Dizi" | "Film" },
+    episodesToPreload?: Array<{ code: string; query: string; videoName: string }>,
+    langOverride?: string,
   ) {
     const q = rawQuery.trim();
     if (!q) return;
+    const activeLang = langOverride ?? osLang;
+    const isPreloadStart = Boolean(episodesToPreload && episodesToPreload.length > 1);
+    const token = isPreloadStart || !reusePoster ? ++osScanTokenRef.current : osScanTokenRef.current;
+    if (isPreloadStart) {
+      setOsEpisodeResults({});
+      setOsPreloadProgress({ done: 0, total: episodesToPreload!.length });
+    } else if (!reusePoster) {
+      setOsPreloadProgress(null);
+    }
     setOsBusy(true);
     setOsSelectedId(undefined);
     setOsNotice(`${q} için altyazı aranıyor…`);
     const epMatch = q.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
+    const epCode = epMatch ? `S${epMatch[1].padStart(2, "0")}E${epMatch[2].padStart(2, "0")}`.toUpperCase() : undefined;
     const seasonNumber = epMatch ? Number(epMatch[1]) : undefined;
     const episodeNumber = epMatch ? Number(epMatch[2]) : undefined;
     const looksSeries = preferSeries ?? Boolean(epMatch);
@@ -1547,16 +1632,26 @@ export default function DevelopmentSubtitles({
 
     try {
       const searchText = resolvedTmdbId !== undefined && epMatch ? tmdbQuery : q;
-      const rows = await searchOpenSubtitles(searchText, osLang, {
+      const rows = await searchOpenSubtitles(searchText, activeLang, {
         ...(resolvedTmdbId !== undefined ? { tmdbId: resolvedTmdbId } : {}),
         mediaType: resolvedKind === "Dizi" ? "tv" : "movie",
         ...(seasonNumber !== undefined ? { seasonNumber } : {}),
         ...(episodeNumber !== undefined ? { episodeNumber } : {}),
       });
+      if (osScanTokenRef.current !== token) return;
+      if (epCode) {
+        setOsEpisodeResults((prev) => ({ ...prev, [epCode]: rows }));
+      }
       setOsResults(rows);
       setOsNotice(rows.length === 0 ? `"${q}" için sonuç bulunamadı.` : `${q} · ${rows.length} sonuç bulundu.`);
+      if (isPreloadStart && episodesToPreload) {
+        void preloadOpenSubtitlesEpisodes(episodesToPreload, resolvedTmdbId, resolvedKind, activeLang, token, epCode);
+      }
     } catch (err) {
-      setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız.");
+      if (osScanTokenRef.current === token) {
+        setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "Arama başarısız.");
+        if (isPreloadStart) setOsPreloadProgress(null);
+      }
     } finally {
       setOsBusy(false);
     }
@@ -1584,11 +1679,14 @@ export default function DevelopmentSubtitles({
         setPairSelectedVideo("");
         setPairPreviewVideo(undefined);
         if (clearSources) {
+          osScanTokenRef.current += 1;
           setOsQuery("");
           setOsResults([]);
           setOsPoster(undefined);
           setOsEpisodes([]);
           setOsActiveEpisode("");
+          setOsEpisodeResults({});
+          setOsPreloadProgress(null);
           setOsNotice(undefined);
         }
       } else {
@@ -1603,7 +1701,7 @@ export default function DevelopmentSubtitles({
           setOsQuery((cur) => (replaceFindQuery || !cur.trim() ? suggested : cur));
           if (studioTab === "Altyazı Bul") {
             const hasEpisodePattern = eps.length > 0 || preview.videos.some((v) => /S\d{1,2}E\d{1,3}/i.test(v));
-            void runOpenSubtitlesSearch(suggested, hasEpisodePattern);
+            void runOpenSubtitlesSearch(suggested, hasEpisodePattern, undefined, eps.length > 1 ? eps : undefined);
           }
         }
       }
@@ -1672,11 +1770,14 @@ export default function DevelopmentSubtitles({
       }
       await addSubtitlePairingSources(dropId);
       if (replaceInFindTab) {
+        osScanTokenRef.current += 1;
         setOsPoster(undefined);
         setOsResults([]);
         setOsSelectedId(undefined);
         setOsEpisodes([]);
         setOsActiveEpisode("");
+        setOsEpisodeResults({});
+        setOsPreloadProgress(null);
         setOsNotice(undefined);
       }
       setPairingNotice(undefined);
@@ -2764,7 +2865,22 @@ export default function DevelopmentSubtitles({
               value={osLang}
               disabled={osBusy}
               style={{ height: 30, padding: "0 8px" }}
-              onChange={(e) => setOsLang(e.target.value)}
+              onChange={(e) => {
+                const nextLang = e.target.value;
+                setOsLang(nextLang);
+                if (osEpisodes.length > 1) {
+                  const activeEp = osEpisodes.find((ep) => ep.code === osActiveEpisode) ?? osEpisodes[0];
+                  setOsActiveEpisode(activeEp.code);
+                  setOsQuery(activeEp.query);
+                  void runOpenSubtitlesSearch(
+                    activeEp.query,
+                    true,
+                    osPoster?.tmdbId ? { tmdbId: osPoster.tmdbId, kind: osPoster.kind } : undefined,
+                    osEpisodes,
+                    nextLang,
+                  );
+                }
+              }}
             >
               <option value="tr">Türkçe</option>
               <option value="en">İngilizce</option>
@@ -2787,11 +2903,14 @@ export default function DevelopmentSubtitles({
                 type="button"
                 disabled={osBusy || busy}
                 onClick={() => {
+                  osScanTokenRef.current += 1;
                   setOsQuery("");
                   setOsPoster(undefined);
                   setOsSelectedId(undefined);
                   setOsEpisodes([]);
                   setOsActiveEpisode("");
+                  setOsEpisodeResults({});
+                  setOsPreloadProgress(null);
                   setOsResults([]);
                   setOsNotice(undefined);
                   if (pairingPreview) {
@@ -2926,20 +3045,32 @@ export default function DevelopmentSubtitles({
               }}
             >
               <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)", marginRight: 2 }}>
-                Bölümler ({osEpisodes.length}):
+                Bölümler ({osEpisodes.length}){osPreloadProgress ? ` · taranıyor ${osPreloadProgress.done}/${osPreloadProgress.total}` : ""}:
               </span>
               {osEpisodes.map((ep) => {
                 const isActive = osActiveEpisode === ep.code;
+                const cached = osEpisodeResults[ep.code];
+                const cachedCount = cached?.length;
                 return (
                   <button
                     key={ep.code}
                     type="button"
                     aria-pressed={isActive}
-                    disabled={osBusy}
-                    title={`${ep.videoName} için altyazı ara`}
+                    title={cachedCount !== undefined ? `${ep.videoName} · ${cachedCount} sonuç hazır` : `${ep.videoName} için altyazı ara`}
                     onClick={() => {
                       setOsActiveEpisode(ep.code);
+                      osActiveEpisodeRef.current = ep.code;
                       setOsQuery(ep.query);
+                      if (cached !== undefined) {
+                        setOsSelectedId(undefined);
+                        setOsResults(cached);
+                        setOsNotice(
+                          cached.length === 0
+                            ? `"${ep.query}" için sonuç bulunamadı.`
+                            : `${ep.query} · ${cached.length} sonuç bulundu.`,
+                        );
+                        return;
+                      }
                       void runOpenSubtitlesSearch(
                         ep.query,
                         true,
@@ -2953,9 +3084,10 @@ export default function DevelopmentSubtitles({
                       fontSize: "calc(11px * var(--font-scale))",
                       fontWeight: isActive ? 700 : 500,
                       borderRadius: 5,
+                      opacity: cachedCount === 0 && !isActive ? 0.6 : 1,
                     }}
                   >
-                    {ep.code}
+                    {ep.code}{cachedCount !== undefined ? ` (${cachedCount})` : ""}
                   </button>
                 );
               })}
@@ -2990,6 +3122,22 @@ export default function DevelopmentSubtitles({
                     <strong>{hit.release || hit.fileName}</strong>
                     <span style={{ color: "var(--text-muted)" }}> · {hit.language.toUpperCase()} · {hit.downloadCount} indirme{hit.hearingImpaired ? " · SDH" : ""}</span>
                   </div>
+                  <span
+                    title="Kaynak site: OpenSubtitles"
+                    style={{
+                      flexShrink: 0,
+                      fontSize: "calc(10.5px * var(--font-scale))",
+                      fontWeight: 600,
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border-subtle)",
+                      background: "var(--bg-card-alt)",
+                      color: "var(--text-muted)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    OpenSubtitles
+                  </span>
                   <button
                     type="button"
                     disabled={osBusy}
