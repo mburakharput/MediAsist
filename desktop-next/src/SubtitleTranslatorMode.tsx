@@ -735,6 +735,7 @@ function SubtitleTranslatorMode({
         : await openSelectedSubtitle();
       if (opened.previewVideo) {
         setPreviewVideo(opened.previewVideo);
+        setShowVideo(true);
       }
       const added: TranslatorSession[] = [];
       const batch = opened.availableFiles ?? [];

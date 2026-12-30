@@ -186,7 +186,12 @@ export default function SubtitleVideoPlayer({
     const text = control.getAttribute("data-video-tip") || control.getAttribute("aria-label") || control.textContent?.trim();
     if (!text) return;
     const rect = control.getBoundingClientRect();
-    setTooltip({ text, x: rect.left + rect.width / 2, y: rect.bottom + 6 });
+    const inHeader = Boolean(control.closest(".studio-video-header"));
+    setTooltip({
+      text,
+      x: rect.left + rect.width / 2,
+      y: inHeader ? Math.max(8, rect.top - 30) : rect.bottom + 6,
+    });
   }
 
   useEffect(() => {
@@ -612,7 +617,7 @@ export default function SubtitleVideoPlayer({
                 type="button"
                 className="studio-video-pick-btn"
                 aria-label="5 saniye geri al"
-                title="5 saniye geri al"
+                data-video-tip="5 saniye geri al"
                 disabled={busy}
                 onClick={() => seekToMs(currentMs - 5000)}
                 style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
@@ -623,7 +628,7 @@ export default function SubtitleVideoPlayer({
                 type="button"
                 className="studio-video-pick-btn"
                 aria-label={playing ? "Duraklat" : "Oynat"}
-                title={playing ? "Duraklat" : "Oynat"}
+                data-video-tip={playing ? "Duraklat" : "Oynat"}
                 disabled={busy}
                 onClick={togglePlay}
                 style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
@@ -634,7 +639,7 @@ export default function SubtitleVideoPlayer({
                 type="button"
                 className="studio-video-pick-btn"
                 aria-label="5 saniye ileri al"
-                title="5 saniye ileri al"
+                data-video-tip="5 saniye ileri al"
                 disabled={busy}
                 onClick={() => seekToMs(currentMs + 5000)}
                 style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
@@ -645,9 +650,12 @@ export default function SubtitleVideoPlayer({
                 type="button"
                 className="studio-video-pick-btn"
                 aria-label={effectiveVolume > 0 ? "Sesi kapat" : "Sesi aç"}
-                title={effectiveVolume > 0 ? "Sesi kapat" : "Sesi aç"}
+                data-video-tip={effectiveVolume > 0 ? "Sesi kapat" : "Sesi aç"}
                 disabled={busy}
-                onClick={() => setMuted(effectiveVolume > 0)}
+                onClick={() => {
+                  if (volume === 0) setVolume(100);
+                  setMuted(effectiveVolume > 0);
+                }}
                 style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
               >
                 {effectiveVolume > 0 ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
@@ -655,10 +663,10 @@ export default function SubtitleVideoPlayer({
               <input
                 type="range"
                 aria-label="Ses düzeyi"
-                title={`Ses: %${Math.round(effectiveVolume * 100)}`}
+                data-video-tip={`Ses: %${Math.round(effectiveVolume)}`}
                 min={0}
-                max={1}
-                step={0.05}
+                max={100}
+                step={1}
                 value={effectiveVolume}
                 disabled={busy}
                 onChange={(e) => {
@@ -666,7 +674,7 @@ export default function SubtitleVideoPlayer({
                   setMuted(next === 0);
                   setVolume(next);
                 }}
-                style={{ width: 64, height: 14, margin: "0 2px", cursor: "pointer", accentColor: "var(--accent-teal, #0d9488)" }}
+                style={{ width: 72, height: 14, margin: "0 2px", padding: 0, border: 0, outline: "none", cursor: "pointer", accentColor: "var(--accent-teal, #0d9488)" }}
               />
             </div>
           )}
@@ -766,44 +774,6 @@ export default function SubtitleVideoPlayer({
               <div className="studio-video-subtitle-box">{primaryOverlay.nodes}</div>
             </div>
           )}
-          {compactControls && (
-            <div
-              className="studio-compact-hover-bar"
-              onClick={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => e.stopPropagation()}
-            >
-              <span className="studio-compact-time">
-                {formatTimestampMs(currentMs).slice(0, 8)}
-              </span>
-              <input
-                type="range"
-                aria-label="Video konum çubuğu"
-                min={0}
-                max={Math.max(1000, durationMs)}
-                step={250}
-                value={Math.min(Math.max(0, currentMs), Math.max(1000, durationMs))}
-                disabled={busy}
-                onChange={(e) => {
-                  const nextMs = Number(e.target.value);
-                  seekToMs(nextMs);
-                  if (cues.length > 0) {
-                    let hit = cues.findIndex((c) => c.start <= nextMs && nextMs <= c.end);
-                    if (hit < 0) {
-                      hit = cues.findIndex((c) => c.start > nextMs);
-                      if (hit > 0) hit -= 1;
-                      if (hit < 0) hit = cues.length - 1;
-                    }
-                    if (hit >= 0) onSelectCueIndex(hit);
-                  }
-                }}
-                className="studio-compact-seek"
-              />
-              <span className="studio-compact-time">
-                {formatTimestampMs(durationMs).slice(0, 8)}
-              </span>
-            </div>
-          )}
         </div>
       ) : (
         <div
@@ -819,6 +789,45 @@ export default function SubtitleVideoPlayer({
           <p className="subtitle-preview-text">
             {primaryOverlay ? primaryOverlay.nodes : "Önizlenecek satır seçin."}
           </p>
+        </div>
+      )}
+
+      {video && compactControls && (
+        <div
+          className="studio-compact-seek-bar"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <span className="studio-compact-time">
+            {formatTimestampMs(currentMs).slice(0, 8)}
+          </span>
+          <input
+            type="range"
+            aria-label="Video konum çubuğu"
+            min={0}
+            max={Math.max(1000, durationMs)}
+            step={250}
+            value={Math.min(Math.max(0, currentMs), Math.max(1000, durationMs))}
+            disabled={busy}
+            onChange={(e) => {
+              const nextMs = Number(e.target.value);
+              seekToMs(nextMs);
+              if (cues.length > 0) {
+                let hit = cues.findIndex((c) => c.start <= nextMs && nextMs <= c.end);
+                if (hit < 0) {
+                  hit = cues.findIndex((c) => c.start > nextMs);
+                  if (hit > 0) hit -= 1;
+                  if (hit < 0) hit = cues.length - 1;
+                }
+                if (hit >= 0) onSelectCueIndex(hit);
+              }
+            }}
+            className="studio-compact-seek"
+          />
+          <span className="studio-compact-time">
+            {formatTimestampMs(durationMs).slice(0, 8)}
+          </span>
         </div>
       )}
 
