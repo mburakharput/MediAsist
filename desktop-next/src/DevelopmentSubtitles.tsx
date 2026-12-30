@@ -115,6 +115,30 @@ function pairRowStatus(row: SubtitlePairingPreviewDto["rows"][number]) {
   return row.state.startsWith("Birden fazla") || row.videoName ? "ambiguous" : "unmatched";
 }
 
+function deriveOpenSubtitlesEpisodes(
+  videoNames: string[],
+): Array<{ code: string; query: string; videoName: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ code: string; query: string; videoName: string }> = [];
+  for (const raw of videoNames) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const base = trimmed.replace(/\.[^.]+$/, "");
+    const epMatch = base.match(/^(.*?)[.\s_-]+(S\d{1,2}E\d{1,3})\b/i);
+    if (!epMatch) continue;
+    const title = epMatch[1].replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+    const code = epMatch[2].toUpperCase();
+    if (seen.has(code)) continue;
+    seen.add(code);
+    out.push({
+      code,
+      query: title ? `${title} ${code}` : code,
+      videoName: trimmed,
+    });
+  }
+  return out.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+}
+
 function deriveOpenSubtitlesQuery(videoNames: string[]): string {
   const first = videoNames[0]?.trim();
   if (!first) return "";
@@ -123,7 +147,7 @@ function deriveOpenSubtitlesQuery(videoNames: string[]): string {
   if (epMatch) {
     const title = epMatch[1].replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
     if (!title) return epMatch[2].toUpperCase();
-    return videoNames.length === 1 ? `${title} ${epMatch[2].toUpperCase()}` : title;
+    return `${title} ${epMatch[2].toUpperCase()}`;
   }
   return base
     .replace(/\b(2160p|1080p|720p|480p|4k|uhd|webrip|web-dl|web|bluray|bdrip|brrip|hdrip|hdtv|x264|x265|hevc|h\.?264|h\.?265|aac|ac3|dts|ddp?\d\.?\d|remux|proper|repack).*$/i, "")
@@ -348,6 +372,8 @@ export default function DevelopmentSubtitles({
   const [osNotice, setOsNotice] = useState<string>();
   const [osPoster, setOsPoster] = useState<{ title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
   const [osSelectedId, setOsSelectedId] = useState<number>();
+  const [osEpisodes, setOsEpisodes] = useState<Array<{ code: string; query: string; videoName: string }>>([]);
+  const [osActiveEpisode, setOsActiveEpisode] = useState<string>("");
   const [pairingPreview, setPairingPreview] = useState<SubtitlePairingPreviewDto>();
   const [pairKeepLang, setPairKeepLang] = useState(true);
   const [pairKeepForced, setPairKeepForced] = useState(true);
@@ -1540,15 +1566,22 @@ export default function DevelopmentSubtitles({
           setOsQuery("");
           setOsResults([]);
           setOsPoster(undefined);
+          setOsEpisodes([]);
+          setOsActiveEpisode("");
           setOsNotice(undefined);
         }
       } else {
         setPairSelectedVideo((cur) => (cur && preview.videos.includes(cur) ? cur : preview.videos[0]));
-        const suggested = deriveOpenSubtitlesQuery(preview.videos);
+        const eps = deriveOpenSubtitlesEpisodes(preview.videos);
+        const suggested = eps.length > 0 ? eps[0].query : deriveOpenSubtitlesQuery(preview.videos);
+        if (studioTab === "Altyazı Bul") {
+          setOsEpisodes(eps);
+          setOsActiveEpisode(eps[0]?.code ?? "");
+        }
         if (suggested) {
           setOsQuery((cur) => (replaceFindQuery || !cur.trim() ? suggested : cur));
           if (studioTab === "Altyazı Bul") {
-            const hasEpisodePattern = preview.videos.some((v) => /S\d{1,2}E\d{1,3}/i.test(v));
+            const hasEpisodePattern = eps.length > 0 || preview.videos.some((v) => /S\d{1,2}E\d{1,3}/i.test(v));
             void runOpenSubtitlesSearch(suggested, hasEpisodePattern);
           }
         }
@@ -1621,6 +1654,8 @@ export default function DevelopmentSubtitles({
         setOsPoster(undefined);
         setOsResults([]);
         setOsSelectedId(undefined);
+        setOsEpisodes([]);
+        setOsActiveEpisode("");
         setOsNotice(undefined);
       }
       setPairingNotice(undefined);
@@ -2734,6 +2769,8 @@ export default function DevelopmentSubtitles({
                   setOsQuery("");
                   setOsPoster(undefined);
                   setOsSelectedId(undefined);
+                  setOsEpisodes([]);
+                  setOsActiveEpisode("");
                   setOsResults([]);
                   setOsNotice(undefined);
                   if (pairingPreview) {
@@ -2849,6 +2886,54 @@ export default function DevelopmentSubtitles({
                   ★ {osPoster.imdbRating}
                 </span>
               )}
+            </div>
+          )}
+          {osEpisodes.length > 1 && (
+            <div
+              role="group"
+              aria-label="Bölüm seçici"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 5,
+                flexShrink: 0,
+                padding: "4px 6px",
+                borderRadius: 7,
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-card)",
+              }}
+            >
+              <span style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)", marginRight: 2 }}>
+                Bölümler ({osEpisodes.length}):
+              </span>
+              {osEpisodes.map((ep) => {
+                const isActive = osActiveEpisode === ep.code;
+                return (
+                  <button
+                    key={ep.code}
+                    type="button"
+                    aria-pressed={isActive}
+                    disabled={osBusy}
+                    title={`${ep.videoName} için altyazı ara`}
+                    onClick={() => {
+                      setOsActiveEpisode(ep.code);
+                      setOsQuery(ep.query);
+                      void runOpenSubtitlesSearch(ep.query, true);
+                    }}
+                    style={{
+                      height: 24,
+                      minHeight: 24,
+                      padding: "0 8px",
+                      fontSize: "calc(11px * var(--font-scale))",
+                      fontWeight: isActive ? 700 : 500,
+                      borderRadius: 5,
+                    }}
+                  >
+                    {ep.code}
+                  </button>
+                );
+              })}
             </div>
           )}
           {osResults.length > 0 ? (

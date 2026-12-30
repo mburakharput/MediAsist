@@ -1599,35 +1599,37 @@ function SubtitleTranslatorMode({
                   {showCps && (
                     <th
                       className="translator-cps-th"
-                      style={{ width: 50, padding: "5px 2px", textAlign: "center" }}
+                      style={{ width: 50, padding: "5px 2px", textAlign: "center", position: "relative" }}
                     >
-                      <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
-                        <button
-                          type="button"
-                          className="translator-cps-close"
-                          aria-label="K/s sütununu gizle"
-                          title="K/s sütununu gizle"
-                          onClick={toggleCpsColumn}
-                          style={{
-                            width: 14,
-                            height: 14,
-                            padding: 0,
-                            border: 0,
-                            background: "transparent",
-                            color: "var(--text-muted)",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            lineHeight: 1,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                          }}
-                        >
-                          ×
-                        </button>
-                        <span>K/s</span>
-                      </span>
+                      <button
+                        type="button"
+                        className="translator-cps-close"
+                        aria-label="K/s sütununu gizle"
+                        title="K/s sütununu gizle"
+                        onClick={toggleCpsColumn}
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          width: 14,
+                          height: 14,
+                          padding: 0,
+                          border: 0,
+                          background: "transparent",
+                          color: "var(--text-muted)",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ×
+                      </button>
+                      <span>K/s</span>
                     </th>
                   )}
                   <th style={{ width: lastRefById[current.id] ? "25%" : undefined, padding: "5px 6px", textAlign: "left" }}>
