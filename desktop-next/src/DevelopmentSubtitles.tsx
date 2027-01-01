@@ -41,6 +41,7 @@ import {
   searchTmdbPosters,
   fetchTmdbPosterPreview,
   enrichPosterMetadata,
+  openImdbPage,
   type OpenSubtitlesResultDto,
   saveStudioDraftSession,
   seekStudioPreviewVideo,
@@ -370,7 +371,7 @@ export default function DevelopmentSubtitles({
   const [osResults, setOsResults] = useState<OpenSubtitlesResultDto[]>([]);
   const [osBusy, setOsBusy] = useState(false);
   const [osNotice, setOsNotice] = useState<string>();
-  const [osPoster, setOsPoster] = useState<{ tmdbId?: number; title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; overview: string; image?: string; imdbRating?: string }>();
+  const [osPoster, setOsPoster] = useState<{ tmdbId?: number; title: string; originalTitle?: string; year: string; kind: "Dizi" | "Film"; mediaLabel?: string; overview: string; image?: string; imdbId?: string; imdbRating?: string; genres?: string; network?: string; tmdbRating?: string }>();
   const [osSelectedId, setOsSelectedId] = useState<number>();
   const [osEpisodes, setOsEpisodes] = useState<Array<{ code: string; query: string; videoName: string }>>([]);
   const [osActiveEpisode, setOsActiveEpisode] = useState<string>("");
@@ -1620,8 +1621,21 @@ export default function DevelopmentSubtitles({
             overview: first.overview,
           })
             .then((meta) => {
-              if (!meta?.imdbRating) return;
-              setOsPoster((cur) => (cur && cur.title === first.title ? { ...cur, imdbRating: meta.imdbRating ?? undefined } : cur));
+              if (!meta) return;
+              setOsPoster((cur) => (
+                cur && cur.title === first.title
+                  ? {
+                    ...cur,
+                    ...(meta.imdbId ? { imdbId: meta.imdbId } : {}),
+                    ...(meta.imdbRating ? { imdbRating: meta.imdbRating } : {}),
+                    ...(meta.mediaLabel ? { mediaLabel: meta.mediaLabel } : {}),
+                    ...(meta.genres ? { genres: meta.genres } : {}),
+                    ...(meta.network ? { network: meta.network } : {}),
+                    ...(meta.tmdbRating ? { tmdbRating: meta.tmdbRating } : {}),
+                    ...(!cur.overview && meta.translatedOverview ? { overview: meta.translatedOverview } : {}),
+                  }
+                  : cur
+              ));
             })
             .catch(() => {});
         }
@@ -2814,6 +2828,7 @@ export default function DevelopmentSubtitles({
         <div style={{ display: studioTab === "Çeviri" ? "contents" : "none" }}>
           <SubtitleTranslatorMode
             active={active && studioTab === "Çeviri"}
+            overlaySuppressed={translationModalOpen}
             translationStatus={translationStatus}
             onOpenProviderModal={openTranslationModal}
             onStatus={setStatus}
@@ -2996,35 +3011,54 @@ export default function DevelopmentSubtitles({
                     {osPoster.year ? ` (${osPoster.year})` : ""}
                   </strong>
                   <span style={{ fontSize: "calc(11px * var(--font-scale))", padding: "1px 6px", borderRadius: 999, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
-                    {osPoster.kind}
+                    {osPoster.mediaLabel || osPoster.kind}
                   </span>
                 </div>
+                {(osPoster.network || osPoster.genres || osPoster.tmdbRating) && (
+                  <div style={{ fontSize: "calc(11px * var(--font-scale))", color: "var(--text-muted)" }}>
+                    {[
+                      "TMDB",
+                      osPoster.network,
+                      osPoster.genres,
+                      osPoster.tmdbRating ? `★ ${osPoster.tmdbRating}` : undefined,
+                    ].filter(Boolean).join(" · ")}
+                  </div>
+                )}
                 {osPoster.overview && (
                   <p style={{ margin: 0, padding: 0, textIndent: 0, lineHeight: 1.4, fontSize: "calc(11.5px * var(--font-scale))", color: "var(--text-muted)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                     {osPoster.overview}
                   </p>
                 )}
               </div>
-              {osPoster.imdbRating && (
-                <span
-                  title="IMDb Puanı"
+              {(osPoster.imdbRating || osPoster.imdbId) && (
+                <button
+                  type="button"
+                  disabled={!osPoster.imdbId}
+                  title={osPoster.imdbId ? "IMDb sayfasını tarayıcıda aç" : "IMDb puanı"}
+                  onClick={() => {
+                    if (osPoster.imdbId) void openImdbPage(osPoster.imdbId);
+                  }}
                   style={{
                     flexShrink: 0,
                     alignSelf: "flex-start",
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 4,
-                    padding: "3px 8px",
-                    borderRadius: 999,
+                    gap: 5,
+                    height: 28,
+                    minHeight: 28,
+                    padding: "0 9px",
+                    borderRadius: 6,
                     fontWeight: 700,
                     fontSize: "calc(12px * var(--font-scale))",
-                    color: "#92400e",
-                    background: "#fef3c7",
-                    border: "1px solid #f59e0b",
+                    color: "#000000",
+                    background: "#f5c518",
+                    border: "1px solid #d4a60a",
+                    cursor: osPoster.imdbId ? "pointer" : "default",
                   }}
                 >
-                  ★ {osPoster.imdbRating}
-                </span>
+                  <span style={{ fontWeight: 900, letterSpacing: "-0.03em", fontSize: "calc(11px * var(--font-scale))" }}>IMDb</span>
+                  {osPoster.imdbRating && <span>★ {osPoster.imdbRating}</span>}
+                </button>
               )}
             </div>
           )}
@@ -3147,7 +3181,9 @@ export default function DevelopmentSubtitles({
                       setOsSelectedId(hit.fileId);
                       setOsBusy(true);
                       setOsNotice(undefined);
-                      void downloadOpenSubtitlesSubtitle(hit.fileId, hit.fileName)
+                      const targetVideo = osEpisodes.find((ep) => ep.code === osActiveEpisode)?.videoName
+                        ?? pairingPreview?.videos[0];
+                      void downloadOpenSubtitlesSubtitle(hit.fileId, hit.fileName, targetVideo)
                         .then((savedPath) => setOsNotice(`Kaydedildi: ${savedPath}`))
                         .catch((err) => setOsNotice(typeof err === "object" && err && "message" in err ? String(err.message) : "İndirme başarısız."))
                         .finally(() => setOsBusy(false));

@@ -115,8 +115,7 @@ function deriveModularFolderState(draft: CustomNamingProfile) {
   const seasonEnabled =
     draft.kind === "Film" || isNoFolder
       ? false
-      : (draft.includeSeasonFolder ??
-        (draft.folder !== "Mini dizi / tek sezon / belgesel" && draft.folder !== "Mini dizi (Yılsız)"));
+      : (draft.includeSeasonFolder ?? true);
   const seasonYear = draft.includeSeasonYear ?? true;
   let seasonStyle: SeasonFolderStyle = "Dizi Adı S01";
   if (
@@ -585,7 +584,7 @@ export default function NamingProfileSidebar({
                     const nextFields =
                       kindOption === "Film" ? DEFAULT_MOVIE_FIELDS : DEFAULT_SERIES_FIELDS;
                     const rootOn = folderState.rootEnabled || kindOption === "Mini Dizi" || kindOption === "Belgesel" || kindOption === "Animasyon";
-                    const seasonOn = kindOption === "Dizi" ? true : false;
+                    const seasonOn = kindOption === "Dizi" || kindOption === "Animasyon";
                     const nextFolder: CustomNamingProfile["folder"] = folderState.isCustom
                       ? "Özel şablon"
                       : kindOption === "Film"

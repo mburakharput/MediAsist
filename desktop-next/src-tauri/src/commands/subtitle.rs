@@ -3776,8 +3776,10 @@ pub async fn search_opensubtitles<R: tauri::Runtime>(
 pub async fn download_opensubtitles_subtitle<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     window: tauri::WebviewWindow<R>,
+    extras: State<'_, SubtitleStudioExtras>,
     file_id: i64,
     file_name: String,
+    target_video_name: Option<String>,
 ) -> Result<String, AppError> {
     if file_id <= 0 {
         return Err(err_invalid("Geçersiz OpenSubtitles dosya kimliği."));
@@ -3787,7 +3789,33 @@ pub async fn download_opensubtitles_subtitle<R: tauri::Runtime>(
         crate::commands::release_preferences::ServiceKey::Opensubtitles,
     )
     .ok_or_else(|| err_invalid("Önce Ayarlar → Servis Anahtarları bölümünden OpenSubtitles anahtarını kaydedin."))?;
-    let target_dir = crate::commands::folder_picker::pick_folder(window).await?;
+    let source_dir: Option<PathBuf> = {
+        let temp_pairing_dir = std::env::temp_dir().join("MediAsist-Pairing");
+        let guard = extras.pairing_files.lock().ok();
+        guard.as_deref().and_then(|opt| opt.as_ref()).and_then(|files| {
+            let valid_parent = |p: &PathBuf| -> Option<PathBuf> {
+                let parent = p.parent()?;
+                if !parent.is_dir() || parent.starts_with(&temp_pairing_dir) {
+                    return None;
+                }
+                Some(parent.to_path_buf())
+            };
+            if let Some(ref name) = target_video_name {
+                if let Some(dir) = files
+                    .iter()
+                    .find(|p| p.file_name().and_then(|n| n.to_str()) == Some(name.as_str()))
+                    .and_then(valid_parent)
+                {
+                    return Some(dir);
+                }
+            }
+            files.iter().find_map(valid_parent)
+        })
+    };
+    let target_dir = match source_dir {
+        Some(dir) => dir,
+        None => crate::commands::folder_picker::pick_folder(window).await?,
+    };
     let safe_name = file_name
         .chars()
         .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() { '_' } else { c })

@@ -4,13 +4,16 @@ use crate::{
     contracts::{AppError, ErrorCode},
     file_safety::{ExistingPathError, PublishError, check_destination},
 };
-use std::{collections::BTreeMap, path::Path, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use tauri::{Runtime, State, WebviewWindow};
 
 const RESULT_LIMIT: usize = 10_000;
 
 #[derive(Default)]
-pub struct IntegrityJobs(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+pub struct IntegrityJobs {
+    active: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    staged_root: Arc<Mutex<Option<PathBuf>>>,
+}
 
 struct IntegrityJob {
     active: Arc<Mutex<Option<Arc<AtomicBool>>>>,
@@ -19,13 +22,23 @@ struct IntegrityJob {
 
 impl IntegrityJobs {
     fn start(&self) -> Result<IntegrityJob, AppError> {
-        let mut active = self.0.lock().map_err(|_| integrity_error("Tarama başlatılamadı."))?;
+        let mut active = self.active.lock().map_err(|_| integrity_error("Tarama başlatılamadı."))?;
         if active.is_some() {
             return Err(integrity_error("Başka bir bütünlük denetimi çalışıyor."));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         *active = Some(Arc::clone(&cancel));
-        Ok(IntegrityJob { active: Arc::clone(&self.0), cancel })
+        Ok(IntegrityJob { active: Arc::clone(&self.active), cancel })
+    }
+
+    fn set_staged(&self, root: Option<PathBuf>) {
+        if let Ok(mut guard) = self.staged_root.lock() {
+            *guard = root;
+        }
+    }
+
+    fn get_staged(&self) -> Option<PathBuf> {
+        self.staged_root.lock().ok().and_then(|g| g.clone()).filter(|p| p.exists())
     }
 }
 
@@ -41,9 +54,51 @@ fn cancelled() -> AppError {
 
 #[tauri::command]
 pub fn cancel_archive_integrity(state: State<'_, IntegrityJobs>) -> Result<bool, AppError> {
-    let active = state.0.lock().map_err(|_| integrity_error("Tarama durdurulamadı."))?;
+    let active = state.active.lock().map_err(|_| integrity_error("Tarama durdurulamadı."))?;
     if let Some(cancel) = active.as_ref() { cancel.store(true, Ordering::Relaxed); }
     Ok(active.is_some())
+}
+
+#[tauri::command]
+pub async fn set_archive_integrity_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    jobs: State<'_, IntegrityJobs>,
+    dropped: State<'_, super::archive::ArchiveDropState>,
+    drop_id: Option<u32>,
+    clear: Option<bool>,
+) -> Result<Option<String>, AppError> {
+    if clear == Some(true) {
+        jobs.set_staged(None);
+        return Ok(None);
+    }
+    let (root, display_name) = match drop_id {
+        Some(id) => {
+            let paths = dropped
+                .take(id)
+                .ok_or_else(|| integrity_error("Dosyaları yeniden bırakın."))?;
+            let first = paths
+                .into_iter()
+                .next()
+                .ok_or_else(|| integrity_error("Geçerli bir klasör veya dosya bırakın."))?;
+            let label = first
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| first.to_string_lossy().into_owned());
+            (first, label)
+        }
+        None => {
+            let dir = super::folder_picker::pick_folder(window).await?;
+            let label = dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| dir.to_string_lossy().into_owned());
+            (dir, label)
+        }
+    };
+    jobs.set_staged(Some(root));
+    Ok(Some(display_name))
 }
 
 fn integrity_error(message: &str) -> AppError {
@@ -68,8 +123,43 @@ pub struct SavedIntegrity {
 }
 
 #[tauri::command]
-pub async fn create_archive_integrity<R: Runtime>(window: WebviewWindow<R>, jobs: State<'_, IntegrityJobs>) -> Result<SavedIntegrity, AppError> {
-    let root = super::folder_picker::pick_folder(window.clone()).await?;
+pub async fn create_archive_integrity<R: Runtime>(
+    window: WebviewWindow<R>,
+    jobs: State<'_, IntegrityJobs>,
+    dropped: State<'_, super::archive::ArchiveDropState>,
+    drop_id: Option<u32>,
+) -> Result<SavedIntegrity, AppError> {
+    let root = match drop_id {
+        Some(id) => {
+            let paths = dropped
+                .take(id)
+                .ok_or_else(|| integrity_error("Dosyaları yeniden bırakın."))?;
+            let first = paths
+                .into_iter()
+                .next()
+                .ok_or_else(|| integrity_error("Geçerli bir klasör veya dosya bırakın."))?;
+            let dir = if first.is_dir() {
+                first
+            } else {
+                first
+                    .parent()
+                    .filter(|p| p.is_dir())
+                    .map(Path::to_path_buf)
+                    .ok_or_else(|| integrity_error("Bırakılan dosyanın klasörü okunamadı."))?
+            };
+            jobs.set_staged(Some(dir.clone()));
+            dir
+        }
+        None => match jobs.get_staged() {
+            Some(p) if p.is_dir() => p,
+            Some(_) => return Err(integrity_error("Bütünlük kaydı oluşturmak için tek dosya yerine bir klasör seçin.")),
+            None => {
+                let dir = super::folder_picker::pick_folder(window.clone()).await?;
+                jobs.set_staged(Some(dir.clone()));
+                dir
+            }
+        },
+    };
     let destination = super::folder_picker::pick_manifest_output(window).await?;
     let job = jobs.start()?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -113,7 +203,15 @@ pub struct IntegrityReport {
 
 #[tauri::command]
 pub async fn compare_archive_integrity<R: Runtime>(window: WebviewWindow<R>, jobs: State<'_, IntegrityJobs>) -> Result<IntegrityReport, AppError> {
-    let root = super::folder_picker::pick_folder(window.clone()).await?;
+    let root = match jobs.get_staged() {
+        Some(p) if p.is_dir() => p,
+        Some(_) => return Err(integrity_error("Eski kayıtla karşılaştırmak için tek dosya yerine bir klasör seçin.")),
+        None => {
+            let dir = super::folder_picker::pick_folder(window.clone()).await?;
+            jobs.set_staged(Some(dir.clone()));
+            dir
+        }
+    };
     let manifest = super::folder_picker::pick_file(window).await?;
     let job = jobs.start()?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -152,7 +250,15 @@ pub async fn compare_archive_integrity<R: Runtime>(window: WebviewWindow<R>, job
 
 #[tauri::command]
 pub async fn find_archive_duplicates<R: Runtime>(window: WebviewWindow<R>, jobs: State<'_, IntegrityJobs>) -> Result<IntegrityReport, AppError> {
-    let root = super::folder_picker::pick_folder(window).await?;
+    let root = match jobs.get_staged() {
+        Some(p) if p.is_dir() => p,
+        Some(_) => return Err(integrity_error("Kopya taraması için tek dosya yerine bir klasör seçin.")),
+        None => {
+            let dir = super::folder_picker::pick_folder(window).await?;
+            jobs.set_staged(Some(dir.clone()));
+            dir
+        }
+    };
     let job = jobs.start()?;
     tauri::async_runtime::spawn_blocking(move || {
         let job = job;
@@ -180,6 +286,7 @@ pub struct MissingSeasonRow {
     total_episodes: u64,
     present_count: u64,
     missing_episodes: Vec<String>,
+    present_files: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -202,7 +309,28 @@ fn clean_radar_folder_title(raw: &str) -> String {
         .next()
         .unwrap_or(trimmed)
         .trim();
-    without_years.trim_end_matches(['-', '–', '—', ' ']).to_owned()
+    let replaced = without_years.replace(['.', '_'], " ");
+    let mut parts: Vec<&str> = Vec::new();
+    for tok in replaced.split_whitespace() {
+        let lower = tok.to_ascii_lowercase();
+        let is_season_tag = lower
+            .strip_prefix('s')
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().take_while(|b| b.is_ascii_digit()).count() > 0 && {
+                let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+                digits == rest.len()
+                    || rest[digits..].strip_prefix('e').is_some_and(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()))
+            });
+        if is_season_tag || matches!(lower.as_str(), "season" | "sezon") {
+            break;
+        }
+        parts.push(tok);
+    }
+    let cleaned = if parts.is_empty() {
+        replaced
+    } else {
+        parts.join(" ")
+    };
+    cleaned.trim_end_matches(['-', '–', '—', ' ']).to_owned()
 }
 
 fn radar_url_encode(input: &str) -> String {
@@ -225,7 +353,15 @@ pub async fn scan_missing_episodes<R: Runtime>(
     window: WebviewWindow<R>,
     jobs: State<'_, IntegrityJobs>,
 ) -> Result<MissingEpisodesReport, AppError> {
-    let root = super::folder_picker::pick_folder(window).await?;
+    let root = match jobs.get_staged() {
+        Some(p) if p.is_dir() => p,
+        Some(_) => return Err(integrity_error("Eksik bölüm radarı yalnızca dizi klasörü üzerinde çalışır. Tek dosya/arşiv yerine dizinin klasörünü bırakın.")),
+        None => {
+            let dir = super::folder_picker::pick_folder(window).await?;
+            jobs.set_staged(Some(dir.clone()));
+            dir
+        }
+    };
     let job = jobs.start()?;
     let tmdb_token = crate::commands::release_preferences::settings_path(&app, "tmdb.dpapi")
         .ok()
@@ -235,6 +371,7 @@ pub async fn scan_missing_episodes<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let job = job;
         let mut disk_episodes: BTreeMap<u64, std::collections::BTreeSet<u64>> = BTreeMap::new();
+        let mut disk_files: BTreeMap<u64, std::collections::BTreeSet<String>> = BTreeMap::new();
         let mut inferred_title = root
             .file_name()
             .and_then(|n| n.to_str())
@@ -281,6 +418,15 @@ pub async fn scan_missing_episodes<R: Runtime>(
                     && let Some(t) = meta.get("title").map(|v| v.trim()).filter(|v| !v.is_empty())
                 {
                     inferred_title = t.to_owned();
+                }
+                let rel_label = video_path
+                    .strip_prefix(&root)
+                    .ok()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .or_else(|| video_path.file_name().and_then(|n| n.to_str()).map(str::to_owned))
+                    .unwrap_or_default();
+                if !rel_label.is_empty() {
+                    disk_files.entry(s).or_default().insert(rel_label);
                 }
                 disk_episodes.entry(s).or_default().insert(e);
                 if let Some(last) = meta.get("number_last").and_then(|v| v.parse::<u64>().ok())
@@ -375,27 +521,52 @@ pub async fn scan_missing_episodes<R: Runtime>(
             return Err(integrity_error("Bu dizi için TMDB veya TVmaze üzerinden sezon/bölüm listesi alınamadı."));
         }
 
+        let mut all_seasons: std::collections::BTreeSet<u64> = expected_seasons.keys().copied().collect();
+        all_seasons.extend(disk_episodes.keys().copied());
         let mut seasons = Vec::new();
         let mut total_present = 0usize;
         let mut total_missing = 0usize;
-        for (season, expected) in expected_seasons {
+        for season in all_seasons {
+            let expected = expected_seasons.get(&season);
             let present_set = disk_episodes.get(&season);
             let mut missing = Vec::new();
-            let mut present_count = 0u64;
-            for ep in &expected {
-                if present_set.is_some_and(|set| set.contains(ep)) {
-                    present_count += 1;
-                } else {
-                    missing.push(format!("S{season:02}E{ep:02}"));
+            let (total_episodes, present_count) = match expected {
+                Some(exp) => {
+                    let mut count = 0u64;
+                    for ep in exp {
+                        if present_set.is_some_and(|set| set.contains(ep)) {
+                            count += 1;
+                        } else {
+                            missing.push(format!("S{season:02}E{ep:02}"));
+                        }
+                    }
+                    // Include any extra episode numbers found on disk beyond TMDB's expected list.
+                    if let Some(set) = present_set {
+                        for ep in set {
+                            if !exp.contains(ep) {
+                                count += 1;
+                            }
+                        }
+                    }
+                    let total = (exp.len() as u64).max(count);
+                    (total, count)
                 }
-            }
+                None => {
+                    let count = present_set.map(|set| set.len() as u64).unwrap_or(0);
+                    (count, count)
+                }
+            };
             total_present += present_count as usize;
             total_missing += missing.len();
             seasons.push(MissingSeasonRow {
                 season,
-                total_episodes: expected.len() as u64,
+                total_episodes,
                 present_count,
                 missing_episodes: missing,
+                present_files: disk_files
+                    .get(&season)
+                    .map(|set| set.iter().cloned().collect())
+                    .unwrap_or_default(),
             });
         }
         Ok(MissingEpisodesReport {

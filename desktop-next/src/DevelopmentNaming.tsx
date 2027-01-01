@@ -722,7 +722,7 @@ export default function DevelopmentNaming({ filePicker = false, archive = false,
     if (next.folder !== "Klasörleme yok" && decision.format === "series" && (kind === "Mini Dizi" || kind === "Belgesel")) {
       next.folder = "Mini dizi / tek sezon / belgesel";
       next.includeSeriesFolder = true;
-      next.includeSeasonFolder = Object.keys(result?.seasonYears ?? {}).length > 1;
+      next.includeSeasonFolder = kind === "Mini Dizi" ? false : Object.keys(result?.seasonYears ?? {}).length > 1;
     }
     let seasonFirstYear = "";
     let seasonLastYear = "";

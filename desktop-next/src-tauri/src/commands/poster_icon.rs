@@ -66,6 +66,10 @@ pub struct EnrichedPosterMetadataDto {
     pub imdb_rating: Option<String>,
     pub imdb_votes: Option<String>,
     pub translated_overview: Option<String>,
+    pub media_label: Option<String>,
+    pub genres: Option<String>,
+    pub network: Option<String>,
+    pub tmdb_rating: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -1153,40 +1157,247 @@ fn fetch_imdb_rating_by_id(imdb_id: &str, omdb_key: Option<&str>) -> (Option<Str
         }
     }
 
-    let url = format!("https://www.imdb.com/title/{imdb_id}/");
     let headers = [
         ("Accept", "text/html,application/xhtml+xml"),
         ("Accept-Language", "en-US,en;q=0.9"),
+        ("Accept-Encoding", "identity"),
         ("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
     ];
-    let Ok(resp) = https_get(&url, &["www.imdb.com", "m.imdb.com"], &headers, 5_000, 1024 * 1024) else {
-        return (None, None);
-    };
-    if resp.status != 200 {
+    let urls = [
+        format!("https://www.imdb.com/title/{imdb_id}/"),
+        format!("https://m.imdb.com/title/{imdb_id}/"),
+    ];
+    for url in &urls {
+        let Ok(resp) = https_get(url, &["www.imdb.com", "m.imdb.com"], &headers, 4_000, 3_072 * 1024) else {
+            continue;
+        };
+        if resp.status != 200 || resp.body.is_empty() {
+            continue;
+        }
+        let html = String::from_utf8_lossy(&resp.body);
+        let marker = r#"type="application/ld+json">"#;
+        let mut search_from = 0usize;
+        while let Some(rel) = html[search_from..].find(marker) {
+            let start = search_from + rel + marker.len();
+            let rest = &html[start..];
+            let Some(end) = rest.find("</script>") else {
+                break;
+            };
+            search_from = start + end + "</script>".len();
+            let Ok(ld) = serde_json::from_str::<serde_json::Value>(rest[..end].trim()) else {
+                continue;
+            };
+            let agg = &ld["aggregateRating"];
+            let rating = agg["ratingValue"]
+                .as_f64()
+                .map(|v| format!("{v:.1}"))
+                .or_else(|| agg["ratingValue"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
+            let votes = agg["ratingCount"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .or_else(|| agg["ratingCount"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
+            if rating.is_some() {
+                return (rating, votes);
+            }
+        }
+        // Fallback: parse aggregateRating directly from embedded page JSON (__NEXT_DATA__).
+        let agg_marker = r#""aggregateRating":{"#;
+        if let Some(pos) = html.find(agg_marker) {
+            let slice = &html[pos + agg_marker.len()..html.len().min(pos + agg_marker.len() + 240)];
+            if let Some(rv_pos) = slice.find(r#""ratingValue":"#) {
+                let rv_tail = &slice[rv_pos + r#""ratingValue":"#.len()..];
+                let num_str: String = rv_tail
+                    .chars()
+                    .skip_while(|c| c.is_whitespace() || *c == '"')
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                if let Ok(v) = num_str.parse::<f64>()
+                    && (1.0..=10.0).contains(&v)
+                {
+                    return (Some(format!("{v:.1}")), None);
+                }
+            }
+        }
+        // HTTP 200 returned cleanly without aggregateRating; skip redundant mobile fetch.
         return (None, None);
     }
-    let html = String::from_utf8_lossy(&resp.body);
-    let marker = r#"type="application/ld+json">"#;
-    let Some(start) = html.find(marker).map(|i| i + marker.len()) else {
-        return (None, None);
+    (None, None)
+}
+
+struct TmdbDetailInfo {
+    media_label: Option<String>,
+    genres: Option<String>,
+    network: Option<String>,
+    tmdb_rating: Option<String>,
+    overview: Option<String>,
+}
+
+fn fetch_tmdb_detail_info(token: &str, provider_id: u64, is_series: bool) -> Option<TmdbDetailInfo> {
+    let route = if is_series { "tv" } else { "movie" };
+    let mut url = format!("https://api.themoviedb.org/3/{route}/{provider_id}?language=tr-TR");
+    let is_v3_key = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
+    let auth_header;
+    let headers: Vec<(&str, &str)> = if is_v3_key {
+        url.push_str(&format!("&api_key={token}"));
+        vec![("Accept", "application/json")]
+    } else {
+        auth_header = format!("Bearer {token}");
+        vec![("Accept", "application/json"), ("Authorization", &auth_header)]
     };
-    let rest = &html[start..];
-    let Some(end) = rest.find("</script>") else {
-        return (None, None);
+    let resp = crate::winhttp::https_get(&url, &["api.themoviedb.org"], &headers, 8_000, 512 * 1024).ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_slice(&resp.body).ok()?;
+    let genre_ids: Vec<u64> = val["genres"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(|g| g["id"].as_u64()).collect())
+        .unwrap_or_default();
+    let genre_names: Vec<String> = val["genres"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                .take(4)
+                .collect()
+        })
+        .unwrap_or_default();
+    let genres = (!genre_names.is_empty()).then(|| genre_names.join(", "));
+    let network = if is_series {
+        val["networks"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|n| n["name"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        val["production_companies"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|n| n["name"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
     };
-    let Ok(ld) = serde_json::from_str::<serde_json::Value>(rest[..end].trim()) else {
-        return (None, None);
-    };
-    let agg = &ld["aggregateRating"];
-    let rating = agg["ratingValue"]
+    let tmdb_rating = val["vote_average"]
         .as_f64()
-        .map(|v| format!("{v:.1}"))
-        .or_else(|| agg["ratingValue"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
-    let votes = agg["ratingCount"]
-        .as_u64()
-        .map(|n| n.to_string())
-        .or_else(|| agg["ratingCount"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
-    (rating, votes)
+        .filter(|r| *r > 0.0)
+        .map(|r| format!("{r:.1}"));
+    let mut overview = val["overview"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if overview.is_none() {
+        let mut en_url = format!("https://api.themoviedb.org/3/{route}/{provider_id}?language=en-US");
+        if is_v3_key {
+            en_url.push_str(&format!("&api_key={token}"));
+        }
+        if let Ok(en_resp) = crate::winhttp::https_get(&en_url, &["api.themoviedb.org"], &headers, 8_000, 512 * 1024)
+            && en_resp.status == 200
+            && let Ok(en_val) = serde_json::from_slice::<serde_json::Value>(&en_resp.body)
+        {
+            overview = en_val["overview"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+    }
+    let has_doc = genre_ids.contains(&99);
+    let has_anim = genre_ids.contains(&16);
+    let media_label = if is_series {
+        let t = val["type"].as_str().unwrap_or("");
+        let status = val["status"].as_str().unwrap_or("");
+        let num_seasons = val["number_of_seasons"].as_u64().unwrap_or(0);
+        let num_episodes = val["number_of_episodes"].as_u64().unwrap_or(0);
+        let is_mini_like = t.eq_ignore_ascii_case("Miniseries")
+            || ((status.eq_ignore_ascii_case("Ended") || status.eq_ignore_ascii_case("Canceled"))
+                && num_seasons == 1
+                && (1..=10).contains(&num_episodes));
+        if is_mini_like {
+            Some(if has_doc { "Belgesel" } else { "Mini Dizi" }.to_owned())
+        } else if t.eq_ignore_ascii_case("Documentary") || has_doc {
+            Some("Belgesel".to_owned())
+        } else if t.eq_ignore_ascii_case("Reality") {
+            Some("Reality".to_owned())
+        } else if t.eq_ignore_ascii_case("Talk Show") {
+            Some("Talk Show".to_owned())
+        } else if t.eq_ignore_ascii_case("News") {
+            Some("Haber".to_owned())
+        } else if has_anim {
+            Some("Animasyon Dizi".to_owned())
+        } else {
+            Some("Dizi".to_owned())
+        }
+    } else if has_doc {
+        Some("Belgesel".to_owned())
+    } else if has_anim {
+        Some("Animasyon Film".to_owned())
+    } else {
+        Some("Film".to_owned())
+    };
+    Some(TmdbDetailInfo {
+        media_label,
+        genres,
+        network,
+        tmdb_rating,
+        overview,
+    })
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TmdbQuickDetailDto {
+    pub media_label: Option<String>,
+    pub genres: Option<String>,
+    pub network: Option<String>,
+    pub tmdb_rating: Option<String>,
+    pub overview: Option<String>,
+}
+
+#[tauri::command]
+pub async fn fetch_tmdb_quick_detail<R: Runtime>(
+    app: AppHandle<R>,
+    provider_id: u64,
+    kind: String,
+) -> Result<Option<TmdbQuickDetailDto>, AppError> {
+    let tmdb_token = load_tmdb_token(&app).ok();
+    let Some(tok) = tmdb_token else {
+        return Ok(None);
+    };
+    let is_series = kind != "Film";
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        fetch_tmdb_detail_info(&tok, provider_id, is_series).map(|d| TmdbQuickDetailDto {
+            media_label: d.media_label,
+            genres: d.genres,
+            network: d.network,
+            tmdb_rating: d.tmdb_rating,
+            overview: d.overview,
+        })
+    })
+    .await
+    .map_err(|_| err(ErrorCode::Internal, "TMDB detay bilgisi alınamadı."))?;
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn open_imdb_page(imdb_id: String) -> Result<(), AppError> {
+    let trimmed = imdb_id.trim();
+    if !trimmed.starts_with("tt")
+        || trimmed.len() < 6
+        || trimmed.len() > 16
+        || !trimmed[2..].bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(err(ErrorCode::InvalidInput, "Geçersiz IMDb kimliği."));
+    }
+    let url = format!("https://www.imdb.com/title/{trimmed}/");
+    std::process::Command::new("explorer.exe")
+        .arg(&url)
+        .spawn()
+        .map_err(|_| err(ErrorCode::Io, "IMDb sayfası açılamadı."))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1221,34 +1432,56 @@ pub async fn enrich_poster_metadata<R: Runtime>(
     let is_series = kind.as_deref() != Some("Film");
 
     let enriched = tauri::async_runtime::spawn_blocking(move || {
-        let resolved_imdb = clean_imdb.or_else(|| {
-            if provider.as_deref() == Some("tmdb") {
-                if let (Some(tok), Some(pid)) = (tmdb_token.as_deref(), provider_id) {
-                    return fetch_tmdb_imdb_id(tok, pid, is_series);
+        let is_tmdb = provider.as_deref() == Some("tmdb");
+        let (resolved_imdb, detail_info, translated) = std::thread::scope(|scope| {
+            let tok = tmdb_token.as_deref();
+            let imdb_handle = scope.spawn(move || {
+                if let Some(id) = clean_imdb {
+                    return Some(id);
                 }
-            }
-            None
-        });
-
-        let (rating_res, translated) = std::thread::scope(|scope| {
-            let imdb_ref = resolved_imdb.as_deref();
-            let omdb_ref = omdb_key.as_deref();
-            let rating_handle = scope.spawn(move || {
-                imdb_ref.map(|id| fetch_imdb_rating_by_id(id, omdb_ref)).unwrap_or((None, None))
+                if is_tmdb
+                    && let (Some(t), Some(pid)) = (tok, provider_id)
+                {
+                    return fetch_tmdb_imdb_id(t, pid, is_series);
+                }
+                None
+            });
+            let detail_handle = scope.spawn(move || {
+                if is_tmdb
+                    && let (Some(t), Some(pid)) = (tok, provider_id)
+                {
+                    return fetch_tmdb_detail_info(t, pid, is_series);
+                }
+                None
             });
             let overview_ref = clean_overview.as_str();
             let translate_handle = scope.spawn(move || translate_overview_to_tr(overview_ref));
             (
-                rating_handle.join().unwrap_or((None, None)),
+                imdb_handle.join().unwrap_or(None),
+                detail_handle.join().unwrap_or(None),
                 translate_handle.join().unwrap_or(None),
             )
         });
+        let rating_res = resolved_imdb
+            .as_deref()
+            .map(|id| fetch_imdb_rating_by_id(id, omdb_key.as_deref()))
+            .unwrap_or((None, None));
 
+        let final_overview = translated.or_else(|| {
+            detail_info
+                .as_ref()
+                .and_then(|d| d.overview.as_deref())
+                .and_then(|o| translate_overview_to_tr(o).or_else(|| Some(o.to_owned())))
+        });
         EnrichedPosterMetadataDto {
             imdb_id: resolved_imdb,
             imdb_rating: rating_res.0,
             imdb_votes: rating_res.1,
-            translated_overview: translated,
+            translated_overview: final_overview,
+            media_label: detail_info.as_ref().and_then(|d| d.media_label.clone()),
+            genres: detail_info.as_ref().and_then(|d| d.genres.clone()),
+            network: detail_info.as_ref().and_then(|d| d.network.clone()),
+            tmdb_rating: detail_info.as_ref().and_then(|d| d.tmdb_rating.clone()),
         }
     })
     .await

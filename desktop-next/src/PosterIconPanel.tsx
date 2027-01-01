@@ -1069,9 +1069,9 @@ export default function PosterIconPanel({ active = true, onClose, unified }: Pro
       />
 
       {unified ? (
-        <div className="archive-unified-topbar archive-action-bar poster-studio-topbar">
-          <div className="archive-topbar-left archive-action-group">
-            <button className="release-primary" type="button" onClick={() => void pickFolder()} disabled={busy}>
+        <div className="archive-unified-topbar archive-action-bar poster-studio-topbar" style={{ flexWrap: "nowrap", gap: 8 }}>
+          <div className="archive-topbar-left archive-action-group" style={{ flexWrap: "nowrap", minWidth: 0, flex: "1 1 auto", overflow: "hidden" }}>
+            <button className="release-primary" type="button" onClick={() => void pickFolder()} disabled={busy} style={{ flexShrink: 0 }}>
               {folder ? <FolderPlus size={14} aria-hidden="true" /> : <FolderOpen size={14} aria-hidden="true" />}{" "}
               {folder ? "Klasör ekle" : "Klasör seç"}
             </button>
@@ -1079,16 +1079,21 @@ export default function PosterIconPanel({ active = true, onClose, unified }: Pro
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy || (currentHasIcon && !selectAllMode)}
+              style={{ flexShrink: 0 }}
             >
               <Upload size={14} aria-hidden="true" /> Görsel yükle
             </button>
             {folder && (
-              <span className={`poster-folder-badge${folder.hasIcon ? " has-icon" : ""}`}>
+              <span
+                className={`poster-folder-badge${folder.hasIcon ? " has-icon" : ""}`}
+                style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                title={`${folder.name} · ${folder.hasIcon ? "Özel simge aktif" : "Varsayılan simge"}`}
+              >
                 {folder.name} · {folder.hasIcon ? "Özel simge aktif" : "Varsayılan simge"}
               </span>
             )}
           </div>
-          <div className="archive-topbar-right archive-action-group">
+          <div className="archive-topbar-right archive-action-group" style={{ flexShrink: 0, flexWrap: "nowrap", marginLeft: "auto" }}>
             {folder?.hasIcon && (
               <button type="button" onClick={() => void restoreIcon()} disabled={busy}>
                 <RotateCcw size={13} aria-hidden="true" /> Simgeyi geri al

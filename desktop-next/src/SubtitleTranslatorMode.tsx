@@ -38,6 +38,7 @@ interface TranslatorSession {
   name: string;
   cues: SubtitleCue[];
   drafts: Record<number, string>;
+  previewVideo?: StudioVideoPreviewDto;
 }
 
 const EXPORT_FORMAT_LABELS: Record<SubtitleExportFormat, string> = {
@@ -459,6 +460,7 @@ const TranslatorRow = memo(function TranslatorRow({
 
 interface Props {
   active?: boolean;
+  overlaySuppressed?: boolean;
   translationStatus: TranslationSessionStatusDto;
   onOpenProviderModal: () => void;
   onStatus: (msg: string) => void;
@@ -466,6 +468,7 @@ interface Props {
 
 function SubtitleTranslatorMode({
   active = false,
+  overlaySuppressed = false,
   translationStatus,
   onOpenProviderModal,
   onStatus,
@@ -641,6 +644,9 @@ function SubtitleTranslatorMode({
       const picked = await selectStudioPreviewVideo();
       setPreviewVideo(picked);
       setShowVideo(true);
+      if (activeId) {
+        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, previewVideo: picked } : s)));
+      }
       onStatus(`Video önizleme açıldı: ${picked.fileName}`);
     } catch (err) {
       const msg = typeof err === "object" && err && "message" in err ? String(err.message) : "Video açılamadı.";
@@ -744,6 +750,7 @@ function SubtitleTranslatorMode({
         name: batch[0] || opened.document.relative,
         cues: opened.document.cues,
         drafts: {},
+        previewVideo: opened.previewVideo,
       };
       added.push(firstSession);
       for (let i = 1; i < batch.length; i += 1) {
@@ -754,6 +761,7 @@ function SubtitleTranslatorMode({
             name: batch[i] || item.document.relative,
             cues: item.document.cues,
             drafts: {},
+            previewVideo: item.previewVideo ?? opened.previewVideo,
           });
         } catch {
           // Skip failed batch item
@@ -1445,8 +1453,15 @@ function SubtitleTranslatorMode({
               value={current.id}
               disabled={busy}
               onChange={(e) => {
-                setActiveId(e.target.value);
+                const nextId = e.target.value;
+                setActiveId(nextId);
                 setActiveIndex(0);
+                const nextSession = sessions.find((s) => s.id === nextId);
+                if (nextSession?.previewVideo) {
+                  setPreviewVideo(nextSession.previewVideo);
+                } else {
+                  setPreviewVideo(undefined);
+                }
               }}
               style={{ flex: "1 1 220px", minWidth: 160, height: 26, padding: "1px 6px", fontSize: "calc(11.5px * var(--font-scale))", boxSizing: "border-box" }}
             >
@@ -1503,10 +1518,16 @@ function SubtitleTranslatorMode({
               aria-pressed={showVideo}
               title="İsteğe bağlı canlı video önizlemesini aç veya kapat"
               onClick={() => {
-                if (!showVideo && !previewVideo) {
-                  void handlePickTranslatorVideo();
+                if (!showVideo) {
+                  const sessionVideo = sessions.find((s) => s.id === activeId)?.previewVideo ?? previewVideo;
+                  if (sessionVideo) {
+                    setPreviewVideo(sessionVideo);
+                    setShowVideo(true);
+                  } else {
+                    void handlePickTranslatorVideo();
+                  }
                 } else {
-                  setShowVideo((v) => !v);
+                  setShowVideo(false);
                 }
               }}
               style={{ height: 26, minHeight: 26, padding: "0 7px", display: "inline-flex", alignItems: "center", gap: 4, fontSize: "calc(11px * var(--font-scale))", flexShrink: 0 }}
@@ -1529,12 +1550,12 @@ function SubtitleTranslatorMode({
                 previewContrast={true}
                 busy={busy}
                 active={active && showVideo}
+                overlayVisible={active && showVideo && !overlaySuppressed}
                 compactControls
                 seekRequest={videoSeekRequest}
                 onPickVideo={() => void handlePickTranslatorVideo()}
                 onCloseVideo={() => {
                   setShowVideo(false);
-                  setPreviewVideo(undefined);
                 }}
                 onSelectCueIndex={(idx) => {
                   setActiveIndex(idx);

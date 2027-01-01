@@ -54,8 +54,18 @@ export interface IntegrityReport {
   rows: { path: string; status: string; bytes: string; sha256: string; group?: number }[];
 }
 
-export function createArchiveIntegrity() {
-  return invoke<{ name: string; files: number }>("create_archive_integrity");
+export function setArchiveIntegritySource(dropId?: number, clear?: boolean) {
+  return invoke<string | null>("set_archive_integrity_source", {
+    ...(dropId !== undefined ? { dropId } : {}),
+    ...(clear ? { clear: true } : {}),
+  });
+}
+
+export function createArchiveIntegrity(dropId?: number) {
+  return invoke<{ name: string; files: number }>(
+    "create_archive_integrity",
+    dropId !== undefined ? { dropId } : undefined,
+  );
 }
 
 export function compareArchiveIntegrity() {
@@ -67,6 +77,7 @@ export interface MissingSeasonRow {
   totalEpisodes: number;
   presentCount: number;
   missingEpisodes: string[];
+  presentFiles?: string[];
 }
 
 export interface MissingEpisodesReport {
@@ -937,6 +948,26 @@ export interface EnrichedPosterMetadataDto {
   imdbRating?: string | null;
   imdbVotes?: string | null;
   translatedOverview?: string | null;
+  mediaLabel?: string | null;
+  genres?: string | null;
+  network?: string | null;
+  tmdbRating?: string | null;
+}
+
+export interface TmdbQuickDetailDto {
+  mediaLabel?: string | null;
+  genres?: string | null;
+  network?: string | null;
+  tmdbRating?: string | null;
+  overview?: string | null;
+}
+
+export function fetchTmdbQuickDetail(providerId: number, kind: "Dizi" | "Film") {
+  return invoke<TmdbQuickDetailDto | null>("fetch_tmdb_quick_detail", { providerId, kind });
+}
+
+export function openImdbPage(imdbId: string) {
+  return invoke<void>("open_imdb_page", { imdbId });
 }
 
 export function enrichPosterMetadata(params: {
@@ -1707,8 +1738,16 @@ export function searchOpenSubtitles(
   });
 }
 
-export function downloadOpenSubtitlesSubtitle(fileId: number, fileName: string) {
-  return invoke<string>("download_opensubtitles_subtitle", { fileId, fileName });
+export function downloadOpenSubtitlesSubtitle(
+  fileId: number,
+  fileName: string,
+  targetVideoName?: string,
+) {
+  return invoke<string>("download_opensubtitles_subtitle", {
+    fileId,
+    fileName,
+    ...(targetVideoName ? { targetVideoName } : {}),
+  });
 }
 
 export interface BatchOpenSubtitlesResultDto {

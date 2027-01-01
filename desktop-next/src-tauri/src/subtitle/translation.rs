@@ -4,8 +4,10 @@
 #![cfg(windows)]
 
 use super::model::Cue;
-use crate::winhttp::{https_post, url_encode_component};
-use std::sync::Mutex;
+use crate::winhttp::{https_get, https_post, url_encode_component};
+use std::sync::{Mutex, OnceLock};
+
+static GEMINI_MODEL_CACHE: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -285,17 +287,116 @@ fn translate_via_microsoft(
     Ok(out)
 }
 
+fn discover_gemini_models(api_key: &str) -> Vec<String> {
+    let fallback = vec![
+        "gemini-flash-latest".to_owned(),
+        "gemini-3.5-flash-lite".to_owned(),
+        "gemini-2.5-flash-lite".to_owned(),
+        "gemini-2.5-flash".to_owned(),
+    ];
+    let headers = [("x-goog-api-key", api_key)];
+    let Ok(resp) = https_get(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+        &["generativelanguage.googleapis.com"],
+        &headers,
+        10_000,
+        1024 * 1024,
+    ) else {
+        return fallback;
+    };
+    if resp.status != 200 {
+        return fallback;
+    }
+    let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&resp.body) else {
+        return fallback;
+    };
+    let Some(items) = parsed["models"].as_array() else {
+        return fallback;
+    };
+    let mut ranked: Vec<(i32, String)> = Vec::new();
+    for item in items {
+        let Some(full_name) = item["name"].as_str() else {
+            continue;
+        };
+        let model = full_name.strip_prefix("models/").unwrap_or(full_name);
+        let lower = model.to_ascii_lowercase();
+        if !lower.starts_with("gemini-") {
+            continue;
+        }
+        // Skip deprecated 1.x / 2.0 and non-text models (image, tts, audio, embedding, robotics, live).
+        if lower.starts_with("gemini-1.")
+            || lower.starts_with("gemini-2.0")
+            || lower.contains("embedding")
+            || lower.contains("tts")
+            || lower.contains("image")
+            || lower.contains("audio")
+            || lower.contains("live")
+            || lower.contains("robotics")
+            || lower.contains("computer-use")
+            || lower.contains("deep-research")
+        {
+            continue;
+        }
+        let supports_gen = item["supportedGenerationMethods"]
+            .as_array()
+            .is_some_and(|arr| arr.iter().any(|m| m.as_str() == Some("generateContent")));
+        if !supports_gen {
+            continue;
+        }
+        let score = if lower.contains("flash-lite") && !lower.contains("preview") {
+            100
+        } else if lower.contains("flash") && !lower.contains("preview") && lower != "gemini-flash-latest" {
+            92
+        } else if lower == "gemini-flash-lite-latest" {
+            90
+        } else if lower == "gemini-flash-latest" {
+            85
+        } else if lower.contains("flash-lite") {
+            80
+        } else if lower.contains("flash") {
+            75
+        } else if !lower.contains("preview") {
+            60
+        } else {
+            40
+        };
+        ranked.push((score, model.to_owned()));
+    }
+    if ranked.is_empty() {
+        return fallback;
+    }
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    ranked.into_iter().take(6).map(|(_, m)| m).collect()
+}
+
+fn get_cached_gemini_models(api_key: &str) -> Vec<String> {
+    let lock = GEMINI_MODEL_CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(guard) = lock.lock()
+        && !guard.is_empty()
+    {
+        return guard.clone();
+    }
+    let discovered = discover_gemini_models(api_key);
+    if let Ok(mut guard) = lock.lock() {
+        *guard = discovered.clone();
+    }
+    discovered
+}
+
+fn promote_gemini_model(model: &str) {
+    let lock = GEMINI_MODEL_CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut guard) = lock.lock() {
+        guard.retain(|m| m != model);
+        guard.insert(0, model.to_owned());
+    }
+}
+
 fn translate_via_gemini(
     api_key: &str,
     texts: &[String],
     target_lang: &str,
 ) -> Result<Vec<String>, String> {
-    const MODELS: [&str; 4] = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        "gemini-flash-latest",
-    ];
+    let models = get_cached_gemini_models(api_key);
     let lang_lower = target_lang.trim().to_ascii_lowercase();
     let lang = match lang_lower.as_str() {
         "" | "tr" | "tur" | "turkish" => "Turkish",
@@ -313,32 +414,47 @@ fn translate_via_gemini(
         texts.len(),
         serde_json::to_string(texts).map_err(|e| e.to_string())?
     );
-    let payload = serde_json::json!({
-        "contents": [{ "parts": [{ "text": prompt }] }],
-        "generationConfig": { "responseMimeType": "application/json" }
-    });
-    let body_bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
     let headers = [
         ("Content-Type", "application/json; charset=UTF-8"),
         ("x-goog-api-key", api_key),
     ];
 
-    let mut last_status = 404u16;
+    let mut last_status = 0u16;
     let mut last_detail = String::new();
+    let mut last_transport_err = String::new();
     let mut ok_body: Option<Vec<u8>> = None;
-    for model in MODELS {
+    for model in &models {
+        let mut gen_cfg = serde_json::json!({
+            "responseMimeType": "application/json",
+            "temperature": 0,
+        });
+        if model.starts_with("gemini-2.5-") || model == "gemini-flash-latest" {
+            gen_cfg["thinkingConfig"] = serde_json::json!({ "thinkingBudget": 0 });
+        }
+        let payload = serde_json::json!({
+            "contents": [{ "parts": [{ "text": prompt }] }],
+            "generationConfig": gen_cfg,
+        });
+        let body_bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         );
-        let resp = https_post(
+        let resp = match https_post(
             &url,
             &["generativelanguage.googleapis.com"],
             &headers,
             &body_bytes,
-            20_000,
+            35_000,
             2 * 1024 * 1024,
-        )?;
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                last_transport_err = e;
+                continue;
+            }
+        };
         if resp.status == 200 {
+            promote_gemini_model(model);
             ok_body = Some(resp.body);
             break;
         }
@@ -355,7 +471,11 @@ fn translate_via_gemini(
                 format!("Gemini API yetki hatası: {last_detail}")
             });
         }
-        if resp.status == 400 && !last_detail.to_ascii_lowercase().contains("model") {
+        let detail_lower = last_detail.to_ascii_lowercase();
+        if resp.status == 400
+            && !detail_lower.contains("model")
+            && !detail_lower.contains("thinking")
+        {
             return Err(if last_detail.is_empty() {
                 "Gemini API isteği reddetti (HTTP 400).".to_owned()
             } else {
@@ -363,12 +483,17 @@ fn translate_via_gemini(
             });
         }
     }
-    let body = ok_body.ok_or_else(|| match last_status {
-        503 => "Gemini sunucuları şu an yoğun, lütfen biraz sonra tekrar deneyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
-        429 => "Gemini günlük/dakikalık istek kotası doldu. Biraz bekleyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
-        500 | 502 | 504 => "Gemini sunucusunda geçici bir hata oluştu, lütfen tekrar deneyin.".to_owned(),
-        _ if last_detail.is_empty() => format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı)."),
-        _ => format!("Gemini API HTTP {last_status}: {last_detail}"),
+    let body = ok_body.ok_or_else(|| {
+        if last_status == 0 && !last_transport_err.is_empty() {
+            return format!("Gemini bağlantı hatası: {last_transport_err}");
+        }
+        match last_status {
+            503 => "Gemini sunucuları şu an yoğun, lütfen biraz sonra tekrar deneyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
+            429 => "Gemini günlük/dakikalık istek kotası doldu. Biraz bekleyin veya DeepL / Microsoft Translator kullanın.".to_owned(),
+            500 | 502 | 504 => "Gemini sunucusunda geçici bir hata oluştu, lütfen tekrar deneyin.".to_owned(),
+            _ if last_detail.is_empty() => format!("Gemini API HTTP {last_status} döndürdü (uygun model bulunamadı)."),
+            _ => format!("Gemini API HTTP {last_status}: {last_detail}"),
+        }
     })?;
     let parsed: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| "Gemini yanıtı çözümlenemedi.".to_owned())?;
@@ -376,8 +501,12 @@ fn translate_via_gemini(
         .as_array()
         .and_then(|c| c.first())
         .and_then(|c| c["content"]["parts"].as_array())
-        .and_then(|p| p.first())
-        .and_then(|p| p["text"].as_str())
+        .and_then(|parts| {
+            parts
+                .iter()
+                .filter(|p| !p["thought"].as_bool().unwrap_or(false))
+                .find_map(|p| p["text"].as_str())
+        })
         .ok_or_else(|| "Gemini çeviri çıktısı boş döndü.".to_owned())?;
     let mut cleaned = raw_text.trim();
     if let Some(rest) = cleaned.strip_prefix("```json") {
@@ -387,6 +516,11 @@ fn translate_via_gemini(
     }
     if let Some(rest) = cleaned.strip_suffix("```") {
         cleaned = rest.trim();
+    }
+    if let (Some(start), Some(end)) = (cleaned.find('['), cleaned.rfind(']'))
+        && start < end
+    {
+        cleaned = &cleaned[start..=end];
     }
     let arr: Vec<String> = serde_json::from_str(cleaned)
         .map_err(|_| "Gemini JSON dizisi çözümlenemedi.".to_owned())?;

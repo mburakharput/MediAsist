@@ -742,7 +742,8 @@ function App() {
                     {nativeState.kind === "ready" && (
                       <ArchiveIntegrity
                         unified
-                          onOperation={(operation) =>
+                        active={activePage === "Arşiv Yöneticisi" && archiveSection === "integrity"}
+                        onOperation={(operation) =>
                           setReleaseOperations((current) =>
                             [operation, ...current.filter(({ id }) => id !== operation.id)].slice(0, 100),
                           )
