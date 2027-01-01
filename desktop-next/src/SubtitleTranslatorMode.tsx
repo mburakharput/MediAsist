@@ -1726,6 +1726,22 @@ function SubtitleTranslatorMode({
                 </>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    disabled={busy || !(drafts[activeIndex] ?? "").length}
+                    title={`Seçili satırın (${activeIndex + 1}. satır) çevirisini temizle`}
+                    onClick={() => {
+                      if (!current || !(drafts[activeIndex] ?? "").length) return;
+                      const next = { ...drafts };
+                      delete next[activeIndex];
+                      commitDrafts(next);
+                      const msg = `${activeIndex + 1}. satırın çevirisi temizlendi.`;
+                      setNotice(msg);
+                      onStatus(msg);
+                    }}
+                  >
+                    Satırı temizle
+                  </button>
                   <button type="button" disabled={busy || translatedCount === 0} title="Bu dosyadaki tüm çeviri metinlerini temizle" onClick={() => setConfirmClear(true)}>
                     Çevirileri temizle
                   </button>
